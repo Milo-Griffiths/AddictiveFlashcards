@@ -198,7 +198,7 @@ const resIds = (r) => { const v = r && r.result !== undefined ? r.result : r; re
 // gives you a whole day of one topic. With "Mix topics" on, deal them round-robin across Topic:: tags
 // instead (each topic still in its own added order), so the day's quota is spread over every topic.
 // Topics with an exam date (Stats → Topics) go first: enough of their new cards to see them all before the exam,
-// even if that goes over the daily limit. The rest of the day's quota is then filled as usual.
+// even if that goes over the daily limit, starting with the lecture you know least (see weakestFirst). The rest of the day's quota is then filled as usual.
 async function pickNew(scope, cap, days = 1) {
   const base = `${scope} is:new -is:suspended -is:buried`;
   const exam = await examNew(scope, base, days);
@@ -213,13 +213,45 @@ async function examNew(scope, base, days = 1) {
       { action: 'findCards', params: { query: `${base} tag:${q('Topic::' + t)}` } },
       { action: 'findCards', params: { query: `${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1` } },
     ]) }, 15000);
-    const out = [];
-    ex.forEach(([, date], i) => {
-      const fresh = resIds(res[i * 2]), intro = resIds(res[i * 2 + 1]);
+    const out = [], order = {};
+    for (const [i, [t, date]] of ex.entries()) {
+      const intro = resIds(res[i * 2 + 1]);
+      let fresh = resIds(res[i * 2]);
+      try { const w = await weakestFirst(scope, base, t, fresh); fresh = w.ids; order[t] = w.lecs; } catch {}
       out.push(...fresh.slice(0, examPace(fresh.length, intro.length, daysUntil(date)) * days));
-    });
+    }
+    LS.set('exOrder', order);                                  // shown on the stats page under each exam
     return out;
   } catch { return []; }
+}
+// An exam topic's new cards, weakest lecture first. Each lecture's mastery is roughly the average chance you'd
+// recall one of its cards today (Anki's FSRS retrievability, read in bands with prop:r queries), with unseen
+// cards counting as 0. So a lecture you've barely started comes before one you mostly know, and lectures you
+// haven't touched at all go in course order. Cards keep their added order within a lecture; cards with no
+// Lecture:: tag go last. Returns the reordered ids and the lectures in that order (only ones with new cards).
+async function weakestFirst(scope, base, topic, fresh) {
+  if (fresh.length < 2) return { ids: fresh, lecs: [] };
+  const tags = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${topic}::`));
+  if (!tags.length) return { ids: fresh, lecs: [] };
+  const live = `${scope} -is:suspended`;
+  const res = (await anki('multi', { actions: tags.flatMap((t) => {
+    const lq = `${live} tag:${q(t)}`;
+    return [lq, `${base} tag:${q(t)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]
+      .map((query) => ({ action: 'findCards', params: { query } }));
+  }) }, 15000)).map(resIds);
+  const want = new Set(fresh), taken = new Set(), lecs = [];
+  tags.forEach((t, i) => {
+    const [all, nw, r5, r7, r9] = res.slice(i * 5, i * 5 + 5).map((r) => r.length);
+    const ids = res[i * 5 + 1].filter((id) => want.has(id) && !taken.has(id));
+    if (!all || !ids.length) return;
+    ids.forEach((id) => taken.add(id));
+    const studied = all - nw;   // each band counts at a typical recall for it; studied cards under 50% count 0.3
+    const recall = 0.95 * r9 + 0.8 * (r7 - r9) + 0.6 * (r5 - r7) + 0.3 * Math.max(0, studied - r5);
+    lecs.push({ k: t.slice(9), m: recall / all, ids });
+  });
+  lecs.sort((a, b) => a.m - b.m || byLec(a.k, b.k));
+  const ids = [...lecs.flatMap((l) => l.ids), ...fresh.filter((id) => !taken.has(id))];
+  return { ids, lecs: lecs.map(({ k, m }) => ({ k, m: Math.round(m * 100) })) };
 }
 async function pickNewRest(base, cap, skip) {
   if (cap <= 0) return [];

@@ -269,7 +269,15 @@ function examLine(r) {
   if (!r.unseen) return `<p class="ex-line ok">Every card seen · keep reviewing until the exam</p>`;
   const pace = examPace(r.unseen, r.intro, days) + r.intro;
   const by = days > EXAM_BUFFER ? `${EXAM_BUFFER} days before the exam` : 'before the exam';
-  return `<p class="ex-line">About <b>${pace}</b> new card${pace === 1 ? '' : 's'} a day, so you'll have seen all ${fmtN(r.unseen + r.intro)} remaining ${by}${pace >= EXAM_MAX ? ' (capped — you may need a few long days)' : ''}</p>`;
+  return `<p class="ex-line">About <b>${pace}</b> new card${pace === 1 ? '' : 's'} a day, so you'll have seen all ${fmtN(r.unseen + r.intro)} remaining ${by}${pace >= EXAM_MAX ? ' (capped — you may need a few long days)' : ''}</p>${examOrder(r.t)}`;
+}
+// the lectures this exam's new cards come from, weakest first (saved by the last sync)
+function examOrder(t) {
+  const lecs = (LS.get('exOrder', {}) || {})[t] || [];
+  if (!lecs.length) return '';
+  const name = (l) => `${lecNum(l.k) < 999 ? 'L' + lecNum(l.k) + ' ' : ''}${esc(lecTitle(l.k))}`;
+  const [first, ...next] = lecs;
+  return `<p class="ex-line ex-order">Weakest first: <b>${name(first)}</b> (${first.m}% known)${next.length ? `, then ${next.slice(0, 2).map(name).join(', ')}${next.length > 2 ? ` and ${next.length - 2} more` : ''}` : ''}</p>`;
 }
 function examChip(r) {
   const d = (cfg.exams || {})[r.t], days = d ? daysUntil(d) : null;
