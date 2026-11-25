@@ -626,17 +626,38 @@ function openExplain(c, auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
     recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
     formatCode(recap, lang, true);
+    wrapTables(recap);
   }
   $('#exBody').innerHTML = c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>';
   $('#ex h2').textContent = c.ex ? 'Explanation' : 'Card';
   $('#exBad').hidden = !c.ex;
   formatCode($('#exBody'), lang, false);
+  wrapTables($('#exBody'));
   for (const d of document.querySelectorAll('#exBody svg, #exBody img, #exCard img')) d.onclick = (e) => { e.stopPropagation(); Zoom.open(d); };
   $('#exTopic').textContent = c.topic ? topicName(c.topic) : '';
   updateBadBtn();
   const wasOpen = !$('#ex').hidden;
   $('#ex').hidden = false; $('#exPanel').scrollTop = 0;
   haptic(1); if (!wasOpen) SFX.open();
+}
+// Wide tables get their own sideways-scrolling box, so the sheet itself never scrolls left or right
+function wrapTables(root) {
+  for (const t of root.querySelectorAll('table')) {
+    if (t.parentElement.classList.contains('tscroll')) continue;
+    const box = document.createElement('div');
+    box.className = 'tscroll';
+    t.replaceWith(box); box.appendChild(t);
+    // let code like student.studies wrap after a dot or underscore, so the table usually fits without scrolling
+    for (const code of t.querySelectorAll('code')) {
+      const tw = document.createTreeWalker(code, NodeFilter.SHOW_TEXT), texts = [];
+      while (tw.nextNode()) texts.push(tw.currentNode);
+      for (const n of texts) {
+        const parts = n.data.match(/[^._]+[._]*|[._]+/g) || [];   // "student.studies" -> ["student.", "studies"]
+        if (parts.length < 2) continue;
+        n.replaceWith(...parts.flatMap((s, i) => i ? [document.createElement('wbr'), s] : [s]));
+      }
+    }
+  }
 }
 // `silent`: closed as a side effect (grading a card), which plays its own sound
 const closeExplain = (silent) => {
