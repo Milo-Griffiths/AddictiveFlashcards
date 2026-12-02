@@ -96,7 +96,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   display: flex; flex-direction: column; justify-content: center; text-align: center;
   font-size: 24px; line-height: 1.35; word-wrap: break-word; overflow-wrap: anywhere;
 }
-.card .body.long { justify-content: flex-start; }
+.card .body.long { justify-content: flex-start;   /* too tall even at the smallest text: scrolls, and fades at the edge to show there's more */
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
 .card .q { transition: font-size .3s, color .3s, opacity .3s; }
 .card.revealed .q { font-size: .62em; color: var(--dim); }
 .card .a { display: none; }
@@ -219,14 +220,14 @@ body:has(#flash.again) #stage { animation: shake .35s; }
 
 
 /* explain button on revealed cards */
+/* sits in the card's column between the answer and the footer, so it can never cover the answer */
 .card .exb {
-  position: absolute; left: 50%; bottom: 52px; translate: -50% 0; z-index: 5;
+  position: relative; align-self: center; flex-shrink: 0; margin: 2px 0 12px; z-index: 5;
   padding: 8px 16px; border-radius: 99px; font-size: 14px; font-weight: 600;
   color: var(--accent); background: rgba(255,201,77,.1); border: 1px solid rgba(255,201,77,.35);
   animation: fadein .3s .15s both;
 }
 .card .exb:active { background: rgba(255,201,77,.22); }
-.card.revealed .body { padding-bottom: 64px; }
 
 /* explanation + topic sheets share the settings sheet look */
 #ex, #topics { position: fixed; inset: 0; z-index: 40; }

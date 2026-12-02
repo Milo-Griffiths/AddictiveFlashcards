@@ -527,6 +527,8 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   let fs = 24;
   while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; }
   if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
+  // a diagram that hasn't loaded yet has no height, so measure again once it has
+  for (const img of body.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', () => fit(el), { once: true });
 }
 
 // `arrive`: a card was just graded, so spring the next one forward
@@ -605,10 +607,10 @@ function reveal() {
 }
 
 function revealedUI(el, c) {
-  fit(el);
   if (!practice && c.next && c.next.length === 4) el.querySelector('.iv').textContent = `good · ${c.next[2]}`;
   if (c.ex) el.querySelector('.exb').hidden = false;
   el.querySelector('.rep').hidden = false;
+  fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
 /* ---------- explanation sheet ---------- */
