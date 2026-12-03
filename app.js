@@ -70,6 +70,9 @@ function labelDays(s) {
 }
 let practice = null;  // practice session: {topics, stats, saved: review state while practising}
 let exAll = null;     // last downloaded explanations file {noteId: html}
+// Notes on parts of an answer, tapped open on the card: {noteId: [[text, note], …]} (see interact.js)
+let glAll = {};
+const glOf = (c) => (c && (c.gl || glAll[c.note])) || null;
 const BAD_TAG = 'FlowCards::BadExplanation';
 // Card reports (the flag on a revealed card). Each is a note tag, so they can all be found in Anki later,
 // e.g. tag:FlowCards::Report::* in the browser. "Bad explanation" reuses the explanation sheet's flag.
@@ -77,6 +80,7 @@ const REPORTS = {
   answer: ['Wrong answer', 'FlowCards::Report::WrongAnswer'],
   question: ['Unclear question', 'FlowCards::Report::UnclearQuestion'],
   image: ['Confusing image', 'FlowCards::Report::ConfusingImage'],
+  note: ['Unhelpful note', 'FlowCards::Report::BadNote'],   // a gold word's note (only offered on cards that have notes)
 };
 let history = [];     // undo stack
 // Today's mistakes: every card you pressed Again on today (reviews or practice), kept on the phone so you can
@@ -309,6 +313,8 @@ async function fetchDeck() {
   const info = await cardsInfo([...ids, ...dayOf.keys()]);
   exAll = await loadExplanations();
   IDB.set('ex', exAll);
+  glAll = await loadMediaJson('_flowcards_glosses.json');
+  IDB.set('gl', glAll);
   // each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
   const steps = {};
   for (const d of new Set(info.map((c) => c.deckName))) {
@@ -392,9 +398,10 @@ async function buildCards(info, ex, extra = () => ({})) {
 
 // Explanations are stored in Anki's media folder as one JSON file ({noteId: html}),
 // so they sync with AnkiWeb without changing any note type.
-async function loadExplanations() {
+const loadExplanations = () => loadMediaJson('_flowcards_explanations.json');
+async function loadMediaJson(filename) {
   try {
-    const b64 = await anki('retrieveMediaFile', { filename: '_flowcards_explanations.json' }, 30000);
+    const b64 = await anki('retrieveMediaFile', { filename }, 30000);
     if (!b64) return {};
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
     return JSON.parse(new TextDecoder().decode(bytes));
@@ -509,6 +516,7 @@ function makeCard(c, isNext) {
   el.querySelector('.q').innerHTML = c.q;
   el.querySelector('.a').innerHTML = c.a;
   formatCode(el.querySelector('.body'), langOf(c), true);
+  Interact.gloss(el.querySelector('.a'), glOf(c));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   const b = el.querySelector('.exb');
@@ -610,6 +618,7 @@ function revealedUI(el, c) {
   if (!practice && c.next && c.next.length === 4) el.querySelector('.iv').textContent = `good · ${c.next[2]}`;
   if (c.ex) el.querySelector('.exb').hidden = false;
   el.querySelector('.rep').hidden = false;
+  if (el.querySelector('.a .gl, .a [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a gold word for a note'), 500); }
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
@@ -628,6 +637,7 @@ function openExplain(c, auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
     recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
     formatCode(recap, lang, true);
+    Interact.gloss(recap.lastChild, glOf(c));
     wrapTables(recap);
   }
   $('#exBody').innerHTML = c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>';
@@ -635,7 +645,8 @@ function openExplain(c, auto) {
   $('#exBad').hidden = !c.ex;
   formatCode($('#exBody'), lang, false);
   wrapTables($('#exBody'));
-  for (const d of document.querySelectorAll('#exBody svg, #exBody img, #exCard img')) d.onclick = (e) => { e.stopPropagation(); Zoom.open(d); };
+  Interact.setup($('#exBody'));   // step-through diagrams and switches
+  for (const d of document.querySelectorAll('#exBody svg, #exBody img, #exCard img')) d.onclick = (e) => { if (e.target.closest('[data-in], .gl, [data-note]')) return; e.stopPropagation(); Zoom.open(d); };
   $('#exTopic').textContent = c.topic ? topicName(c.topic) : '';
   updateBadBtn();
   const wasOpen = !$('#ex').hidden;
@@ -664,7 +675,7 @@ function wrapTables(root) {
 // `silent`: closed as a side effect (grading a card), which plays its own sound
 const closeExplain = (silent) => {
   const wasOpen = !$('#ex').hidden;
-  $('#ex').hidden = true; exCard = null; Zoom.close(true);
+  $('#ex').hidden = true; exCard = null; Zoom.close(true); Interact.hideNote();
   if (wasOpen && silent !== true) { haptic(1); SFX.close(); }
 };
 
@@ -704,7 +715,7 @@ let repCard = null, repChanged = false;
 function openReport(c) {
   repCard = c; repChanged = false;
   const hasImg = /<img|<svg/i.test(c.q + c.a);
-  const opts = [...Object.keys(REPORTS).filter((k) => k !== 'image' || hasImg).map((k) => [k, REPORTS[k][0]]), ...(c.ex ? [['ex', 'Bad explanation']] : [])];
+  const opts = [...Object.keys(REPORTS).filter((k) => (k !== 'image' || hasImg) && (k !== 'note' || glOf(c))).map((k) => [k, REPORTS[k][0]]), ...(c.ex ? [['ex', 'Bad explanation']] : [])];
   const box = $('#repList'); box.innerHTML = '';
   for (const [k, label] of opts) {
     const b = document.createElement('button');
@@ -1136,7 +1147,7 @@ function answer(ease, dir, px, py) {
   // stamps every answer with the moment it arrives, and two at once would wreck that card's schedule
   if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now() });
   const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
-  closeExplain(true);
+  closeExplain(true); Interact.hideNote();
 
   if (practice) {
     // no scheduling: Again comes back in a few cards, Hard a bit later, Good/Easy are done
@@ -1357,7 +1368,8 @@ stage.addEventListener('pointerdown', (e) => {
   if (e.clientY > curEl.getBoundingClientRect().bottom) return;   // the strip under the card is the iPhone's home bar
   const body = curEl.querySelector('.body');
   drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
-    body, img: curEl.classList.contains('revealed') ? e.target.closest('.body img') : null, samples: [[e.clientX, e.clientY, performance.now()]] };
+    body, img: curEl.classList.contains('revealed') ? e.target.closest('.body img') : null,
+    gl: curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null, samples: [[e.clientX, e.clientY, performance.now()]] };
   curEl.classList.remove('arrive');
   curEl.style.transition = 'none';
   stage.setPointerCapture(e.pointerId);
@@ -1423,7 +1435,11 @@ const endDrag = (e) => {
   };
   if (d.mode === 'scroll') return;
   if (!d.mode) { // tap
-    if (performance.now() - d.t0 < 400) { if (d.img) { reset(); return Zoom.open(d.img); } reveal(); }   // a revealed card's image: enlarge it
+    if (performance.now() - d.t0 < 400) {
+      if (d.gl) { reset(); return Interact.note(d.gl); }                     // an underlined part: show its note
+      if (d.img) { reset(); return Zoom.open(d.img); }
+      reveal();
+    }   // a revealed card's image: enlarge it
     return reset();
   }
   const dir = dirOf(dx, dy);
@@ -1442,9 +1458,17 @@ function dirOf(dx, dy) {
 
 // keyboard (desktop testing): space flips, arrows grade, z / backspace undoes
 addEventListener('keydown', (e) => {
-  if (Zoom.isOpen) { if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); Zoom.close(); } return; }
+  if (Zoom.isOpen) {
+    if (e.key === 'Escape' || e.key === ' ') { e.preventDefault(); Zoom.close(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); Interact.zoomStep(e.key === 'ArrowRight' ? 1 : -1); }
+    return;
+  }
   if (!$('#report').hidden) { if (e.key === 'Escape') closeReport(); return; }
-  if (!$('#ex').hidden) { if (e.key === 'Escape' || e.key === 'e') closeExplain(); return; }
+  if (!$('#ex').hidden) {
+    if (e.key === 'Escape' || e.key === 'e') closeExplain();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); Interact.go(Interact.firstStepper($('#exBody')), e.key === 'ArrowRight' ? 1 : -1); }
+    return;
+  }
   if (!$('#stats').hidden) { if (e.key === 'Escape') closeStats(); return; }
   if (e.key === '/' && $('#sheet').hidden && $('#topics').hidden) { e.preventDefault(); openTopics(); SFX.open(); Search.focus(); return; }
   if (!$('#sheet').hidden || !$('#topics').hidden) return;
@@ -1760,6 +1784,8 @@ $('#refresh').onclick = () => practice ? startPractice(practice.topics)
   : (cfg.topic && deck.length) ? setTopic('') : cfg.demo ? $('#sDemo').onclick() : sync(true, true);
 
 const DEMO = [
+  { q: 'In the <code>grep</code> command, what do the <code>-i</code> and <code>-v</code> flags do?', a: '<code>-i</code> makes the search case-insensitive, and <code>-v</code> prints only the lines that do <b>not</b> match.', topic: 'SoftwareTools',
+    gl: [['-i', 'Short for `--ignore-case`'], ['-v', 'Short for `--invert-match`']] },
   { q: 'Write a C function returning the larger of two ints.', a: '<code>int max(int a, int b) {<br>&nbsp;&nbsp;return a &gt; b ? a : b; // ternary<br>}</code>', topic: 'C',
     ex: '<p>The conditional operator <code>a &gt; b ? a : b</code> picks one of two values, so the whole body is one <code>return</code>.</p><pre>int m = max(3, 7);   // 7\nprintf("%d\\n", m);</pre>' },
   { q: 'Define <code>map</code> recursively.', a: '<code>map :: (a -&gt; b) -&gt; [a] -&gt; [b]<br>map _ [] = []<br>map f (x:xs) = f x : map f xs</code>', topic: 'Haskell',
@@ -1792,6 +1818,7 @@ const DEMO = [
   queue = (await IDB.get('queue')) || [];
   tagQueue = (await IDB.get('tags')) || [];
   ahead = (await IDB.get('ahead')) || [];
+  glAll = (await IDB.get('gl')) || {};
   mistakes = (await IDB.get('mistakes')) || mistakes;
   const meta = (await IDB.get('meta')) || {};
   doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;

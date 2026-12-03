@@ -166,7 +166,46 @@ You can find a note's ID in Anki's browser: select a card and open **Card Info**
 
 **Bad explanation?** At the bottom of the explanation sheet, this tags the note `FlowCards::BadExplanation` in Anki, so you can find ones to rewrite with the search `tag:FlowCards::BadExplanation`. Tap again to remove the flag.
 
-**Report a card.** Once a card is flipped, a faint flag sits in its bottom-right corner. Tap it to report a *Wrong answer*, an *Unclear question*, a *Confusing image* (on cards with a diagram) or a *Bad explanation*. Each one tags the note in Anki (`FlowCards::Report::WrongAnswer`, `::UnclearQuestion`, `::ConfusingImage`, or `FlowCards::BadExplanation`), so `tag:FlowCards::Report::*` finds everything reported. A reported card's flag turns red. Tap an option again to undo. Reports made offline are sent with your answers.
+**Report a card.** Once a card is flipped, a faint flag sits in its bottom-right corner. Tap it to report a *Wrong answer*, an *Unclear question*, a *Confusing image* (on cards with a diagram), an *Unhelpful note* (on cards with gold words) or a *Bad explanation*. Each one tags the note in Anki (`FlowCards::Report::WrongAnswer`, `::UnclearQuestion`, `::ConfusingImage`, `::BadNote`, or `FlowCards::BadExplanation`), so `tag:FlowCards::Report::*` finds everything reported. A reported card's flag turns red. Tap an option again to undo. Reports made offline are sent with your answers.
+
+## Interactive cards
+
+Explanations can use three kinds of interaction, all written as plain `data-*` attributes (nothing in a card ever runs code). Notes are the one in use on the deck; step-throughs and switches are available for an explanation that really needs one.
+
+**Step-through diagrams** (in an explanation). Give parts of an inline `<svg>` a `data-step`, and the app adds **‹ 1 / 4 ›** buttons under it. On a computer, ← and → step too.
+
+| Attribute | Shows the part |
+|---|---|
+| `data-step="2"` | from step 2 on |
+| `data-step="2-3"` | on steps 2 and 3 only |
+| `data-step="-1"` | on step 1 only (e.g. an old value that gets replaced) |
+| `data-say="…"` | captions the step this part starts on |
+
+For text, wrap the steps in `<div data-steps>`: each child (usually a `<pre>`) is one step, revealed one at a time with the earlier ones dimmed. `data-steps="one"` shows only the current step.
+
+```html
+<div data-steps>
+  <pre data-say="Take the head, fold the rest">foldr (+) 0 [1,2] = 1 + foldr (+) 0 [2]</pre>
+  <pre>= 1 + (2 + 0)</pre>
+</div>
+```
+
+**Switches** (in an explanation's `<svg>`). `data-in="A"` makes a part tappable: it flips the input `A` between 0 and 1 (`data-init="1"` starts it at 1). Any part with `data-on="expression"` lights up green while the expression is true, and `data-val="expression"` writes its value into a `<text>`. Add `class="if"` to show a part only while its `data-on` is true. Inputs are shared within the `<svg>`, or within a `<div data-scope>` if a table beside it should react too (rows with `data-on` are highlighted).
+
+Expressions use `~ ! '` (not), `& | ^`, `&& ||`, `+ - * / %`, `<< >>`, `== != < > <= >=`, `( )` and `c ? a : b`. So a mux is `S ? B : A`, a full adder's carry is `A&B | Cin&(A^B)`, and a 4-bit two's-complement value is `-8*b3 + 4*b2 + 2*b1 + b0`.
+
+```html
+<g data-in="A"><rect class="g" x="16" y="34" width="48" height="32" rx="8"/><text x="40" y="55" text-anchor="middle" data-val="A">0</text></g>
+<path class="w" data-on="A &amp; B" d="M64 50 H180"/>
+```
+
+**Notes on parts of an answer.** The gold words on a flipped card. A second file in Anki's media folder, `_flowcards_glosses.json`, maps note IDs to a list of `[text, note]` pairs. The first place each text appears in the card's answer is underlined, and tapping it shows the note in a small bubble (`` `backticks` `` become code). The text can span highlighted code. In an explanation you can also write `<span data-note="…">…</span>` directly.
+
+```json
+{
+  "1700000000000": [["(a -> b)", "The function you pass in: it turns one `a` into one `b`"]]
+}
+```
 
 **Code formatting:** multi-line `<code>` on cards becomes a left-aligned code block, and `` `backticks` `` in card text become inline code. Cards tagged `Topic::C` or `Topic::Haskell` also get syntax colouring.
 
@@ -199,7 +238,18 @@ Shown behind **Explain**, and automatically after Hard or Again, so write it for
 - **Names the trap**: the common confusion, the thing it's often mixed up with, or a rule of thumb.
 - **Links to the neighbouring idea** in one line (e.g. "the counterpart operator is concatenation `{ }`").
 
-### 4. Images: only when the picture explains something
+### 4. Notes: only for something the explanation doesn't say
+
+A note (in `_flowcards_glosses.json`) earns its place only if it tells you something that is **not already in the card's answer or explanation**. Good notes are short facts that explanations rarely include:
+
+- what a flag or abbreviation stands for (`-i` is `--ignore-case`, sftp is SSH File Transfer Protocol)
+- another way the same thing is written (Xᶜ for a complement, `[] Int` for `[Int]`)
+- a trap the explanation doesn't mention (why `CUBE`'s argument is bracketed)
+- where a name comes from (endianness and Gulliver's Travels)
+
+One or two per card at most, each under about 20 words. If the explanation already says it, leave it out.
+
+### 5. Images: only when the picture explains something### 5. Images: only when the picture explains something
 
 An image earns its place when **seeing it makes the answer easier to understand or remember** than reading it. That means there's structure, movement or change to show, such as:
 
@@ -223,9 +273,9 @@ An image earns its place when **seeing it makes the answer easier to understand 
 
 To make new cards from lecture notes, give the AI the notes and the rules above, plus something like:
 
-> Make Anki Basic cards from these notes, one fact per card. Start each question with its context ("In Verilog, …"). Keep answers to a phrase or one line of code. Tag each with `Topic::<Name>` and `<Course>::<Topic>::<Lecture>`. For each card, also write a 60–200 word HTML explanation (`<p>`, `<b>`, `<code>`, `<pre>`, `<ul>`) that explains why, gives a small example and names the common confusion. Suggest an image only where a diagram shows structure, change over time, relationships or a worked transformation. Never for syntax, command names, type signatures or lists.
+> Make Anki Basic cards from these notes, one fact per card. Start each question with its context ("In Verilog, …"). Keep answers to a phrase or one line of code. Tag each with `Topic::<Name>` and `<Course>::<Topic>::<Lecture>`. For each card, also write a 60–200 word HTML explanation (`<p>`, `<b>`, `<code>`, `<pre>`, `<ul>`) that explains why, gives a small example and names the common confusion. Suggest an image only where a diagram shows structure, change over time, relationships or a worked transformation. Never for syntax, command names, type signatures or lists. Add a note for `_flowcards_glosses.json` only where it says something the explanation doesn't, such as what a flag stands for.
 
-Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_flowcards_explanations.json` under each new note ID, and add images as described above.
+Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_flowcards_explanations.json` and any notes to `_flowcards_glosses.json` under each new note ID, and add images as described above.
 
 ## Troubleshooting
 
@@ -243,4 +293,4 @@ There's no server, account or analytics. The page is static files. Your cards an
 
 ## Files
 
-`index.html`, `style.css`, `app.js` (all the logic), `sw.js` (offline cache), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+`index.html`, `style.css`, `app.js` (all the logic), `interact.js` (steps, switches and notes), `sw.js` (offline cache), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.

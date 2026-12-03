@@ -41,6 +41,7 @@ const Zoom = (() => {
     node.onclick = null;
     node.style.cssText = 'display:block;width:100%;height:100%;margin:0;max-width:none;max-height:none;visibility:visible';
     box.replaceChildren(node);
+    Interact.zoomed(el, node);                                      // keep its step and switches in step with the original
     // fit inside the screen, keeping its shape
     const ar = r.width / r.height, maxH = innerHeight - TOP - BOTTOM;
     W = innerWidth - 24; H = W / ar;
@@ -81,7 +82,7 @@ const Zoom = (() => {
     apply(340); SFX.pick(!wasZoomed); haptic(1);
   }
   function finish() {
-    root.hidden = true; box.replaceChildren();
+    root.hidden = true; box.replaceChildren(); Interact.unzoom();
     if (src) src.style.visibility = '';
     src = null; closing = false;
   }
@@ -97,13 +98,14 @@ const Zoom = (() => {
       return;
     }
     if (e.target.closest('.zx')) { close(); return; }
+    if (e.target.closest('.zstep')) return;                         // the step buttons under a step-through diagram
     try { root.setPointerCapture(e.pointerId); } catch {}
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
       g = { kind: 'pinch', d0: dist(a, b), m0: mid(a, b), from: { s, x, y } };
     } else if (pts.size === 1) {
-      g = { kind: 'one', x0: e.clientX, y0: e.clientY, from: { s, x, y }, moved: false, mode: null, hist: [[e.clientX, e.clientY, performance.now()]] };
+      g = { kind: 'one', x0: e.clientX, y0: e.clientY, from: { s, x, y }, moved: false, mode: null, hist: [[e.clientX, e.clientY, performance.now()]], sw: e.target.closest('[data-in]') };
     }
   });
   root.addEventListener('pointermove', (e) => {
@@ -144,6 +146,7 @@ const Zoom = (() => {
     }
     const d = g; g = null;
     if (!d.moved) {
+      if (d.sw) { Interact.toggle(d.sw); return; }                  // a switch in a diagram: flip it, don't close
       close(false, true);                                           // tap closes at once; a quick second tap makes it a zoom
       return;
     }

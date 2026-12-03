@@ -634,3 +634,66 @@ svg .dot { fill: currentColor; }
 .lrow small { grid-column: 2 / 4; font-size: 12px; color: var(--dim); }
 .lrow.unstarted .lt { color: var(--dim); }
 .lrow .warn { color: var(--hard); }
+
+/* ---------- interactive cards (interact.js) ---------- */
+/* step-through: parts with data-step fade in and out; text steps ([data-steps]) reveal line by line */
+svg [data-step] { transition: opacity .28s ease; }
+svg .st-hide { opacity: 0; pointer-events: none; }
+svg .st-now { animation: stnow .45s cubic-bezier(.2,.9,.3,1); }
+@keyframes stnow { from { opacity: 0; } }
+[data-steps] > .st-hide { display: none; }
+[data-steps] > .st-past { opacity: .5; }
+[data-steps] > .st-now { animation: rise .3s cubic-bezier(.2,.9,.3,1); }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 2px 0 2px; }
+.stepper button {
+  width: 46px; height: 36px; border-radius: 99px; border: 1px solid var(--line); background: var(--card2);
+  color: var(--text); font-size: 22px; line-height: 1; padding: 0 0 2px; touch-action: manipulation;
+}
+.stepper button:active:not(:disabled) { background: var(--line); }
+.stepper button:disabled { opacity: .3; }
+.stepper .sc { font: 13px ui-monospace, Menlo, monospace; color: var(--dim); min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.say { text-align: center; color: var(--dim); font-size: 14px; line-height: 1.4; margin: 4px 0 14px; min-height: 1.4em; }
+.say:empty { min-height: 0; margin-bottom: 8px; }
+#exBody p.say { margin: 4px 0 14px; }
+#zoom .zstep { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 14px); z-index: 3; text-align: center; animation: fadein .3s .2s both; }
+#zoom .zstep .zsay { color: var(--text); font-size: 15px; margin: 0 16px 8px; text-shadow: 0 1px 6px #000; }
+#zoom:has(.zstep) .zhint { display: none; }
+
+/* switches: tap a [data-in]; [data-on] parts light up green while their expression is true */
+svg [data-in] { cursor: pointer; }
+svg [data-in]:focus { outline: none; }
+svg [data-in]:focus-visible .g { stroke: var(--accent); stroke-dasharray: none; }
+svg [data-in] .g, svg .g[data-in] { stroke-dasharray: 4 3; }
+svg .w.ix-on { stroke: var(--good); }
+svg .w.ix-off { stroke: var(--dim); }
+svg .g.ix-on { fill: rgba(87,227,155,.16); stroke: var(--good); }
+svg text.ix-on { fill: var(--good); }
+svg text.ix-off { fill: var(--dim); }
+svg .dot.ix-on { fill: var(--good); }
+svg .dot.ix-off { fill: var(--dim); }
+svg [data-in].ix-on .g { fill: rgba(87,227,155,.16); stroke: var(--good); }
+svg [data-on] { transition: stroke .18s, fill .18s; }
+#exBody tr.ix-on > td, #exBody tr.ix-on > th { background: rgba(87,227,155,.14); color: #fff; }
+#exBody :not(svg *):not(tr)[data-on].ix-on { color: var(--good); }
+#exBody :not(svg *)[data-in] { cursor: pointer; border-bottom: 1px dashed var(--dim); }
+.ix-tip { font-size: 12.5px; }
+
+/* notes: a tappable word on a card is gold, like a link; a code chip with one gets a gold edge; a tap shows a bubble */
+.gl, [data-note] { color: var(--accent); cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
+code:has(.gl), code:has([data-note]) { border-color: rgba(255,201,77,.55); }
+.gl.gl-on, [data-note].gl-on { background: rgba(255,201,77,.18); box-shadow: 0 0 0 2px rgba(255,201,77,.18); }
+#gloss {
+  position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;
+  background: var(--card2); border: 1px solid var(--line); border-radius: 14px; color: var(--text);
+  font-size: 15px; line-height: 1.45; box-shadow: 0 10px 30px rgba(0,0,0,.5); animation: glin .18s cubic-bezier(.2,.9,.3,1);
+}
+#gloss::after {
+  content: ""; position: absolute; left: var(--ax, 50%); width: 10px; height: 10px; margin-left: -6px;
+  background: var(--card2); border: solid var(--line); border-width: 0 1px 1px 0;
+}
+#gloss.up::after { bottom: -6px; transform: rotate(45deg); }
+#gloss.down::after { top: -6px; transform: rotate(-135deg); }
+#gloss code { font: 13px ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+@keyframes glin { from { opacity: 0; transform: translateY(4px) scale(.97); } }
+svg .if.ix-off { opacity: 0; }   /* shown only while its data-on is true */
+svg .if { transition: opacity .18s; }
