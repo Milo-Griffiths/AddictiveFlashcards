@@ -1,6 +1,7 @@
 // App-shell cache so the app opens instantly and works offline.
-const V = 'flow-v34';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'stats.js', 'zoom.js', 'interact.js', 'search.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+importScripts('remind-text.js');
+const V = 'flow-v35';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'stats.js', 'zoom.js', 'interact.js', 'search.js', 'remind.js', 'remind-text.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -19,4 +20,36 @@ self.addEventListener('fetch', (e) => {
       return r;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
   );
+});
+
+/* ---------- study reminders ----------
+   A scheduled GitHub Action sends an empty push at the times picked in Settings → Reminders. The words are
+   worked out here, on the phone, from the snapshot the app keeps in IndexedDB, so they can say how many cards
+   are due, how long that is and how the streak stands. iOS requires every push to show a notification. */
+function readSnap() {
+  return new Promise((res) => {
+    const r = indexedDB.open('flowcards', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');   // same shape the app makes, if the app never ran
+    r.onerror = () => res(null);
+    r.onsuccess = () => {
+      try {
+        const q = r.result.transaction('kv').objectStore('kv').get('remind');
+        q.onsuccess = () => res(q.result || null); q.onerror = () => res(null);
+      } catch { res(null); }
+    };
+  });
+}
+self.addEventListener('push', (e) => {
+  e.waitUntil(readSnap().then((snap) => {
+    let msg; try { msg = reminderText(snap); } catch { msg = { title: 'Time for your flashcards', body: '', due: 0 }; }
+    if (self.navigator.setAppBadge) (msg.due ? self.navigator.setAppBadge(msg.due) : self.navigator.clearAppBadge()).catch(() => {});
+    return self.registration.showNotification(msg.title, { body: msg.body, tag: 'flow-remind', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: './' } });
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    const c = cs.find((x) => 'focus' in x);
+    return c ? c.focus() : self.clients.openWindow('./');
+  }));
 });

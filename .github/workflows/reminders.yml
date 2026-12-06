@@ -1,0 +1,43 @@
+# Study reminders for Flow Cards on the phone.
+# Runs ten minutes before every hour and sends a push if a reminder time chosen in the app (Settings →
+# Daily goal & reminders) is coming up. The setup code from the app is saved once as the repository secret
+# FLOW_REMINDER. Without it this does nothing. GitHub can start scheduled runs late when it's busy, so a
+# reminder may arrive up to half an hour or so after its time.
+name: Study reminders
+
+on:
+  schedule:
+    - cron: '50 * * * *'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a reminder now, whatever the time
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: reminders
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FLOW_REMINDER: ${{ secrets.FLOW_REMINDER }}
+      FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/remind.mjs
+          sparse-checkout-cone-mode: false
+      - name: Is a reminder due?
+        id: due
+        run: node .github/remind.mjs check
+      - name: Send it
+        if: steps.due.outputs.send == 'true'
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/wp" web-push@3.6.7
+          NODE_PATH="$RUNNER_TEMP/wp/node_modules" node .github/remind.mjs send

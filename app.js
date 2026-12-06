@@ -1199,6 +1199,7 @@ function answer(ease, dir, px, py) {
     d[0] += Math.min(60000, Date.now() - shownAt); d[1]++;
     const keys = Object.keys(appTime).sort(); if (keys.length > 800) delete appTime[keys[0]];
     LS.set('appTime', appTime);
+    if (typeof remindTick === 'function') remindTick();   // daily goal + reminder snapshot (remind.js)
   }
   if (!practice && combo > (records.bestCombo || 0)) { records.bestCombo = combo; LS.set('records', records); }
   if (!practice) LS.set('stats', stats);
