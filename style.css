@@ -191,16 +191,85 @@ body.blaze .card:not(.next) { border-color: #ff7ad9; animation: blaze 2.4s linea
 body:has(#flash.again) #stage { animation: shake .35s; }
 @keyframes shake { 20% { translate: -8px 0; } 40% { translate: 7px 0; } 60% { translate: -5px 0; } 80% { translate: 3px 0; } }
 
-/* milestone text */
+/* milestone text: the number, with the tier's name under it, in that tier's own colours and motion */
 #mile {
-  position: fixed; left: 0; right: 0; top: 40%; z-index: 31; text-align: center; pointer-events: none;
-  font-size: 44px; font-weight: 800; letter-spacing: -.02em; opacity: 0;
-  background: linear-gradient(180deg, #fff6cf, #ffc94d 55%, #ff9a3b); -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 4px 24px rgba(255,180,50,.5));
+  position: fixed; left: 0; right: 0; top: 36%; z-index: 31; text-align: center; pointer-events: none; opacity: 0;
+  display: grid; justify-items: center; gap: 2px; --g: linear-gradient(180deg, #fff6cf, #ffc94d 55%, #ff9a3b); --glow: rgba(255,180,50,.5); --cap: #ffe08a;
 }
-#mile.small { font-size: 34px; }
-#mile.go { animation: mile 1.3s cubic-bezier(.2,1.4,.4,1); }
-@keyframes mile { 0% { opacity: 0; transform: scale(.4); } 18% { opacity: 1; transform: scale(1.08); } 30% { transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-30px); } }
+#mile b {
+  display: block; font-size: 52px; font-weight: 850; letter-spacing: -.02em; line-height: 1.05;
+  background: var(--g); background-size: 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 24px var(--glow));
+}
+/* a soft dark halo behind the words so they read over the card's text */
+#mile::before { content: ""; position: absolute; left: 50%; top: 50%; width: min(340px, 86vw); height: 150px; translate: -50% -50%; z-index: -1;
+  background: radial-gradient(closest-side, rgba(8,8,11,.72), rgba(8,8,11,.35) 60%, transparent); }
+#mile small { font-size: 15px; font-weight: 750; letter-spacing: .22em; text-transform: uppercase; color: var(--cap); text-shadow: 0 0 14px var(--glow); }
+#mile.go { animation: mile var(--ms, 1.3s) cubic-bezier(.2,1.4,.4,1) both; }
+#mile.go small { animation: cap var(--ms, 1.3s) ease-out both; }
+@keyframes mile { 0% { opacity: 0; transform: scale(.4); } 14% { opacity: 1; transform: scale(1.08); } 24% { transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-30px); } }
+@keyframes cap { 0%, 12% { opacity: 0; letter-spacing: .6em; } 30% { opacity: 1; letter-spacing: .22em; } 100% { letter-spacing: .3em; } }
+
+#mile.t-comet b { font-size: 40px; }
+#mile.t-comet small { font-size: 13px; }
+#mile.t-lightning { --g: linear-gradient(180deg, #fff, #bfe6ff 50%, #5cc8ff); --glow: rgba(92,200,255,.75); --cap: #bfe6ff; }
+#mile.t-lightning.go b { animation: zapText var(--ms) linear both; }
+@keyframes zapText { 0%, 6%, 12%, 20% { opacity: 1; transform: translateX(0); } 3%, 9% { opacity: .2; transform: translateX(-3px) skewX(-8deg); } 16% { opacity: .4; transform: translateX(3px); } }
+#mile.t-supernova { --g: linear-gradient(180deg, #fff, #fff1b8 45%, #ffb43b); --glow: rgba(255,240,200,.9); --cap: #fff1b8; }
+#mile.t-supernova.go { animation: nova var(--ms) cubic-bezier(.2,1,.3,1) both; }
+@keyframes nova { 0%, 30% { opacity: 0; transform: scale(3); filter: blur(12px); } 42% { opacity: 1; transform: scale(.94); filter: none; } 50% { transform: scale(1); } 82% { opacity: 1; } 100% { opacity: 0; transform: scale(1.15); } }
+#mile.t-galaxy { --g: linear-gradient(120deg, #ffd1f2, #ff7ad9 35%, #c49cff 65%, #5cc8ff); --glow: rgba(196,156,255,.75); --cap: #e2ccff; }
+#mile.t-galaxy.go { animation: spinIn var(--ms) cubic-bezier(.2,1.1,.3,1) both; }
+@keyframes spinIn { 0% { opacity: 0; transform: rotate(-200deg) scale(.2); } 30% { opacity: 1; transform: rotate(8deg) scale(1.06); } 40% { transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(.9) rotate(6deg); } }
+#mile.t-aurora { --g: linear-gradient(90deg, #c4ffd9, #57e39b 30%, #5cc8ff 60%, #c49cff); --glow: rgba(87,227,155,.6); --cap: #c4ffd9; }
+#mile.t-aurora.go { animation: drift var(--ms) ease-out both; }
+#mile.t-aurora b { background-size: 200% 100%; animation: sheen 2.3s linear infinite; }
+@keyframes drift { 0% { opacity: 0; transform: translateY(24px); filter: blur(6px); } 25% { opacity: 1; transform: none; filter: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-20px); filter: blur(4px); } }
+@keyframes sheen { to { background-position: 200% 0; } }
+#mile.t-inferno { --g: linear-gradient(0deg, #ff3d2e, #ff7a2e 35%, #ffc94d 70%, #fff6cf); --glow: rgba(255,90,30,.8); --cap: #ffb43b; }
+#mile.t-inferno.go b { animation: flicker2 .18s steps(2) infinite; }
+@keyframes flicker2 { 50% { filter: drop-shadow(0 -6px 28px rgba(255,120,30,.95)) brightness(1.15); transform: scaleY(1.03) translateY(-1px); } }
+#mile.t-storm { --g: linear-gradient(180deg, #fff, #e2ccff 45%, #8f6bff); --glow: rgba(160,120,255,.8); --cap: #e2ccff; }
+#mile.t-storm.go b { animation: zapText var(--ms) linear both; }
+#mile.t-meteors { --g: linear-gradient(180deg, #fff1b8, #ffb43b 45%, #ff5c2e); --glow: rgba(255,120,40,.8); --cap: #ffc94d; }
+#mile.t-meteors.go { animation: slam var(--ms) cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes slam { 0% { opacity: 0; transform: translate(80px, -260px) rotate(-12deg) scale(1.4); } 18% { opacity: 1; transform: translateY(8px) scale(.96); } 26% { transform: none; } 82% { opacity: 1; } 100% { opacity: 0; transform: translateY(20px); } }
+#mile.t-legend { --g: linear-gradient(90deg, #ff5c7a, #ffa64d, #ffd75e, #57e39b, #5cc8ff, #c49cff, #ff7ad9, #ff5c7a); --glow: rgba(255,255,255,.6); --cap: #fff; }
+#mile.t-legend b { font-size: 64px; background-size: 200% 100%; animation: sheen 1.2s linear infinite; }
+#mile.t-legend small { font-size: 18px; }
+#mile.t-legend.go { animation: legend var(--ms) cubic-bezier(.2,1.3,.4,1) both; }
+@keyframes legend { 0% { opacity: 0; transform: scale(.1) rotate(-20deg); } 12% { opacity: 1; transform: scale(1.25) rotate(4deg); } 20% { transform: scale(1); } 50% { transform: scale(1.06); } 86% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.4); filter: blur(6px); } }
+
+/* the stage shudders on the big ones */
+#stage.quake1 { animation: quake .4s; --q: 4px; }
+#stage.quake2 { animation: quake .55s; --q: 8px; }
+#stage.quake3 { animation: quake .8s; --q: 12px; }
+@keyframes quake { 10% { translate: calc(var(--q) * -1) calc(var(--q) * .5); } 25% { translate: var(--q) calc(var(--q) * -.6); } 40% { translate: calc(var(--q) * -.7) calc(var(--q) * .3); } 60% { translate: calc(var(--q) * .5) 0; } 80% { translate: calc(var(--q) * -.25) 0; } }
+
+#flash.electric { background: radial-gradient(circle at 50% 30%, rgba(200,235,255,.75), rgba(92,200,255,.25) 50%, rgba(20,40,90,.35)); animation: strobe .6s linear; }
+#flash.storm { background: radial-gradient(circle at 50% 20%, rgba(230,215,255,.7), rgba(120,90,255,.3) 55%, rgba(20,10,60,.45)); animation: strobe 1.4s linear; }
+@keyframes strobe { 0% { opacity: 1; } 8% { opacity: .15; } 16% { opacity: .9; } 30% { opacity: .1; } 38% { opacity: .5; } 100% { opacity: 0; } }
+#flash.white { background: radial-gradient(circle at 50% 42%, #fff, rgba(255,241,184,.6) 40%, transparent 85%); animation: flash 1s ease-out; }
+#flash.cosmic { background: radial-gradient(ellipse at 50% 42%, rgba(196,156,255,.35), rgba(40,20,90,.55) 70%); animation: flash 2s ease-out; }
+#flash.aurora { background: linear-gradient(180deg, rgba(20,60,60,.5), rgba(10,20,40,.25) 60%, transparent); animation: flash 2.4s ease-in; }
+#flash.fire { background: linear-gradient(0deg, rgba(255,80,30,.5), rgba(255,140,40,.12) 55%, transparent); animation: flash 2.2s ease-out; }
+#flash.rainbow { background: conic-gradient(from 0deg at 50% 42%, rgba(255,92,122,.4), rgba(255,215,94,.4), rgba(87,227,155,.4), rgba(92,200,255,.4), rgba(196,156,255,.4), rgba(255,92,122,.4)); animation: flash 1.6s ease-out; }
+
+/* 50 in a row: the card's border cycles through the rainbow */
+body.legend .card:not(.next) { border-color: transparent; animation: legendBorder 3s linear infinite; }
+@keyframes legendBorder {
+  0%, 100% { border-color: #ff5c7a; box-shadow: 0 0 46px -6px rgba(255,92,122,.6), 0 30px 60px -20px rgba(0,0,0,.6); }
+  25% { border-color: #ffd75e; box-shadow: 0 0 46px -6px rgba(255,215,94,.6), 0 30px 60px -20px rgba(0,0,0,.6); }
+  50% { border-color: #5cc8ff; box-shadow: 0 0 46px -6px rgba(92,200,255,.6), 0 30px 60px -20px rgba(0,0,0,.6); }
+  75% { border-color: #c49cff; box-shadow: 0 0 46px -6px rgba(196,156,255,.6), 0 30px 60px -20px rgba(0,0,0,.6); }
+}
+#combo.legend { background: linear-gradient(90deg, #ff5c7a, #ffd75e, #57e39b, #5cc8ff, #c49cff, #ff5c7a); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent !important; animation: sheen 1.5s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  #stage.quake1, #stage.quake2, #stage.quake3 { animation: none; }
+  #mile.go, #mile.go b, #mile.go small { animation-name: fadeMile; }
+}
+@keyframes fadeMile { 0%, 100% { opacity: 0; } 15%, 80% { opacity: 1; } }
 
 /* combo broken */
 #broke {
@@ -591,7 +660,12 @@ svg .dot { fill: currentColor; }
 .card .foot { gap: 8px; white-space: nowrap; }
 .card .foot .tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .card .foot .iv { margin-left: auto; flex-shrink: 0; }
-.card .foot .rep { flex-shrink: 0; }
+.card .foot .rep, .card .foot .sus { flex-shrink: 0; }
+/* Suspend: a faint pause button beside the report flag */
+.card .sus { width: 30px; height: 30px; margin: -6px -4px -6px 2px; display: grid; place-items: center; border-radius: 99px;
+  color: var(--dim); opacity: .4; transition: opacity .2s, background .2s; animation: fadein .3s .25s both; }
+.card .sus:active { opacity: 1; background: var(--card2); }
+.card .foot .iv + .sus { margin-left: 6px; }
 
 /* ---------- lectures, nested under a topic ---------- */
 #lecList, #pLectures { margin-top: 12px; }

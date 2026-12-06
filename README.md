@@ -17,7 +17,7 @@ It reads your due cards from Anki desktop through the **AnkiConnect** add-on and
 
 On a computer you can use the keyboard: **Space** flips, **arrow keys** grade, **Z** or **Backspace** undoes, and **E** opens the explanation.
 
-As you drag, the card shows the grade and the next interval Anki would give it. A streak of correct answers builds a combo (×N) with bigger particle bursts, and every 10 in a row sets off confetti.
+As you drag, the card shows the grade and the next interval Anki would give it. A streak of correct answers builds a combo (×N) with bigger particle bursts. Every 5 in a row is a milestone with its own effect and sound, each grander than the last: ×5 a comet, ×10 fireworks, ×15 lightning, ×20 a supernova, ×25 a spiral galaxy, ×30 an aurora, ×35 a wall of fire, ×40 a thunderstorm, ×45 a meteor storm, and ×50 the legendary rainbow finale (the card's border turns rainbow from then on). Past 50 the cycle starts again, stronger each lap.
 
 ---
 
@@ -165,6 +165,8 @@ Each card can have a short explanation that appears behind an **Explain** button
 You can find a note's ID in Anki's browser: select a card and open **Card Info** (Ctrl+Shift+I, or Cmd+Shift+I on a Mac). AnkiConnect's `findNotes` action also returns them. To store the file, put it in your profile's `collection.media` folder (Tools → *Check Media* → *View Files* opens it), or send it with AnkiConnect's `storeMediaFile` action. The app picks it up on its next full sync.
 
 **Bad explanation?** At the bottom of the explanation sheet, this tags the note `FlowCards::BadExplanation` in Anki, so you can find ones to rewrite with the search `tag:FlowCards::BadExplanation`. Tap again to remove the flag.
+
+**Suspend a card.** Once a card is flipped, a faint pause button sits beside the report flag (or press `@`, like in Anki). Tapping it takes the card out of today's reviews and the week ahead, and suspends it in Anki on the next sync, using AnkiConnect's `suspend` action. Like answers, it's held back for 12 seconds first, so Undo brings the card straight back. Suspends made offline are sent with your answers. Unsuspend it from Anki's browser (`is:suspended`).
 
 **Report a card.** Once a card is flipped, a faint flag sits in its bottom-right corner. Tap it to report a *Wrong answer*, an *Unclear question*, a *Confusing image* (on cards with a diagram), an *Unhelpful note* (on cards with gold words) or a *Bad explanation*. Each one tags the note in Anki (`FlowCards::Report::WrongAnswer`, `::UnclearQuestion`, `::ConfusingImage`, `::BadNote`, or `FlowCards::BadExplanation`), so `tag:FlowCards::Report::*` finds everything reported. A reported card's flag turns red. Tap an option again to undo. Reports made offline are sent with your answers.
 
