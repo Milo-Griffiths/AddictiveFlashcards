@@ -170,6 +170,15 @@ body.demo #statsBtn { display: none; }
 #sMsg.err { color: var(--again); }
 #sMsg.ok { color: var(--good); }
 .btns { display: grid; gap: 10px; }
+#sheet .shead { margin: 8px 0 -4px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px; }
+#rMsg { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.4; }
+#rMsg.err { color: var(--again); }
+#rSetup { display: grid; gap: 10px; }
+#rSetup ol { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.45; color: var(--text); }
+#rSetup ol b { color: var(--accent); font-weight: 600; }
+.btnlink { display: grid; place-items: center; text-decoration: none; text-align: center; }
+#rCode { font: 12px ui-monospace, Menlo, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px; width: 100%; resize: none; word-break: break-all; }
+#rPreview { justify-self: start; }
 
 #hap { position: fixed; left: -100px; top: -100px; opacity: 0; pointer-events: none; }
 [hidden] { display: none !important; }
