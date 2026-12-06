@@ -49,7 +49,7 @@ saveCfg();
 
 /* ---------- state ---------- */
 let deck = [];        // remaining cards (cards answered "again" are re-inserted)
-let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t}
+let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t}, or suspends: {uid, cardId, suspend: true, t}
 let tagQueue = [];    // flags waiting to be pushed as note tags: {note, on, tag} (no tag = bad explanation)
 // Cards for the coming days, downloaded ahead so you can study for a week without reaching Anki.
 // Each has `day` (the Anki day it's released on). `repeat` cards are the app's own re-showing of a card you
@@ -413,10 +413,11 @@ async function flush(all) {
   const cutoff = all ? Infinity : Date.now() - UNDO_MS;
   const batch = queue.filter((a) => a.t <= cutoff);
   if (!batch.length) return;
-  await anki('answerCards', { answers: batch.map(({ cardId, ease }) => ({ cardId, ease })) }, 20000);
-  const sent = new Set(batch.map((a) => a.uid));
-  queue = queue.filter((a) => !sent.has(a.uid));
-  IDB.set('queue', queue);
+  const done = (list) => { const sent = new Set(list.map((a) => a.uid)); queue = queue.filter((a) => !sent.has(a.uid)); IDB.set('queue', queue); };
+  // answers go first and leave the queue as soon as Anki has them, so a failed suspend never sends them twice
+  const answers = batch.filter((a) => !a.suspend), sus = batch.filter((a) => a.suspend);
+  if (answers.length) { await anki('answerCards', { answers: answers.map(({ cardId, ease }) => ({ cardId, ease })) }, 20000); done(answers); }
+  if (sus.length) { await anki('suspend', { cards: sus.map((a) => a.cardId) }, 20000); done(sus); }
   if (cfg.ankiweb && !queue.length) anki('sync', {}, 60000).catch(() => {});
   updateUndo();
 }
@@ -511,7 +512,8 @@ function makeCard(c, isNext) {
   el.innerHTML = `<div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <button class="exb" type="button" hidden>Explain</button>
-    <div class="foot"><span class="tag"></span><span class="iv"></span><button class="rep" type="button" aria-label="Report a problem with this card" hidden>
+    <div class="foot"><span class="tag"></span><span class="iv"></span><button class="sus" type="button" aria-label="Suspend this card in Anki" hidden>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg></button><button class="rep" type="button" aria-label="Report a problem with this card" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg></button></div><div class="tint"></div>`;
   el.querySelector('.q').innerHTML = c.q;
   el.querySelector('.a').innerHTML = c.a;
@@ -526,6 +528,9 @@ function makeCard(c, isNext) {
   rb.addEventListener('pointerdown', (e) => e.stopPropagation());
   rb.addEventListener('click', (e) => { e.stopPropagation(); openReport(c); });
   rb.classList.toggle('on', !!((c.reports && c.reports.length) || c.bad));
+  const sb = el.querySelector('.sus');
+  sb.addEventListener('pointerdown', (e) => e.stopPropagation());
+  sb.addEventListener('click', (e) => { e.stopPropagation(); if (c === cur) suspendCard(); });
   return el;
 }
 
@@ -618,6 +623,7 @@ function revealedUI(el, c) {
   if (!practice && c.next && c.next.length === 4) el.querySelector('.iv').textContent = `good · ${c.next[2]}`;
   if (c.ex) el.querySelector('.exb').hidden = false;
   el.querySelector('.rep').hidden = false;
+  el.querySelector('.sus').hidden = false;
   if (el.querySelector('.a .gl, .a [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a gold word for a note'), 500); }
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
@@ -1244,63 +1250,145 @@ function nextStep(card, ease) {
   return step + 1 < list.length ? { phase: p, step: step + 1, wait: list[step + 1] } : null; // Good: next step or graduate
 }
 
+// Suspend: the pause button on a revealed card. Takes every copy of the card out of today's deck, the week
+// ahead and a parked review session, and suspends it in Anki on the next sync (held back like answers, so
+// Undo can still take it back). The streak is left alone: suspending isn't an answer.
+function suspendCard() {
+  if (!cur || !curEl) return;
+  const card = cur, el = curEl, id = card.id;
+  const h = { uid: ++uidSeq, suspend: true, card: { ...card }, deckBefore: deck.slice(), aheadOut: ahead.filter((c) => c.id === id),
+    savedBefore: practice ? practice.saved.deck.slice() : null, combo, doneCount, total };
+  if (!cfg.demo && id) queue.push({ uid: h.uid, cardId: id, suspend: true, t: Date.now() });
+  deck = deck.filter((c) => c.id !== id);
+  total = Math.max(doneCount, total - 1);
+  if (h.aheadOut.length) { ahead = ahead.filter((c) => c.id !== id); saveAhead(); }
+  if (practice) { const s = practice.saved; s.deck = s.deck.filter((c) => c.id !== id); s.total = s.doneCount + s.deck.length; }
+  closeExplain(true); Interact.hideNote();
+  history.push(h); if (history.length > 30) history.shift();
+  persist();
+  // it sinks away, greyed out, rather than flying off like an answer
+  el.classList.remove('arrive');
+  el.style.transition = 'transform .4s cubic-bezier(.5,0,.75,.4), opacity .4s, filter .4s';
+  el.style.transform = 'translateY(60px) scale(.82)'; el.style.opacity = '0'; el.style.filter = 'grayscale(1) brightness(.6)';
+  $('#fly').appendChild(el);
+  cur = null; curEl = null; nextEl = null;
+  setTimeout(() => el.remove(), 420);
+  render(true, true);
+  toast(cfg.demo ? 'Suspended (demo: not sent) · Undo to bring it back' : 'Suspended in Anki · Undo to bring it back');
+  haptic(2); SFX.suspend();
+  scheduleFlush(); setStatus(); updateUndo();
+}
+function undoSuspend(h) {
+  queue = queue.filter((a) => a.uid !== h.uid);
+  const back = h.deckBefore.find((c) => c.id === h.card.id) || h.card;
+  deck = [back, ...h.deckBefore.filter((c) => c !== back)];
+  if (h.aheadOut.length) { ahead.push(...h.aheadOut); saveAhead(); }
+  if (practice && h.savedBefore) { const s = practice.saved; s.deck = h.savedBefore; s.total = s.doneCount + s.deck.length; }
+  combo = h.combo; doneCount = h.doneCount; total = h.total;
+  persist(); render(true);
+  if (curEl) { // rises back up into place
+    curEl.classList.add('revealed'); revealedUI(curEl, cur);
+    curEl.style.transition = 'none'; curEl.style.transform = 'translateY(60px) scale(.82)'; curEl.style.opacity = '0';
+    void curEl.offsetWidth;
+    curEl.style.transition = 'transform .38s cubic-bezier(.2,1.2,.4,1), opacity .25s';
+    curEl.style.transform = ''; curEl.style.opacity = '';
+  }
+  showCombo(); setStatus(); updateUndo(); scheduleFlush();
+  toast('Unsuspended'); SFX.undo(); haptic(1);
+}
+
 const OFF = (dir) => ({ left: [-innerWidth * 1.3, 0, -20], right: [innerWidth * 1.3, 0, 20], up: [0, -innerHeight * 1.1, 0], down: [0, innerHeight * 1.1, 0] }[dir] || [0, -innerHeight, 0]);
 
-/* Rewards escalate with the combo. Milestones: 5, 10, 15, 20, 25, ... */
+/* Rewards escalate with the combo. Every 5 in a row is a milestone, and each one is its own show,
+   bigger than the last: a comet, fireworks, lightning, a supernova, a galaxy, an aurora, an inferno,
+   a lightning storm, a meteor storm, and at 50 the legendary finale. Past 50 the cycle repeats, stronger. */
+const TIERS = {
+  5:  ['comet', 'On a roll'],
+  10: ['fireworks', 'Fireworks'],
+  15: ['lightning', 'Electric'],
+  20: ['supernova', 'Supernova'],
+  25: ['galaxy', 'Galactic'],
+  30: ['aurora', 'Aurora'],
+  35: ['inferno', 'Inferno'],
+  40: ['storm', 'Thunderstorm'],
+  45: ['meteors', 'Meteor storm'],
+  50: ['legend', 'Legendary'],
+};
+function tierOf(c) {
+  if (c < 5 || c % 5) return null;
+  const lap = Math.floor((c - 5) / 50);             // 0 for 5–50, 1 for 55–100, …
+  const [kind, name] = TIERS[c - lap * 50];
+  return { kind, name: lap ? `${name} ${'+'.repeat(Math.min(lap, 3))}` : name, power: 1 + lap, rank: (c - lap * 50) / 5 };
+}
 function reward(ease, x, y) {
-  const c = combo, W = innerWidth, H = innerHeight;
+  const c = combo;
   const power = 1 + Math.min(c, 40) / 18;
   const n = 24 + Math.min(c, 40) * 4;
   FX.burst(x, y, n, COLOR[ease], power, c >= 3 ? 0.25 + Math.min(c, 20) / 40 : 0);
   if (c >= 3) FX.wave(x, y, '#ffd75e', 60 + c * 4, 0.35);
   SFX.good(ease, c);
   haptic(c >= 5 ? 2 : 1);
-
-  if (c && c % 10 === 0) {                // big gold explosion
-    const tier = c / 10;
-    setTimeout(() => {
-      FX.explode(W / 2, H * 0.45, Math.min(tier, 4));
-      flash('gold');
-      celebrate(tier);
-      milestone(`${c} in a row`);
-      SFX.milestone(tier); haptic(3);
-    }, 120);
-  } else if (c >= 5 && c % 5 === 0) {     // medium gold pop
-    setTimeout(() => {
-      FX.burst(W / 2, H * 0.45, 90, '#ffc94d', 1.8, 1);
-      FX.wave(W / 2, H * 0.45, '#ffd75e', 220, 0.8);
-      milestone(`×${c}`, true); SFX.streak(c); haptic(2);
-    }, 100);
-  }
+  const t = tierOf(c);
+  if (t) setTimeout(() => showTier(t, c), 110);
+}
+function showTier(t, c) {
+  const W = innerWidth, H = innerHeight, cx = W / 2, cy = H * 0.42, p = t.power;
+  const ms = { comet: 1300, fireworks: 1700, lightning: 1600, supernova: 2000, galaxy: 2100, aurora: 2300, inferno: 2300, storm: 2300, meteors: 2400, legend: 3200 }[t.kind];
+  milestone(`×${c}`, t.name, t.kind, ms);
+  SFX.tier(t.kind, p);
+  haptic(t.rank >= 5 ? 3 : 2);
+  ({
+    comet: () => { for (let i = 0; i < p; i++) setTimeout(() => FX.comet(i % 2), i * 260); flash('gold'); },
+    fireworks: () => { FX.fireworks(3 + p); setTimeout(() => flash('gold'), 650); },
+    lightning: () => { FX.lightning(cx, cy, 3 + p, 1); flash('electric'); quake(1); },
+    supernova: () => { FX.supernova(cx, cy, p); setTimeout(() => { flash('white'); quake(2); }, 620); },
+    galaxy: () => { FX.galaxy(cx, cy, p); flash('cosmic'); },
+    aurora: () => { FX.aurora(p); flash('aurora'); },
+    inferno: () => { FX.inferno(p); flash('fire'); quake(1); },
+    storm: () => { FX.storm(cx, cy, p); flash('storm'); quake(2); },
+    meteors: () => { FX.meteors(14 + p * 8); flash('fire'); },
+    legend: () => { FX.legend(cx, cy, p); flash('rainbow'); quake(3); celebrate(4 + p); },
+  })[t.kind]();
 }
 
 function showCombo() {
   const el = $('#combo');
   el.textContent = combo >= 2 ? `×${combo}` : '';
   el.classList.toggle('on', combo >= 2);
-  el.style.color = combo >= 25 ? '#ff7ad9' : combo >= 10 ? '#ffd75e' : '';
+  el.style.color = combo >= 50 ? '#fff' : combo >= 25 ? '#ff7ad9' : combo >= 10 ? '#ffd75e' : '';
+  el.classList.toggle('legend', combo >= 50);
   el.classList.remove('pop'); void el.offsetWidth; if (combo >= 2) el.classList.add('pop');
   heat();
 }
 function heat() { // the card border warms up as a streak builds
   document.body.classList.toggle('warm', combo >= 5 && combo < 10);
   document.body.classList.toggle('hot', combo >= 10 && combo < 25);
-  document.body.classList.toggle('blaze', combo >= 25);
+  document.body.classList.toggle('blaze', combo >= 25 && combo < 50);
+  document.body.classList.toggle('legend', combo >= 50);
 }
 function comboBreak(n) {
   const el = $('#broke');
   el.textContent = `×${n}`;
   el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
 }
-function milestone(text, small) {
+function milestone(text, name, kind, ms = 1300) {
   const el = $('#mile');
-  el.textContent = text; el.classList.toggle('small', !!small);
-  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  el.innerHTML = '<b></b><small></small>';
+  el.firstChild.textContent = text; el.lastChild.textContent = name || '';
+  el.className = ''; void el.offsetWidth;
+  el.className = 'go t-' + (kind || 'plain');
+  el.style.setProperty('--ms', ms + 'ms');
+}
+// the whole stage shudders on the big ones (strength 1–3)
+function quake(n = 1) {
+  const el = $('#stage');
+  el.classList.remove('quake1', 'quake2', 'quake3'); void el.offsetWidth; el.classList.add('quake' + Math.min(3, n));
+  clearTimeout(quake.t); quake.t = setTimeout(() => el.classList.remove('quake1', 'quake2', 'quake3'), 900);
 }
 function flash(kind) {
   const el = $('#flash');
   el.className = ''; void el.offsetWidth; el.className = kind;
-  clearTimeout(flash.t); flash.t = setTimeout(() => { el.className = ''; }, 950);
+  clearTimeout(flash.t); flash.t = setTimeout(() => { el.className = ''; }, 2400);
 }
 let toastT = 0;
 function toast(text) {
@@ -1332,6 +1420,7 @@ function undo() {
   if (!h) return;
   if (!canUndo()) { toast('Already synced to Anki'); history = []; updateUndo(); return; }
   history.pop();
+  if (h.suspend) return undoSuspend(h);
   queue = queue.filter((a) => a.uid !== h.uid);
   if (h.mistake) dropMistake(h.card.id);
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
@@ -1474,6 +1563,7 @@ addEventListener('keydown', (e) => {
   if (!$('#sheet').hidden || !$('#topics').hidden) return;
   if (e.key === 'e' && cur && curEl && curEl.classList.contains('revealed')) return openExplain(cur);
   if (e.key === 'z' || e.key === 'Backspace') { e.preventDefault(); return undo(); }
+  if (e.key === '@' && cur && curEl && curEl.classList.contains('revealed')) return suspendCard();   // Anki's own shortcut
   if (!curEl) return;
   const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); }
@@ -1555,6 +1645,34 @@ const SFX = (() => {
     tone(f * 3, { t, dur: dur * 0.22, vol: vol * 0.12, send });
   }
   const C = (k) => 261.63 * Math.pow(2, k / 12);   // semitones above middle C
+  // filtered white noise, for whooshes, crackles, thunder and the roar of fire
+  let nbuf = null;
+  function noise({ t = 0, dur = 0.4, vol = 0.2, type = 'lowpass', f = 1200, to = null, q = 0.7, attack = 0.01, send = 0 } = {}) {
+    const a = ctx(); if (!a) return;
+    if (!nbuf || nbuf.sampleRate !== a.sampleRate) {
+      nbuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+      const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const s = a.currentTime + t, src = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = nbuf; src.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f, s);
+    if (to) fl.frequency.exponentialRampToValueAtTime(to, s + dur);
+    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    src.connect(fl).connect(g).connect(out); src.start(s, Math.random()); src.stop(s + dur + 0.05);
+    if (send && wet) { const sg = a.createGain(); sg.gain.value = send; g.connect(sg).connect(wet); }
+  }
+  // the big fanfare (×10 and up); `lift` raises it in semitones so each tier lands higher
+  function fanfare(tier = 1, lift = 0, t0 = 0) {
+    const up = [0, 4, 7, 12, 16];
+    up.forEach((k, j) => {
+      tone(C(k + lift), { t: t0 + j * 0.055, dur: 0.3, type: 'triangle', vol: 0.2, send: 0.25 });
+      tone(C(k + lift + 12), { t: t0 + j * 0.055, dur: 0.16, vol: 0.04 });
+    });
+    const land = t0 + 0.3;
+    [-12, 0, 7, 12, 16].forEach((k) => tone(C(k + lift), { t: land, dur: 1.4, type: 'triangle', vol: k < 0 ? 0.16 : 0.09, attack: 0.03, filter: 2400, send: 0.3 }));
+    tone(C(-24 + lift), { t: land, dur: 0.9, vol: 0.2, attack: 0.01 });
+    const sparkle = [31, 28, 36, 31, 40, 36];
+    for (let j = 0; j < Math.min(2 + tier * 2, sparkle.length); j++) bell(C(sparkle[j]), { t: land + 0.06 + j * 0.09, dur: 0.6, vol: 0.06, send: 0.6 });
+  }
   return {
     unlock() { ctx(); },
     tick() { tone(900, { dur: 0.03, vol: 0.06 }); },
@@ -1575,26 +1693,60 @@ const SFX = (() => {
       tone(220, { dur: 0.35, type: 'sawtooth', vol: 0.22, to: 70, filter: 900 });
       tone(110, { dur: 0.3, vol: 0.35, to: 45 });
     },
-    // ×5, ×15, ×25…: a quick sparkling C-major arpeggio of bells (an extra top note from ×15 on)
+    // a quick sparkling C-major arpeggio of bells (an extra top note from 15 on), for goals reached
     streak(c) {
       const run = c >= 15 ? [16, 19, 24, 28] : [16, 19, 24];   // E5 G5 C6 (E6)
       run.forEach((k, j) => bell(C(k), { t: j * 0.065, dur: 0.75 + j * 0.1, vol: 0.13 }));
       tone(C(-12), { dur: 0.5, vol: 0.12, attack: 0.01 });     // a soft low C underneath
     },
-    // ×10, ×20…: a rising fanfare that lands on a warm, ringing chord; bigger tiers sparkle more
-    milestone(tier) {
-      const up = [0, 4, 7, 12, 16];                              // C4 E4 G4 C5 E5
-      up.forEach((k, j) => {
-        tone(C(k), { t: j * 0.055, dur: 0.3, type: 'triangle', vol: 0.2, send: 0.25 });
-        tone(C(k + 12), { t: j * 0.055, dur: 0.16, vol: 0.04 });
-      });
-      const land = 0.3;
-      [-12, 0, 7, 12, 16].forEach((k) => tone(C(k), { t: land, dur: 1.4, type: 'triangle', vol: k < 0 ? 0.16 : 0.09, attack: 0.03, filter: 2400, send: 0.3 }));
-      tone(C(-24), { t: land, dur: 0.9, vol: 0.2, attack: 0.01 });  // bass thump
-      const sparkle = [31, 28, 36, 31, 40, 36];                  // G6 E6 C7 …
-      for (let j = 0; j < Math.min(2 + tier * 2, sparkle.length); j++) bell(C(sparkle[j]), { t: land + 0.06 + j * 0.09, dur: 0.6, vol: 0.06, send: 0.6 });
-    },
+    // a rising fanfare that lands on a warm, ringing chord; bigger tiers sparkle more
+    milestone(tier) { fanfare(tier); },
     undo() { tone(700, { dur: 0.16, vol: 0.12, to: 350 }); },
+    // suspending a card: a soft two-note fall into a muffled thump, like a drawer closing
+    suspend() { tone(C(7), { dur: 0.12, type: 'triangle', vol: 0.12 }); tone(C(0), { t: 0.09, dur: 0.22, type: 'triangle', vol: 0.12, filter: 1200 }); tone(C(-24), { t: 0.12, dur: 0.18, vol: 0.18 }); },
+    whoosh() { noise({ dur: 0.7, vol: 0.06, type: 'bandpass', f: 400, to: 2600, q: 1.2, attack: 0.3 }); },
+    pop() { noise({ dur: 0.35, vol: 0.18, f: 900, to: 120 }); tone(C(-19), { dur: 0.25, vol: 0.14, to: 40 }); noise({ t: 0.08, dur: 0.5, vol: 0.03, type: 'highpass', f: 5000 }); },
+    zap(p = 1) { noise({ dur: 0.16, vol: 0.12, type: 'highpass', f: 2500 }); tone(1800, { dur: 0.14, type: 'sawtooth', vol: 0.03, to: 300, filter: 4000 }); noise({ t: 0.05, dur: 0.9 + p * 0.3, vol: 0.12, f: 260, to: 60 }); },
+    thud() { tone(C(-26), { dur: 0.3, vol: 0.2, to: 30 }); noise({ dur: 0.25, vol: 0.06, f: 600, to: 100 }); },
+    // each milestone has its own sound to match its picture
+    tier(kind, p = 1) {
+      const lift = Math.min(7, (p - 1) * 2);
+      if (kind === 'comet') {
+        noise({ dur: 0.8, vol: 0.05, type: 'bandpass', f: 3000, to: 600, q: 1.5, attack: 0.2 });
+        [16, 19, 24].forEach((k, j) => bell(C(k + lift), { t: 0.15 + j * 0.065, dur: 0.75 + j * 0.1, vol: 0.13 }));
+        tone(C(-12), { t: 0.15, dur: 0.5, vol: 0.12 });
+      } else if (kind === 'fireworks') fanfare(1, lift, 0.55);
+      else if (kind === 'lightning') { [19, 23, 26, 31].forEach((k, j) => bell(C(k + lift), { t: 0.25 + j * 0.05, dur: 0.8, vol: 0.09, send: 0.6 })); tone(C(-24), { t: 0.1, dur: 1.2, vol: 0.18, attack: 0.05 }); }
+      else if (kind === 'supernova') {
+        tone(C(-12), { dur: 0.62, vol: 0.12, to: C(12), attack: 0.5, type: 'sawtooth', filter: 1400 });
+        noise({ dur: 0.62, vol: 0.08, type: 'bandpass', f: 200, to: 4000, attack: 0.55 });
+        noise({ t: 0.62, dur: 1.4, vol: 0.2, f: 1800, to: 80 });
+        fanfare(2, lift + 2, 0.5);
+      } else if (kind === 'galaxy') {
+        [0, 7, 12, 16, 19, 24, 28, 31, 36].forEach((k, j) => bell(C(k + lift), { t: j * 0.08, dur: 1.1, vol: 0.07, send: 0.7 }));
+        [-12, -5, 0, 4].forEach((k) => tone(C(k + lift), { dur: 1.8, type: 'triangle', vol: 0.06, attack: 0.4, filter: 1600, send: 0.4 }));
+      } else if (kind === 'aurora') {
+        [-12, -5, 2, 7, 11, 14].forEach((k, j) => tone(C(k + lift), { t: j * 0.04, dur: 2.4, type: 'triangle', vol: 0.06, attack: 0.6, filter: 1800, send: 0.5 }));
+        [26, 31, 33, 38].forEach((k, j) => bell(C(k + lift), { t: 0.5 + j * 0.22, dur: 1.2, vol: 0.05, send: 0.8 }));
+      } else if (kind === 'inferno') {
+        noise({ dur: 2.2, vol: 0.16, f: 300, to: 900, attack: 0.5 });
+        for (let j = 0; j < 10; j++) noise({ t: 0.2 + Math.random() * 1.8, dur: 0.05, vol: 0.08, type: 'highpass', f: 3000 });
+        fanfare(3, lift + 3, 0.3);
+      } else if (kind === 'storm') {
+        noise({ dur: 2.4, vol: 0.05, type: 'highpass', f: 1500, attack: 0.4 });   // rain
+        noise({ t: 0.4, dur: 1.8, vol: 0.2, f: 180, to: 40, attack: 0.1 });       // thunder
+        fanfare(3, lift + 5, 0.6);
+      } else if (kind === 'meteors') {
+        noise({ dur: 1.6, vol: 0.06, type: 'bandpass', f: 1800, to: 300, attack: 0.3 });
+        fanfare(3, lift + 7, 0.5);
+      } else if (kind === 'legend') {
+        noise({ dur: 1.2, vol: 0.18, f: 2400, to: 90 });
+        fanfare(3, lift, 0);
+        fanfare(3, lift + 5, 0.75);
+        [36, 40, 43, 48, 43, 48, 52].forEach((k, j) => bell(C(k - 12 + lift), { t: 1.5 + j * 0.08, dur: 1.2, vol: 0.06, send: 0.8 }));
+        [-24, -12, 0, 4, 7, 12].forEach((k) => tone(C(k + lift), { t: 1.5, dur: 2.2, type: 'triangle', vol: k < 0 ? 0.14 : 0.07, attack: 0.05, filter: 2600, send: 0.4 }));
+      }
+    },
     // replaying today's mistakes: three quick falling chirps (a tape rewinding), then a bell to start
     rewind() {
       [0, 1, 2].forEach((j) => tone(1200 - j * 180, { t: j * 0.055, dur: 0.05, type: 'triangle', vol: 0.07, to: 800 - j * 120 }));
@@ -1615,15 +1767,25 @@ const SFX = (() => {
 /* ---------- particles ---------- */
 const FX = (() => {
   const cv = $('#fx'), cx = cv.getContext('2d');
-  let W, H, dpr, P = [], waves = [], raf = 0;
+  let W, H, dpr, P = [], waves = [], E = [], raf = 0;
   const size = () => { dpr = Math.min(devicePixelRatio || 1, 3); /* full sharpness on 3× iPhones */ W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); };
   size(); addEventListener('resize', size);
   const PAL = ['#ffc94d', '#ff8a4d', '#ff5c7a', '#ff7ad9', '#5cc8ff', '#57e39b', '#ffffff'];
   const pick = (a) => a[(Math.random() * a.length) | 0];
   const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
-  const add = (p) => { if (P.length < 1400) P.push(Object.assign({ rot: 0, vr: 0, glow: true, kind: 'dot', drag: 0.94, g: 0.18 }, p)); kick(); };
+  const add = (p, force) => { if (P.length < 1600 || force) P.push(Object.assign({ rot: 0, vr: 0, glow: true, kind: 'dot', drag: 0.94, g: 0.18, f: 0 }, p)); kick(); };
+  // an effect drawn straight onto the canvas each frame (lightning, light rays, aurora curtains…): draw(k 0..1, seconds)
+  const effect = (dur, draw, delay = 0) => { E.push({ t: -delay, dur, draw }); kick(); };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const hsl = (h, l = 62) => `hsl(${h % 360},100%,${l}%)`;
   function tick() {
     cx.clearRect(0, 0, W, H);
+    for (let i = E.length - 1; i >= 0; i--) {
+      const e = E[i]; e.t += 1 / 60;
+      if (e.t < 0) continue;
+      const k = e.t / e.dur; if (k >= 1) { E.splice(i, 1); continue; }
+      cx.save(); e.draw(k, e.t); cx.restore();
+    }
     for (let i = waves.length - 1; i >= 0; i--) {
       const w = waves[i]; w.t += 1 / 60;
       const k = w.t / w.dur; if (k >= 1) { waves.splice(i, 1); continue; }
@@ -1634,13 +1796,34 @@ const FX = (() => {
     }
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i];
-      p.life -= p.decay;
-      if (p.life <= 0 || p.y > H + 40) { P.splice(i, 1); continue; }
-      p.vx *= p.drag; p.vy = p.vy * p.drag + p.g; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      p.life -= p.decay; p.f++;
+      if (p.life <= 0 || p.y > H + 60 || p.y < -400 || p.x < -400 || p.x > W + 400) { P.splice(i, 1); if (p.die && p.life <= 0) p.die(p); continue; }
+      if (p.orbit) { // spiralling round a centre until it's flung out
+        const o = p.orbit; o.a += o.w; o.r = Math.max(4, o.r + o.dr);
+        const nx = o.cx + Math.cos(o.a) * o.r, ny = o.cy + Math.sin(o.a) * o.r * o.tilt;
+        p.vx = nx - p.x; p.vy = ny - p.y; p.x = nx; p.y = ny;
+        if (p.f >= o.until) { p.orbit = null; const sp = o.fling; p.vx = p.vx * sp + Math.cos(o.a) * sp * 2.2; p.vy = p.vy * sp + Math.sin(o.a) * sp * 2.2 * o.tilt; }
+      } else {
+        if (p.home) { p.vx += (p.home[0] - p.x) * p.home[2]; p.vy += (p.home[1] - p.y) * p.home[2]; }
+        if (p.wob) p.vx += Math.sin(p.f * 0.15 + p.wob) * 0.08;
+        p.vx *= p.drag; p.vy = p.vy * p.drag + p.g; p.x += p.vx; p.y += p.vy;
+      }
+      p.rot += p.vr;
+      if (p.step && p.step(p) === false) { P.splice(i, 1); continue; }
       cx.globalCompositeOperation = p.glow ? 'lighter' : 'source-over';
-      cx.globalAlpha = Math.min(1, p.life * 1.4);
-      cx.fillStyle = p.c;
-      if (p.kind === 'rect' || p.kind === 'shard') {
+      cx.globalAlpha = Math.min(1, p.life * 1.4) * (p.alpha || 1);
+      const col = p.cs ? p.cs[Math.min(p.cs.length - 1, ((1 - p.life) * p.cs.length) | 0)] : p.c;
+      cx.fillStyle = col;
+      if (p.trail) { // a streak behind it, for comets, meteors and rockets
+        cx.strokeStyle = col; cx.lineCap = 'round'; cx.lineWidth = p.s;
+        cx.beginPath(); cx.moveTo(p.x - p.vx * p.trail, p.y - p.vy * p.trail); cx.lineTo(p.x, p.y); cx.stroke();
+        if (p.kind === 'dot') continue;
+      }
+      if (p.kind === 'flame') {
+        const r = p.s * (1 + (1 - p.life) * (p.grow || 1.5));
+        cx.globalAlpha *= 0.55;
+        cx.beginPath(); cx.arc(p.x, p.y, r, 0, 6.283); cx.fill();
+      } else if (p.kind === 'rect' || p.kind === 'shard') {
         cx.save(); cx.translate(p.x, p.y); cx.rotate(p.rot);
         if (p.kind === 'shard') { cx.beginPath(); cx.moveTo(-p.s, -p.s * 0.6); cx.lineTo(p.s, -p.s * 0.2); cx.lineTo(-p.s * 0.2, p.s); cx.closePath(); cx.fill(); }
         else cx.fillRect(-p.s, -p.s * 0.45, p.s * 2, p.s * 0.9);
@@ -1654,7 +1837,7 @@ const FX = (() => {
       }
     }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
-    raf = P.length || waves.length ? requestAnimationFrame(tick) : 0;
+    raf = P.length || waves.length || E.length ? requestAnimationFrame(tick) : 0;
     if (!raf) cx.clearRect(0, 0, W, H);
   }
   return {
@@ -1706,6 +1889,218 @@ const FX = (() => {
         for (let i = 0; i < 60 * tier; i++) add({ x: Math.random() * W, y: -10 - Math.random() * 200, vx: (Math.random() - 0.5), vy: 1 + Math.random() * 2,
           g: 0.02, drag: 0.99, s: 1 + Math.random() * 2, life: 1, decay: 0.004, c: pick(GOLD), kind: 'star', vr: 0.2 });
       }, 250);
+    },
+    // ---------- streak milestones (see showTier) ----------
+    // ×5: a comet streaks across the screen, shedding gold sparks
+    comet(flip = 0, opts = {}) {
+      const y0 = H * rnd(0.12, 0.26), y1 = H * rnd(0.5, 0.62), frames = opts.frames || 46;
+      const x0 = flip ? W + 60 : -60, x1 = flip ? -60 : W + 60;
+      const cols = opts.cols || GOLD;
+      add({ x: x0, y: y0, vx: (x1 - x0) / frames, vy: (y1 - y0) / frames, g: 0, drag: 1, s: opts.size || 7, life: 1, decay: 1 / (frames + 10),
+        c: '#fff6cf', trail: 5, kind: 'dot', step: (p) => {
+          for (let j = 0; j < 3; j++) add({ x: p.x + rnd(-4, 4), y: p.y + rnd(-4, 4), vx: -p.vx * rnd(0.05, 0.25) + rnd(-1, 1), vy: -p.vy * rnd(0.05, 0.25) + rnd(-0.5, 1.2),
+            g: 0.05, drag: 0.96, s: rnd(1, 2.6), life: 1, decay: rnd(0.015, 0.03), c: pick(cols), kind: Math.random() < 0.35 ? 'star' : 'dot', vr: 0.25 });
+          if (opts.hit && p.f === (frames * 0.55 | 0)) opts.hit(p.x, p.y);
+        } }, true);
+      effect(frames / 60 + 0.2, (k) => { // the comet's soft glowing head
+        const x = x0 + (x1 - x0) * Math.min(1, k * 1.15), y = y0 + (y1 - y0) * Math.min(1, k * 1.15), r = (opts.size || 7) * 5;
+        const g = cx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,240,200,.9)'); g.addColorStop(1, 'rgba(255,200,80,0)');
+        cx.globalCompositeOperation = 'lighter'; cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, 6.283); cx.fill();
+      });
+    },
+    // ×10: rockets climb from the bottom and burst, each in a different shape and colour
+    fireworks(n = 4, rainbow = false) {
+      const SH = ['peony', 'ring', 'willow', 'crackle', 'palm'];
+      const PALS = [['#ff5c7a', '#ff9bb0', '#fff'], ['#5cc8ff', '#b5e8ff', '#fff'], GOLD, ['#57e39b', '#c4ffd9', '#fff'], ['#c49cff', '#ff7ad9', '#fff']];
+      for (let i = 0; i < n; i++) setTimeout(() => {
+        const x = W * (0.15 + 0.7 * ((i + 0.5) / n)) + rnd(-20, 20), top = H * rnd(0.16, 0.36);
+        const g = 0.4, vy = -Math.sqrt(2 * g * (H + 10 - top)) * 0.985;   // reaches the top in under a second
+        const shape = SH[i % SH.length], pal = rainbow ? [hsl(i * 67), hsl(i * 67 + 40, 75), '#fff'] : PALS[i % PALS.length];
+        SFX.whoosh();
+        add({ x, y: H + 10, vx: rnd(-0.6, 0.6), vy, g, drag: 1, s: 2.4, life: 1, decay: 0.004, c: '#fff1b8', trail: 3, step: (p) => {
+          add({ x: p.x, y: p.y + 4, vx: rnd(-0.4, 0.4), vy: rnd(0.5, 1.5), g: 0.02, drag: 0.96, s: rnd(1, 2), life: 0.7, decay: 0.035, c: '#ffc94d' });
+          if (p.vy > -0.8) { this.shell(p.x, p.y, shape, pal); return false; }
+        } }, true);
+      }, i * 230);
+    },
+    shell(x, y, shape, pal) {
+      SFX.pop();
+      this.wave(x, y, pal[0], 120, 0.6);
+      const n = shape === 'ring' ? 70 : shape === 'willow' ? 110 : shape === 'palm' ? 8 : 130;
+      for (let i = 0; i < n; i++) {
+        const a = shape === 'ring' ? (i / n) * 6.283 : Math.random() * 6.283;
+        const sp = shape === 'ring' ? 6 : shape === 'willow' ? rnd(1.5, 5) : rnd(1, 7.5);
+        const base = { x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * (shape === 'ring' ? 0.55 : 1), s: rnd(1.6, 3), life: 1, c: pick(pal), vr: 0.3 };
+        if (shape === 'willow') add({ ...base, g: 0.035, drag: 0.965, decay: rnd(0.006, 0.01), c: pick(GOLD), trail: 4, s: 1.6, kind: 'star' });
+        else if (shape === 'crackle') add({ ...base, g: 0.07, drag: 0.94, decay: rnd(0.02, 0.03), die: (p) => { // a second pop of white sparks
+          for (let j = 0; j < 5; j++) add({ x: p.x, y: p.y, vx: rnd(-2.5, 2.5), vy: rnd(-2.5, 2.5), g: 0.03, drag: 0.9, s: 1.4, life: 0.6, decay: 0.04, c: '#fff', kind: 'star' });
+        } });
+        else if (shape === 'palm') { // a few fat fronds that droop as they fall
+          for (let j = 0; j < 14; j++) add({ ...base, vx: Math.cos(a) * (3 + j * 0.35), vy: Math.sin(a) * (3 + j * 0.35) - 1, g: 0.06, drag: 0.955, decay: 0.01 + j * 0.0006, s: 3 - j * 0.12, trail: 2 });
+        }
+        else add({ ...base, g: 0.06, drag: 0.955, decay: rnd(0.009, 0.016), kind: Math.random() < 0.3 ? 'star' : 'dot', trail: shape === 'ring' ? 2 : 0 });
+      }
+    },
+    // ×15: forked lightning cracks down onto the middle of the screen
+    lightning(x, y, n = 3, power = 1, opts = {}) {
+      const bolt = (x0, y0, x1, y1, d) => { // midpoint displacement, with branches
+        let pts = [[x0, y0], [x1, y1]];
+        for (let r = 0; r < 6; r++) {
+          const out = [pts[0]];
+          for (let i = 1; i < pts.length; i++) {
+            const [ax, ay] = pts[i - 1], [bx, by] = pts[i], len = Math.hypot(bx - ax, by - ay);
+            out.push([(ax + bx) / 2 + rnd(-0.5, 0.5) * len * 0.45, (ay + by) / 2 + rnd(-0.2, 0.2) * len * 0.3], [bx, by]);
+          }
+          pts = out;
+        }
+        const br = [];
+        if (d < 2) for (let i = 8; i < pts.length - 8; i += 14) if (Math.random() < 0.5) {
+          const [bx, by] = pts[i], a = Math.atan2(y1 - y0, x1 - x0) + rnd(-0.9, 0.9), l = rnd(40, 130);
+          br.push(...bolt(bx, by, bx + Math.cos(a) * l, by + Math.sin(a) * l, d + 1));
+        }
+        return [{ pts, w: d ? 1.5 : 3 }, ...br];
+      };
+      const col = opts.col || '#9fd8ff';
+      for (let i = 0; i < n; i++) {
+        const delay = opts.spread ? rnd(0, opts.spread) : i * 0.09;
+        const tx = x + rnd(-40, 40) * (i ? 1 : 0.2), ty = y + rnd(-20, 30);
+        const segs = bolt(W * rnd(0.05, 0.95), -20, tx, ty, 0);
+        effect(0.5, (k) => {
+          const a = k < 0.12 ? 1 : k < 0.2 ? 0.25 : k < 0.32 ? 0.95 : (1 - k) * 1.2;   // strike, flicker, restrike, fade
+          cx.globalCompositeOperation = 'lighter'; cx.lineJoin = 'round'; cx.lineCap = 'round';
+          for (const pass of [[10, col, 0.18], [4, col, 0.5], [1.4, '#ffffff', 1]]) {
+            cx.strokeStyle = pass[1]; cx.globalAlpha = a * pass[2];
+            for (const sg of segs) { cx.lineWidth = pass[0] * sg.w / 3; cx.beginPath(); sg.pts.forEach(([px, py], j) => j ? cx.lineTo(px, py) : cx.moveTo(px, py)); cx.stroke(); }
+          }
+        }, delay);
+        setTimeout(() => { // sparks fly where it hits
+          SFX.zap(power);
+          for (let j = 0; j < 40 * power; j++) { const a = rnd(Math.PI, 6.283), sp = rnd(2, 8); add({ x: tx, y: ty, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0.2, drag: 0.95, s: rnd(1, 2.4), life: 1, decay: rnd(0.02, 0.04), c: Math.random() < 0.5 ? '#fff' : col, trail: 2 }); }
+          this.wave(tx, ty, col, 160, 0.5);
+        }, delay * 1000);
+      }
+    },
+    // ×20: everything is pulled into the centre, then detonates in a white-gold flash with turning light rays
+    supernova(x, y, power = 1) {
+      const R = Math.max(W, H) * 0.7;
+      for (let i = 0; i < 160; i++) {
+        const a = Math.random() * 6.283, r = rnd(R * 0.4, R);
+        add({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: -Math.sin(a) * 3, vy: Math.cos(a) * 3, g: 0, drag: 0.9, home: [x, y, 0.012], s: rnd(1, 2.2), life: 1, decay: 0.026, c: pick(['#fff', '#fff1b8', '#9fd8ff']), trail: 3 });
+      }
+      effect(0.62, (k) => { // a core that swells as it feeds
+        const r = 6 + k * k * 46, g = cx.createRadialGradient(x, y, 0, x, y, r * 2.4);
+        g.addColorStop(0, '#fff'); g.addColorStop(0.35, 'rgba(255,230,160,.8)'); g.addColorStop(1, 'rgba(255,200,80,0)');
+        cx.globalCompositeOperation = 'lighter'; cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r * 2.4, 0, 6.283); cx.fill();
+      });
+      setTimeout(() => {
+        this.explode(x, y, 2 + power);
+        this.rays(x, y, 1.8, 14, (i) => i % 2 ? 'rgba(255,241,184,' : 'rgba(255,201,77,');
+      }, 620);
+    },
+    rays(x, y, dur, n, col) {
+      const L = Math.hypot(W, H);
+      effect(dur, (k, t) => {
+        const a0 = t * 0.6, fade = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
+        cx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < n; i++) {
+          const a = a0 + (i / n) * 6.283, w = 0.09;
+          const g = cx.createLinearGradient(x, y, x + Math.cos(a) * L, y + Math.sin(a) * L);
+          g.addColorStop(0, col(i) + (0.5 * fade) + ')'); g.addColorStop(1, col(i) + '0)');
+          cx.fillStyle = g; cx.beginPath(); cx.moveTo(x, y);
+          cx.lineTo(x + Math.cos(a - w) * L, y + Math.sin(a - w) * L); cx.lineTo(x + Math.cos(a + w) * L, y + Math.sin(a + w) * L); cx.fill();
+        }
+      });
+    },
+    // ×25: a spiral galaxy of pink, violet and blue stars turns around the centre, then flings itself apart
+    galaxy(x, y, power = 1) {
+      const cols = ['#ff7ad9', '#c49cff', '#5cc8ff', '#ffffff', '#ffd1f2'], arms = 3 + power;
+      for (let i = 0; i < 260 + power * 80; i++) {
+        const arm = i % arms, d = Math.random(), r = 12 + d * Math.min(W, H) * 0.42;
+        add({ x, y, vx: 0, vy: 0, g: 0, drag: 0.985, s: rnd(1, 2.6) * (1.3 - d * 0.5), life: 1, decay: rnd(0.008, 0.012), c: pick(cols), kind: Math.random() < 0.3 ? 'star' : 'dot', vr: 0.2,
+          orbit: { cx: x, cy: y, a: (arm / arms) * 6.283 + d * 3.4 + rnd(-0.25, 0.25), r, w: 0.11 - d * 0.06, dr: -0.08, tilt: 0.62, until: 66 + ((Math.random() * 10) | 0), fling: 1.3 } });
+      }
+      effect(1.6, (k) => { // a glowing core and nebula haze
+        const a = Math.sin(k * Math.PI), r = Math.min(W, H) * 0.45;
+        const g = cx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(255,240,255,${0.7 * a})`); g.addColorStop(0.2, `rgba(255,122,217,${0.3 * a})`); g.addColorStop(0.6, `rgba(120,90,255,${0.15 * a})`); g.addColorStop(1, 'rgba(60,40,160,0)');
+        cx.globalCompositeOperation = 'lighter'; cx.fillStyle = g; cx.translate(x, y); cx.scale(1, 0.62); cx.beginPath(); cx.arc(0, 0, r, 0, 6.283); cx.fill();
+      });
+      setTimeout(() => this.wave(x, y, '#c49cff', Math.max(W, H) * 0.6, 0.9), 1100);
+    },
+    // ×30: shimmering aurora curtains ripple across the sky, under a field of twinkling stars
+    aurora(power = 1) {
+      const bands = [[150, 0], [175, 1.7], [280, 3.1], [130, 4.4]].slice(0, 2 + power);
+      effect(2.6, (k, t) => {
+        const fade = k < 0.25 ? k / 0.25 : k > 0.7 ? (1 - k) / 0.3 : 1;
+        cx.globalCompositeOperation = 'lighter';
+        bands.forEach(([hue, ph], b) => {
+          const top = H * (0.08 + b * 0.07), hgt = H * 0.34;
+          for (let xx = 0; xx <= W; xx += 8) {
+            const wv = Math.sin(xx * 0.012 + t * 1.6 + ph) * 26 + Math.sin(xx * 0.031 - t * 2.3 + ph) * 12;
+            const y0 = top + wv, g = cx.createLinearGradient(0, y0, 0, y0 + hgt);
+            const al = fade * 0.32 * (0.6 + 0.4 * Math.sin(xx * 0.05 + t * 3 + b));
+            g.addColorStop(0, `hsla(${hue},100%,70%,0)`); g.addColorStop(0.25, `hsla(${hue},100%,65%,${al})`); g.addColorStop(1, `hsla(${hue + 30},100%,55%,0)`);
+            cx.fillStyle = g; cx.fillRect(xx, y0, 9, hgt);
+          }
+        });
+      });
+      for (let i = 0; i < 90 * power; i++) setTimeout(() => add({ x: rnd(0, W), y: rnd(0, H * 0.75), vx: 0, vy: rnd(-0.2, 0.1), g: 0, drag: 1, s: rnd(1, 2.8), life: 1, decay: rnd(0.01, 0.02), c: pick(['#fff', '#c4ffd9', '#b5e8ff', '#e2ccff']), kind: 'star', vr: 0.3 }), rnd(0, 1800));
+      setTimeout(() => this.burst(W / 2, H * 0.42, 120, '#57e39b', 1.4, 0), 300);
+    },
+    // ×35: a wall of fire roars up from the bottom of the screen, throwing embers
+    inferno(power = 1) {
+      const FIRE = ['#fff6cf', '#ffe08a', '#ffb43b', '#ff7a2e', '#ff3d2e', '#8a1c1c'];
+      let f = 0;
+      const total = 95 + power * 20;
+      const spawn = () => {
+        if (++f > total) return;
+        const strong = Math.sin((f / total) * Math.PI);
+        for (let j = 0; j < 7 * power; j++) add({ x: rnd(-20, W + 20), y: H + 10, vx: rnd(-0.5, 0.5), vy: -rnd(4, 9) * (0.6 + strong), g: -0.02, drag: 0.97, s: rnd(9, 20), grow: 1.2,
+          life: 1, decay: rnd(0.018, 0.03), cs: FIRE, kind: 'flame', wob: rnd(0, 6) });
+        if (f % 2 === 0) add({ x: rnd(0, W), y: H, vx: rnd(-1, 1), vy: -rnd(4, 11), g: -0.01, drag: 0.985, s: rnd(1, 2.2), life: 1, decay: rnd(0.006, 0.012), cs: ['#fff1b8', '#ffc94d', '#ff7a2e'], wob: rnd(0, 6), trail: 2 });
+        requestAnimationFrame(spawn);
+      };
+      spawn();
+      effect(2.2, (k) => { // the heat glow along the bottom
+        const a = Math.sin(k * Math.PI) * 0.6, g = cx.createLinearGradient(0, H, 0, H * 0.35);
+        g.addColorStop(0, `rgba(255,90,30,${a})`); g.addColorStop(1, 'rgba(255,60,20,0)');
+        cx.globalCompositeOperation = 'lighter'; cx.fillStyle = g; cx.fillRect(0, H * 0.35, W, H * 0.65);
+      });
+    },
+    // ×40: a thunderstorm: bolt after bolt across the whole sky, and rain
+    storm(x, y, power = 1) {
+      this.lightning(x, y, 4 + power * 2, power + 1, { spread: 1.4, col: '#c49cff' });
+      setTimeout(() => this.lightning(x, y, 2, power + 1, { col: '#9fd8ff' }), 500);
+      for (let i = 0; i < 160 * power; i++) setTimeout(() => add({ x: rnd(-W * 0.2, W), y: -10, vx: 2.5, vy: rnd(14, 20), g: 0, drag: 1, s: 1.1, life: 1, decay: 0.02, c: 'rgba(170,200,255,.55)', trail: 1.4, glow: false }), rnd(0, 2000));
+    },
+    // ×45: meteors rain down at an angle and burst into fire where they land
+    meteors(n = 20) {
+      for (let i = 0; i < n; i++) setTimeout(() => {
+        const x = rnd(W * 0.1, W * 1.5), sp = rnd(8, 13), floor = H * rnd(0.55, 0.95);
+        add({ x, y: -30, vx: -sp * 0.55, vy: sp, g: 0.05, drag: 1, s: rnd(3, 5.5), life: 1, decay: 0.003, c: '#ffe08a', trail: 4, step: (p) => {
+          add({ x: p.x, y: p.y, vx: rnd(-0.8, 0.8), vy: rnd(-1.5, -0.2), g: 0.03, drag: 0.95, s: rnd(1.5, 3.5), life: 0.8, decay: rnd(0.03, 0.05), cs: ['#fff1b8', '#ffb43b', '#ff5c2e', '#6a2a2a'] });
+          if (p.y >= floor) {
+            for (let j = 0; j < 26; j++) { const a = rnd(Math.PI * 1.05, Math.PI * 1.95), s2 = rnd(2, 7); add({ x: p.x, y: p.y, vx: Math.cos(a) * s2, vy: Math.sin(a) * s2, g: 0.25, drag: 0.97, s: rnd(1.4, 3), life: 1, decay: rnd(0.02, 0.035), cs: ['#fff6cf', '#ffc94d', '#ff7a2e', '#7a2a2a'], kind: Math.random() < 0.5 ? 'shard' : 'dot', rot: rnd(0, 6), vr: 0.3 }); }
+            this.wave(p.x, p.y, '#ff9a3b', 70, 0.4);
+            if (Math.random() < 0.4) { SFX.thud(); quake(1); }
+            return false;
+          }
+        } }, true);
+      }, i * 85 + rnd(0, 60));
+    },
+    // ×50: the legendary finale: rainbow rays, rainbow fireworks, comets from both sides, and a gold rain
+    legend(x, y, power = 1) {
+      this.rays(x, y, 3, 18, (i) => `hsla(${i * 20},100%,65%,`);
+      this.explode(x, y, 4);
+      for (let i = 0; i < 120; i++) { const a = (i / 120) * 6.283; add({ x, y, vx: Math.cos(a) * 9, vy: Math.sin(a) * 9, g: 0, drag: 0.94, s: 2.6, life: 1, decay: 0.018, c: hsl(i * 3), trail: 3 }); }
+      setTimeout(() => this.fireworks(5 + power, true), 450);
+      setTimeout(() => { this.comet(0, { cols: ['#ff7ad9', '#5cc8ff', '#57e39b', '#ffd75e'], size: 9 }); this.comet(1, { cols: ['#ffd75e', '#ff5c7a', '#c49cff'], size: 9 }); }, 900);
+      setTimeout(() => { for (let i = 0; i < 200 * power; i++) add({ x: rnd(0, W), y: rnd(-H * 0.4, -10), vx: rnd(-0.5, 0.5), vy: rnd(1, 3), g: 0.02, drag: 0.99, s: rnd(1, 2.4), life: 1, decay: 0.004, c: pick(GOLD), kind: 'star', vr: 0.2 }); }, 1500);
+      effect(3.2, (k, t) => { // a turning rainbow halo round the number
+        const r = Math.min(W, H) * (0.22 + 0.05 * Math.sin(t * 3)), a = Math.sin(k * Math.PI);
+        cx.globalCompositeOperation = 'lighter'; cx.lineWidth = 6; cx.globalAlpha = a * 0.8;
+        for (let i = 0; i < 36; i++) { cx.strokeStyle = hsl(i * 10 + t * 200); cx.beginPath(); cx.arc(x, y, r, (i / 36) * 6.283 + t, ((i + 1) / 36) * 6.283 + t); cx.stroke(); }
+      });
     },
     confetti(x, y, n) {
       for (let i = 0; i < n; i++) add({ x, y, vx: (Math.random() - 0.5) * 10, vy: Math.random() * 6 + 2, g: 0.12, drag: 0.985, s: 3 + Math.random() * 3,
