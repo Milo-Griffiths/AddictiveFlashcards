@@ -17,7 +17,7 @@ It reads your due cards from Anki desktop through the **AnkiConnect** add-on and
 
 On a computer you can use the keyboard: **Space** flips, **arrow keys** grade, **Z** or **Backspace** undoes, and **E** opens the explanation.
 
-As you drag, the card shows the grade and the next interval Anki would give it. A streak of correct answers builds a combo (×N) with bigger particle bursts. Every 5 in a row is a milestone with its own effect and sound, each grander than the last: ×5 a comet, ×10 fireworks, ×15 lightning, ×20 a supernova, ×25 a spiral galaxy, ×30 an aurora, ×35 a wall of fire, ×40 a thunderstorm, ×45 a meteor storm, and ×50 the legendary rainbow finale (the card's border turns rainbow from then on). Past 50 the cycle starts again, stronger each lap.
+As you drag, the card shows the grade and the next interval Anki would give it. A streak of correct answers builds a combo (×N) with bigger particle bursts. Every 5 in a row is a milestone with its own effect and sound, each grander than the last: ×5 a comet, ×10 fireworks, ×15 lightning, ×20 a supernova, ×25 a spiral galaxy, ×30 an aurora, ×35 a wall of fire, ×40 a thunderstorm, ×45 a meteor storm, and ×50 the legendary rainbow finale (the card's border turns rainbow from then on). Past 50 the cycle starts again, stronger each lap. Losing a streak hurts in step with it: under 5 the combo just drops off the header. From 5 the number cracks in two, from 10 it shatters like glass, from 20 a black hole swallows it, from 35 it burns to ash, and at 50 or more the screen cracks, the colour drains away and the number glitches apart ("Legend fallen"). After a big loss, the explanation waits for the animation to finish before opening.
 
 ---
 

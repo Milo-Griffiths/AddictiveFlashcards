@@ -1210,7 +1210,8 @@ function answer(ease, dir, px, py) {
   const W = innerWidth, H = innerHeight;
   const x = px ?? W / 2, y = py ?? H / 2;
   if (ease === 1) {
-    FX.shatter(x, y); flash('again'); haptic(2); SFX.again();
+    FX.shatter(x, y); flash('again'); haptic(2);
+    if (broke < 10) SFX.again();   // a big lost streak has its own, heavier sound
     if (broke) comboBreak(broke);
   } else {
     reward(ease, x, y);
@@ -1234,7 +1235,9 @@ function answer(ease, dir, px, py) {
   const autoAt = cfg.autoEx === 'hard' ? 2 : cfg.autoEx === 'again' ? 1 : 0;
   const alreadyRead = cfg.exSkipRead && exReadId === card.id;
   exReadId = null;
-  if (card.ex && ease <= autoAt && !alreadyRead) setTimeout(() => { if ($('#ex').hidden && $('#sheet').hidden) openExplain(card, true); }, 380);
+  // (after a lost streak of 5 or more, wait for its animation to play out first)
+  const exWait = broke >= 50 ? 2300 : broke >= 20 ? 1800 : broke >= 5 ? 1300 : 380;
+  if (card.ex && ease <= autoAt && !alreadyRead) setTimeout(() => { if ($('#ex').hidden && $('#sheet').hidden) openExplain(card, true); }, exWait);
 
   scheduleFlush(); setStatus(); updateUndo();
 }
@@ -1372,10 +1375,67 @@ function heat() { // the card border warms up as a streak builds
   document.body.classList.toggle('blaze', combo >= 25 && combo < 50);
   document.body.classList.toggle('legend', combo >= 50);
 }
+/* Losing a streak hurts more the bigger it was, in step with the milestones it had reached:
+   under 5 the combo just drops off the header; from 5 the number cracks in two; from 10 it shatters
+   like glass; from 20 it collapses into a black hole; from 35 it burns to ash; and a streak of 50 or
+   more falls like a legend: the screen cracks, the colour drains away and the number glitches apart. */
+const BREAKS = [
+  [50, 'fallen', 'Legend fallen'],
+  [35, 'ash', 'Burnt out'],
+  [20, 'implode', 'Collapsed'],
+  [10, 'glass', 'Shattered'],
+  [5, 'crack', 'Streak broken'],
+];
 function comboBreak(n) {
   const el = $('#broke');
   el.textContent = `×${n}`;
   el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  const b = BREAKS.find(([min]) => n >= min);
+  if (!b) return;
+  const [, kind, name] = b, W = innerWidth, H = innerHeight, x = W / 2, y = H * 0.42;
+  setTimeout(() => {
+    lostText(`×${n}`, name, kind);
+    SFX.lose(kind, n);
+    ({
+      crack: () => { FX.cracks(x, y, 1); haptic(2); },
+      glass: () => { FX.glass(x, y, 1); drain(900); quake(1); haptic(3); },
+      implode: () => { FX.blackhole(x, y); drain(1400); setTimeout(() => quake(2), 900); haptic(3); },
+      ash: () => { FX.ash(x, y); drain(1800); flash('ember'); quake(2); haptic(3); },
+      fallen: () => { FX.cracks(x, y, 3); setTimeout(() => FX.glass(x, y, 2), 650); drain(2400); flash('fallen'); quake(3); haptic(3); setTimeout(() => haptic(3), 650); },
+    })[kind]();
+  }, 140);
+}
+// The lost number in the middle of the screen. It's drawn as several copies, each clipped to one piece,
+// so it can crack, fly apart, get sucked away or crumble.
+const PIECES = {
+  crack: ['polygon(0 0,100% 0,100% 44%,72% 58%,50% 40%,28% 62%,0 48%)', 'polygon(0 48%,28% 62%,50% 40%,72% 58%,100% 44%,100% 100%,0 100%)'],
+  glass: ['polygon(0 0,55% 0,42% 45%,0 30%)', 'polygon(55% 0,100% 0,100% 40%,42% 45%)', 'polygon(0 30%,42% 45%,30% 100%,0 100%)',
+    'polygon(42% 45%,100% 40%,100% 100%,70% 100%)', 'polygon(42% 45%,70% 100%,30% 100%)'],
+};
+PIECES.fallen = PIECES.glass;
+function lostText(text, name, kind) {
+  const el = $('#lost'), pcs = PIECES[kind] || [null];
+  el.innerHTML = '<div class="num"></div><small></small>';
+  const num = el.firstChild;
+  pcs.forEach((clip, i) => {
+    const b = document.createElement('b');
+    b.textContent = text;
+    if (clip) b.style.clipPath = b.style.webkitClipPath = clip;
+    // each piece gets its own direction and spin
+    const a = (i / pcs.length) * 6.283 + 0.6;
+    b.style.setProperty('--dx', Math.round(Math.cos(a) * (kind === 'crack' ? 30 : 140)) + 'px');
+    b.style.setProperty('--dy', Math.round((kind === 'crack' ? (i ? 120 : 60) : Math.sin(a) * 90 + 160)) + 'px');
+    b.style.setProperty('--r', Math.round((i % 2 ? 1 : -1) * (kind === 'crack' ? 14 : 30 + i * 12)) + 'deg');
+    num.appendChild(b);
+  });
+  el.lastChild.textContent = name;
+  el.className = ''; void el.offsetWidth; el.className = 'go l-' + kind;
+}
+// the colour drains out of the screen for a moment
+function drain(ms) {
+  const b = document.body;
+  b.classList.remove('drained'); void b.offsetWidth; b.classList.add('drained');
+  clearTimeout(drain.t); drain.t = setTimeout(() => b.classList.remove('drained'), ms);
 }
 function milestone(text, name, kind, ms = 1300) {
   const el = $('#mile');
@@ -1714,6 +1774,32 @@ const SFX = (() => {
     pop() { noise({ dur: 0.35, vol: 0.18, f: 900, to: 120 }); tone(C(-19), { dur: 0.25, vol: 0.14, to: 40 }); noise({ t: 0.08, dur: 0.5, vol: 0.03, type: 'highpass', f: 5000 }); },
     zap(p = 1) { noise({ dur: 0.16, vol: 0.12, type: 'highpass', f: 2500 }); tone(1800, { dur: 0.14, type: 'sawtooth', vol: 0.03, to: 300, filter: 4000 }); noise({ t: 0.05, dur: 0.9 + p * 0.3, vol: 0.12, f: 260, to: 60 }); },
     thud() { tone(C(-26), { dur: 0.3, vol: 0.2, to: 30 }); noise({ dur: 0.25, vol: 0.06, f: 600, to: 100 }); },
+    // losing a streak: heavier and longer the bigger it was
+    lose(kind, n) {
+      if (kind === 'crack') {
+        noise({ dur: 0.08, vol: 0.2, type: 'highpass', f: 1800 });
+        tone(C(-12), { dur: 0.35, type: 'triangle', vol: 0.18, to: C(-17) });
+        tone(C(-5), { t: 0.12, dur: 0.4, type: 'triangle', vol: 0.12, to: C(-10), filter: 1500 });
+      } else if (kind === 'glass' || kind === 'fallen') {
+        const big = kind === 'fallen';
+        if (big) { tone(60, { dur: 1.6, vol: 0.32, to: 24, attack: 0.01 }); noise({ dur: 1.5, vol: 0.2, f: 500, to: 50 }); }
+        const t0 = big ? 0.6 : 0;
+        noise({ t: t0, dur: 0.25, vol: 0.22, type: 'highpass', f: 3000 });
+        for (let j = 0; j < 14; j++) bell(2200 + Math.random() * 3200, { t: t0 + 0.04 + Math.random() * 0.6, dur: 0.25, vol: 0.035, send: 0.4 });   // tinkling shards
+        [7, 3, 0, -5].forEach((k, j) => tone(C(k + (big ? -12 : 0)), { t: t0 + 0.2 + j * 0.16, dur: 0.5, type: 'triangle', vol: 0.12, filter: 1800, send: 0.3 }));   // a falling minor line
+        if (big) [-24, -12, -9, -5].forEach((k) => tone(C(k), { t: 1.4, dur: 2.2, type: 'triangle', vol: k < -12 ? 0.14 : 0.07, attack: 0.1, filter: 1200, send: 0.4 }));   // a dark minor chord to finish
+      } else if (kind === 'implode') {
+        tone(C(0), { dur: 1.1, type: 'sawtooth', vol: 0.14, to: 28, filter: 1600 });   // a tape grinding to a stop
+        tone(C(7), { dur: 1.0, type: 'triangle', vol: 0.08, to: 40 });
+        noise({ dur: 1.1, vol: 0.1, type: 'bandpass', f: 3000, to: 120, attack: 0.6 });
+        tone(C(-26), { t: 1.2, dur: 0.6, vol: 0.28, to: 30 });                         // the snap shut
+      } else if (kind === 'ash') {
+        noise({ dur: 1.6, vol: 0.12, f: 900, to: 200, attack: 0.05 });                 // the flare dying
+        for (let j = 0; j < 12; j++) noise({ t: Math.random() * 1.4, dur: 0.04, vol: 0.06, type: 'highpass', f: 2500 });
+        [3, -2, -5, -9].forEach((k, j) => tone(C(k), { t: 0.15 + j * 0.28, dur: 0.7, type: 'triangle', vol: 0.12, filter: 1400, send: 0.35 }));
+        tone(C(-24), { t: 0.1, dur: 1.8, vol: 0.2, attack: 0.05 });
+      }
+    },
     // each milestone has its own sound to match its picture
     tier(kind, p = 1) {
       const lift = Math.min(7, (p - 1) * 2);
@@ -2106,6 +2192,83 @@ const FX = (() => {
         const r = Math.min(W, H) * (0.22 + 0.05 * Math.sin(t * 3)), a = Math.sin(k * Math.PI);
         cx.globalCompositeOperation = 'lighter'; cx.lineWidth = 6; cx.globalAlpha = a * 0.8;
         for (let i = 0; i < 36; i++) { cx.strokeStyle = hsl(i * 10 + t * 200); cx.beginPath(); cx.arc(x, y, r, (i / 36) * 6.283 + t, ((i + 1) / 36) * 6.283 + t); cx.stroke(); }
+      });
+    },
+    // ---------- streaks lost (see comboBreak) ----------
+    // cracks race out from the number across the screen, hang there, then fade
+    cracks(x, y, power = 1) {
+      const lines = [];
+      const n = 3 + power * 3, L = Math.hypot(W, H) * (0.25 + power * 0.22);
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * 6.283 + rnd(-0.3, 0.3), walk = (sx, sy, a, len, d) => {
+          const pts = [[sx, sy]]; let px = sx, py = sy;
+          const steps = Math.max(4, (len / 22) | 0);
+          for (let s = 0; s < steps; s++) {
+            a += rnd(-0.45, 0.45); px += Math.cos(a) * len / steps; py += Math.sin(a) * len / steps; pts.push([px, py]);
+            if (d < 2 && Math.random() < 0.18) walk(px, py, a + rnd(-1, 1), len * rnd(0.25, 0.45), d + 1);
+          }
+          lines.push({ pts, w: d ? 1 : 2, d });
+        };
+        walk(x + Math.cos(a0) * 34, y + Math.sin(a0) * 22, a0, L * rnd(0.6, 1), 0);
+      }
+      const hold = 0.9 + power * 0.4;
+      effect(hold + 0.6, (k, t) => {
+        const grow = Math.min(1, t / 0.18), fade = t < hold ? 1 : 1 - (t - hold) / 0.6;
+        cx.lineJoin = 'round'; cx.lineCap = 'round';
+        for (const ln of lines) {
+          const m = Math.max(2, Math.ceil(ln.pts.length * Math.min(1, grow * (ln.d ? 0.8 : 1) + (ln.d ? 0.2 : 0))));
+          for (const [w, c, al] of [[ln.w + 3, 'rgba(0,0,0,.6)', 0.7], [ln.w, 'rgba(235,240,255,.95)', 1]]) {
+            cx.globalAlpha = fade * al; cx.strokeStyle = c; cx.lineWidth = w;
+            cx.beginPath(); for (let j = 0; j < m; j++) j ? cx.lineTo(ln.pts[j][0], ln.pts[j][1]) : cx.moveTo(ln.pts[j][0], ln.pts[j][1]); cx.stroke();
+          }
+        }
+      });
+      for (let i = 0; i < 18 * power; i++) { const a = rnd(0, 6.283), sp = rnd(1, 4); add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1, g: 0.3, drag: 0.98, s: rnd(1.5, 3.5), life: 1, decay: 0.015, c: pick(['#c9cdd8', '#8a8f9c', '#fff']), kind: 'shard', rot: rnd(0, 6), vr: rnd(-0.3, 0.3), glow: false }); }
+    },
+    // the number bursts into glass: pale shards that tumble down, glinting as they turn
+    glass(x, y, power = 1) {
+      for (let i = 0; i < 90 * power; i++) {
+        const a = rnd(0, 6.283), sp = rnd(2, 10) * (0.8 + power * 0.2);
+        add({ x: x + rnd(-50, 50), y: y + rnd(-25, 25), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 3, g: 0.32, drag: 0.985, s: rnd(2.5, 8), life: 1, decay: rnd(0.008, 0.014),
+          c: pick(['rgba(220,235,255,.85)', 'rgba(170,200,240,.7)', 'rgba(255,255,255,.95)', 'rgba(140,160,200,.6)']), kind: 'shard', rot: rnd(0, 6), vr: rnd(-0.35, 0.35), glow: false,
+          step: (p) => { if (Math.random() < 0.02) add({ x: p.x, y: p.y, vx: 0, vy: 0, g: 0, drag: 1, s: rnd(2, 4), life: 0.5, decay: 0.05, c: '#fff', kind: 'star' }); } });
+      }
+      this.wave(x, y, 'rgba(220,235,255,.9)', Math.max(W, H) * 0.45, 0.5);
+    },
+    // the streak's colour is torn away and sucked into a black hole, which swallows the number and snaps shut
+    blackhole(x, y) {
+      const R = Math.max(W, H) * 0.55;
+      for (let i = 0; i < 220; i++) {
+        const a = rnd(0, 6.283), r = rnd(60, R);
+        add({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, vx: -Math.sin(a) * 4, vy: Math.cos(a) * 4, g: 0, drag: 0.93, home: [x, y, 0.01], s: rnd(1, 2.6), life: 1, decay: rnd(0.014, 0.022),
+          c: pick(['#ffd75e', '#ff7ad9', '#c49cff', '#ffb43b', '#fff']), trail: 3, step: (p) => Math.hypot(p.x - x, p.y - y) > 10 });
+      }
+      effect(1.3, (k) => { // a dark disc with a thin bright rim, growing, then collapsing to a point
+        const r = (k < 0.7 ? k / 0.7 : 1 - (k - 0.7) / 0.3 * 1) * 70 + 2;
+        const g = cx.createRadialGradient(x, y, 0, x, y, r * 3);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.3, 'rgba(0,0,0,.95)'); g.addColorStop(0.36, 'rgba(255,200,140,.55)'); g.addColorStop(0.5, 'rgba(120,60,160,.25)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r * 3, 0, 6.283); cx.fill();
+      });
+      setTimeout(() => { // it snaps shut with a dull pulse
+        this.wave(x, y, 'rgba(160,120,255,.8)', Math.max(W, H) * 0.5, 0.6);
+        for (let i = 0; i < 40; i++) { const a = rnd(0, 6.283), sp = rnd(3, 9); add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0, drag: 0.92, s: rnd(1, 2), life: 0.8, decay: 0.03, c: '#8a8f9c', glow: false }); }
+      }, 1250);
+    },
+    // the number catches fire and crumbles: embers that cool to grey ash and drift down, under rising smoke
+    ash(x, y) {
+      let f = 0;
+      const spawn = () => {
+        if (++f > 70) return;
+        for (let j = 0; j < 6; j++) add({ x: x + rnd(-90, 90), y: y + rnd(-25, 25), vx: rnd(-0.6, 0.6), vy: rnd(-2.5, -0.5), g: 0.04, drag: 0.97, s: rnd(1.5, 3.2), life: 1, decay: rnd(0.006, 0.011),
+          cs: ['#fff1b8', '#ffb43b', '#ff5c2e', '#7a3a2a', '#5a5a62', '#45454c', '#3a3a40'], wob: rnd(0, 6), kind: Math.random() < 0.4 ? 'shard' : 'dot', rot: rnd(0, 6), vr: 0.05, glow: false });
+        if (f % 3 === 0) add({ x: x + rnd(-70, 70), y: y + rnd(-10, 20), vx: rnd(-0.3, 0.3), vy: rnd(-1.6, -0.8), g: -0.01, drag: 0.99, s: rnd(10, 18), grow: 2.5, life: 1, decay: 0.008, c: 'rgba(70,70,80,.5)', kind: 'flame', glow: false });
+        requestAnimationFrame(spawn);
+      };
+      spawn();
+      effect(1.6, (k) => { // the last heat dying away under it
+        const a = Math.sin(k * Math.PI) * 0.5 * (1 - k), g = cx.createRadialGradient(x, y, 0, x, y, 160);
+        g.addColorStop(0, `rgba(255,110,40,${a})`); g.addColorStop(1, 'rgba(255,60,20,0)');
+        cx.globalCompositeOperation = 'lighter'; cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, 160, 0, 6.283); cx.fill();
       });
     },
     confetti(x, y, n) {
