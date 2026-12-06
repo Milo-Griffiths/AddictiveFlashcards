@@ -37,6 +37,15 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 /* the count on the left never shrinks; the topic button on the right gives way instead */
 #top .left { display: flex; align-items: center; gap: 4px; flex: none; }
 #top .right { flex: 0 1 auto; min-width: 0; }
+/* In the demo deck, a bright "Exit demo" button sits beside the count, so the way back is always in view. */
+#demoExit {
+  display: none; align-items: center; gap: 5px; height: 36px; padding: 0 11px 0 9px; border-radius: 99px; flex: none;
+  background: var(--accent); color: #1a1405; font-size: 15px; font-weight: 600; white-space: nowrap;
+}
+#demoExit:active { filter: brightness(.85); }
+body.demo #demoExit { display: flex; }
+/* stats are for your own deck, so the stats button makes room for it */
+body.demo #statsBtn { display: none; }
 .pill {
   display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border-radius: 99px;
   font-size: 15px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap;

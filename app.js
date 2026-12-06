@@ -13,9 +13,13 @@ const UNDO_MS = 12000;
 const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 
 /* ---------- storage ---------- */
+// The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
+// stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
+const DEMO_LS = new Set(['stats', 'records', 'appTime']);
+const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'mistakes']);
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('fc.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('fc.' + k, JSON.stringify(v)); } catch {} },
+  set(k, v) { if (cfg.demo && DEMO_LS.has(k)) return; try { localStorage.setItem('fc.' + k, JSON.stringify(v)); } catch {} },
 };
 const IDB = (() => {
   let dbp;
@@ -34,7 +38,7 @@ const IDB = (() => {
   };
   return {
     get: (k) => tx('readonly', (s) => s.get(k)).catch(() => undefined),
-    set: (k, v) => tx('readwrite', (s) => s.put(v, k)).catch(() => {}),
+    set: (k, v) => (cfg.demo && DEMO_IDB.has(k) ? Promise.resolve() : tx('readwrite', (s) => s.put(v, k)).catch(() => {})),
   };
 })();
 
@@ -44,7 +48,9 @@ const cfg = Object.assign(
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
-const saveCfg = () => LS.set('cfg', cfg);
+// demo is never saved, so reopening the app always starts on your own deck
+cfg.demo = false;
+const saveCfg = () => LS.set('cfg', { ...cfg, demo: false });
 saveCfg();
 
 /* ---------- state ---------- */
@@ -487,7 +493,7 @@ function setStatus() {
   // the count of cards left always comes first; sync state is secondary (the dot colour shows it too)
   // (no "syncing" word: the dot blinks blue while it syncs, and the extra text crowded the header)
   // waiting answers show as "↑3" (3 waiting to upload) so it fits beside a long topic name on a phone
-  const state = cfg.demo ? 'demo' : waiting ? `↑${waiting}` : online || syncing ? '' : 'offline';
+  const state = cfg.demo ? '' : waiting ? `↑${waiting}` : online || syncing ? '' : 'offline';
   t.textContent = !cfg.url && !cfg.demo ? 'Set up' : `${left} left`;
   st.textContent = !cfg.url && !cfg.demo ? '' : state ? `· ${state}` : '';
   el.setAttribute('aria-label', `${left} cards left` + (waiting ? `, ${waiting} waiting to sync` : '') + '. Tap to sync now.');
@@ -2150,17 +2156,15 @@ $('#sSave').onclick = async () => {
     url, key: $('#sKey').value.trim(), deck: $('#sDeck').value,
     newLimit: Math.max(0, +$('#sNew').value || 0), revLimit: Math.max(1, +$('#sRev').value || 300),
   });
-  const wasDemo = cfg.demo;
-  cfg.demo = false; saveCfg();       // settings are always saved, even offline
+  if (cfg.demo) await exitDemo(true);
+  saveCfg();                         // settings are always saved, even offline
   const m = $('#sMsg'); m.className = ''; m.textContent = 'Connecting…';
   try {
     const v = await anki('version', {}, 5000);
     m.className = 'ok'; m.textContent = `Connected (AnkiConnect v${v}). Loading cards…`;
-    if (wasDemo) { deck = []; queue = []; history = []; cur = null; doneCount = 0; IDB.set('queue', []); }
     await sync(true, true);
     closeSheet();
   } catch (e) {
-    if (wasDemo) { cfg.demo = true; saveCfg(); }
     m.className = 'err';
     m.textContent = 'Saved. ' + (location.protocol === 'https:' && url.startsWith('http:') && !/localhost|127\.0\.0\.1/.test(url)
       ? 'iOS blocks plain http from an https page. Use an https URL (e.g. Tailscale Serve).'
@@ -2169,14 +2173,45 @@ $('#sSave').onclick = async () => {
       : `Can't reach Anki right now${deckChanged ? '' : ''} — you can keep reviewing cached cards; answers sync when it's back.`);
   }
 };
-$('#sDemo').onclick = () => {
-  cfg.demo = true; saveCfg();
+$('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());
+function startDemo() {
+  if (practice) endPractice();
+  if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
+  cfg.demo = true; document.body.classList.add('demo'); syncDemoBtn();
   deck = DEMO.map((c, i) => ({ topic: null, ex: null, ...c, id: i + 1, deck: 'Demo', isNew: false, next: ['1m', '2d', '4d', '9d'] }));
   queue = []; history = []; cur = null; doneCount = 0; combo = 0; total = deck.length; online = false; showDone.shown = false;
-  closeSheet(); render(true); showCombo(); updateUndo();
-};
+  closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
+  toast('Demo deck · tap Exit demo to go back');
+}
+const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; };
+// Back to your own deck: reload everything the demo kept in memory from what's saved on the phone.
+async function loadSaved() {
+  deck = ((await IDB.get('deck')) || []).filter((c) => c.deck !== 'Demo');   // drop demo cards older versions saved
+  queue = (await IDB.get('queue')) || [];
+  tagQueue = (await IDB.get('tags')) || [];
+  ahead = ((await IDB.get('ahead')) || []).filter((c) => c.deck !== 'Demo');
+  mistakes = (await IDB.get('mistakes')) || { day: '', cards: {} };
+  const meta = (await IDB.get('meta')) || {};
+  doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;
+  stats = LS.get('stats', {}); records = LS.get('records', {}); appTime = LS.get('appTime', {});
+  if (stats.day !== today()) { stats = { day: today(), reviewed: 0, best: 0, correct: 0 }; doneCount = 0; total = deck.length; }
+}
+async function exitDemo(fromSettings) {
+  if (!cfg.demo) return;
+  if (practice) { practice = null; document.body.classList.remove('practice'); }
+  cfg.demo = false; document.body.classList.remove('demo'); syncDemoBtn();
+  history = []; cur = null; online = false; showDone.shown = false; lastFetch = 0;
+  await loadSaved();
+  releaseAhead();
+  render(true); showCombo(); updateUndo(); setStatus(); haptic(1);
+  if (fromSettings === true) return;   // Save & sync carries on from here with the new settings
+  closeSheet();
+  if (cfg.url) sync(true, true);
+  else openSheet('Point this at your AnkiConnect to load your own deck.');
+}
+$('#demoExit').onclick = () => exitDemo();
 $('#refresh').onclick = () => practice ? startPractice(practice.topics)
-  : (cfg.topic && deck.length) ? setTopic('') : cfg.demo ? $('#sDemo').onclick() : sync(true, true);
+  : (cfg.topic && deck.length) ? setTopic('') : cfg.demo ? startDemo() : sync(true, true);
 
 const DEMO = [
   { q: 'In the <code>grep</code> command, what do the <code>-i</code> and <code>-v</code> flags do?', a: '<code>-i</code> makes the search case-insensitive, and <code>-v</code> prints only the lines that do <b>not</b> match.', topic: 'SoftwareTools',
@@ -2209,18 +2244,10 @@ const DEMO = [
 
 /* ---------- boot ---------- */
 (async function boot() {
-  deck = (await IDB.get('deck')) || [];
-  queue = (await IDB.get('queue')) || [];
-  tagQueue = (await IDB.get('tags')) || [];
-  ahead = (await IDB.get('ahead')) || [];
+  await loadSaved();
   glAll = (await IDB.get('gl')) || {};
-  mistakes = (await IDB.get('mistakes')) || mistakes;
-  const meta = (await IDB.get('meta')) || {};
-  doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;
   releaseAhead();
-  if (stats.day !== (LS.get('stats', {}).day)) { doneCount = 0; total = deck.length; }
   render(true); showCombo();
-  if (cfg.demo) { if (!deck.length) $('#sDemo').onclick(); return setStatus(); }
   if (!cfg.url) {
     if (!MOBILE) { // first run on desktop: try localhost silently
       cfg.url = 'http://localhost:8765';
