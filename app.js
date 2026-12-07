@@ -2,7 +2,9 @@
 /* Flow Cards — swipe-through Anki reviews over AnkiConnect.
    Offline-first: the morning's cards are cached in IndexedDB, answers are queued
    locally and pushed with `answerCards` whenever AnkiConnect is reachable.
-   The newest answers are held back for UNDO_MS so they can still be undone. */
+   The newest answers are held back for UNDO_MS so they can still be undone.
+   Cards can also live on the phone itself (Settings → On this phone): local.js then answers the same
+   AnkiConnect requests from decks imported on the phone, so the rest of the app works the same way. */
 
 const $ = (s) => document.querySelector(s);
 const EASE = { left: 1, down: 2, up: 3, right: 4 };          // Again, Hard, Good, Easy
@@ -17,9 +19,13 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
 const DEMO_LS = new Set(['stats', 'records', 'appTime']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'mistakes']);
+// Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
+// switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
+const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind']);
+const nsKey = (k) => (SHARED.has(k) || cfg.source !== 'phone' ? k : 'phone.' + k);
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem('fc.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { if (cfg.demo && DEMO_LS.has(k)) return; try { localStorage.setItem('fc.' + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { const v = localStorage.getItem('fc.' + nsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { if (cfg.demo && DEMO_LS.has(k)) return; try { localStorage.setItem('fc.' + nsKey(k), JSON.stringify(v)); } catch {} },
 };
 const IDB = (() => {
   let dbp;
@@ -37,8 +43,8 @@ const IDB = (() => {
     });
   };
   return {
-    get: (k) => tx('readonly', (s) => s.get(k)).catch(() => undefined),
-    set: (k, v) => (cfg.demo && DEMO_IDB.has(k) ? Promise.resolve() : tx('readwrite', (s) => s.put(v, k)).catch(() => {})),
+    get: (k) => tx('readonly', (s) => s.get(nsKey(k))).catch(() => undefined),
+    set: (k, v) => (cfg.demo && DEMO_IDB.has(k) ? Promise.resolve() : tx('readwrite', (s) => s.put(v, nsKey(k))).catch(() => {})),
   };
 })();
 
@@ -50,6 +56,11 @@ const cfg = Object.assign(
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
 // demo is never saved, so reopening the app always starts on your own deck
 cfg.demo = false;
+// where the cards come from: 'anki' (AnkiConnect on a computer) or 'phone' (decks imported on this phone).
+// A phone that has never been pointed at Anki starts on the phone, so it works with no computer at all.
+if (cfg.source !== 'anki' && cfg.source !== 'phone') cfg.source = !cfg.url && MOBILE ? 'phone' : 'anki';
+const onPhone = () => cfg.source === 'phone';
+const hasSource = () => onPhone() || !!cfg.url;
 const saveCfg = () => LS.set('cfg', { ...cfg, demo: false });
 saveCfg();
 
@@ -104,6 +115,7 @@ function dropMistake(id) { if (mistakes.cards[id]) { delete mistakes.cards[id]; 
 let cur = null, curEl = null, nextEl = null;
 let total = 0, doneCount = 0, combo = 0;
 let online = false, syncing = false, lastFetch = 0, retryAt = 0;
+let phoneCards = 0;   // cards in the decks on this phone (Settings → On this phone)
 const today = () => new Date().toLocaleDateString('en-CA');
 let stats = LS.get('stats', {});
 let records = LS.get('records', {});
@@ -130,12 +142,13 @@ function posAfter(n) {
 // While practising, the review session is parked in practice.saved; only that is ever saved as "the deck".
 const persist = () => {
   const r = practice ? practice.saved : { deck, doneCount, total, combo };
-  IDB.set('queue', queue); IDB.set('tags', tagQueue);
-  IDB.set('deck', r.deck); IDB.set('meta', { doneCount: r.doneCount, total: r.total, combo: r.combo });
+  return Promise.all([IDB.set('queue', queue), IDB.set('tags', tagQueue),
+    IDB.set('deck', r.deck), IDB.set('meta', { doneCount: r.doneCount, total: r.total, combo: r.combo })]);
 };
 
 /* ---------- AnkiConnect ---------- */
 async function anki(action, params = {}, timeout = 8000) {
+  if (onPhone()) return Local.call(action, params);   // decks on this phone answer the same requests
   if (!cfg.url) throw new Error('No AnkiConnect URL set');
   const body = { action, version: 6, params };
   if (cfg.key) body.key = cfg.key;
@@ -455,7 +468,7 @@ async function flush(all) {
   const done = (list) => { const sent = new Set(list.map((a) => a.uid)); queue = queue.filter((a) => !sent.has(a.uid)); IDB.set('queue', queue); };
   // answers go first and leave the queue as soon as Anki has them, so a failed suspend never sends them twice
   const answers = batch.filter((a) => !a.suspend), sus = batch.filter((a) => a.suspend);
-  if (answers.length) { await anki('answerCards', { answers: answers.map(({ cardId, ease }) => ({ cardId, ease })) }, 20000); done(answers); }
+  if (answers.length) { await anki('answerCards', { answers: answers.map(({ cardId, ease, t }) => (onPhone() ? { cardId, ease, t } : { cardId, ease })) }, 20000); done(answers); }
   if (sus.length) { await anki('suspend', { cards: sus.map((a) => a.cardId) }, 20000); done(sus); }
   if (cfg.ankiweb && !queue.length) anki('sync', {}, 60000).catch(() => {});
   updateUndo();
@@ -486,7 +499,7 @@ function scheduleFlush() {
 }
 
 async function sync(refetch = true, all = false) {
-  if (cfg.demo || syncing || !cfg.url) { setStatus(); return; }
+  if (cfg.demo || syncing || !hasSource()) { setStatus(); return; }
   syncing = true; setStatus();
   try {
     await flush(all);
@@ -526,9 +539,9 @@ function setStatus() {
   // the count of cards left always comes first; sync state is secondary (the dot colour shows it too)
   // (no "syncing" word: the dot blinks blue while it syncs, and the extra text crowded the header)
   // waiting answers show as "↑3" (3 waiting to upload) so it fits beside a long topic name on a phone
-  const state = cfg.demo ? '' : waiting ? `↑${waiting}` : online || syncing ? '' : 'offline';
-  t.textContent = !cfg.url && !cfg.demo ? 'Set up' : `${left} left`;
-  st.textContent = !cfg.url && !cfg.demo ? '' : state ? `· ${state}` : '';
+  const state = cfg.demo ? '' : waiting ? `↑${waiting}` : online || syncing || onPhone() ? '' : 'offline';
+  t.textContent = !hasSource() && !cfg.demo ? 'Set up' : `${left} left`;
+  st.textContent = !hasSource() && !cfg.demo ? '' : state ? `· ${state}` : '';
   el.setAttribute('aria-label', `${left} cards left` + (waiting ? `, ${waiting} waiting to sync` : '') + '. Tap to sync now.');
   // the topic / practice button says what you're looking at
   const b = $('#topicBtn');
@@ -643,7 +656,8 @@ function showDone() {
   const later = tmr ? ` · ${tmr} card${tmr === 1 ? '' : 's'} ready for tomorrow` : '';
   $('#doneStats').textContent = stats.reviewed
     ? `${stats.reviewed} reviewed today · ${Math.round((stats.correct / stats.reviewed) * 100)}% recalled · best combo ×${stats.best}${later}`
-    : (cfg.url || cfg.demo ? 'Nothing due right now.' + later : 'Connect to AnkiConnect in settings to start.');
+    : onPhone() && !phoneCards && !cfg.demo ? 'Import a deck in Settings to start.'
+    : (hasSource() || cfg.demo ? 'Nothing due right now.' + later : 'Connect to AnkiConnect in settings to start.');
   if (stats.reviewed && !showDone.shown) { showDone.shown = true; celebrate(1); }
 }
 
@@ -789,7 +803,7 @@ function closeReport() {
   $('#report').hidden = true; SFX.close();
   if (repChanged) {
     const any = repCard && ((repCard.reports || []).length || repCard.bad);
-    toast(any ? (cfg.demo ? 'Reported (demo: not sent)' : 'Reported · tagged in Anki on next sync') : 'Report removed');
+    toast(any ? (cfg.demo ? 'Reported (demo: not sent)' : onPhone() ? 'Reported · tagged on the card' : 'Reported · tagged in Anki on next sync') : 'Report removed');
     if (!cfg.demo) sync(false);
   }
   repCard = null;
@@ -802,7 +816,7 @@ $('#exBad').onclick = () => {
   markNote(note, exCard, (c) => { c.bad = on; });
   if (!cfg.demo && note) tagQueue.push({ note, on, tag: BAD_TAG });
   persist(); updateBadBtn(); setStatus();
-  toast(on ? 'Flagged · tagged in Anki on next sync' : 'Flag removed');
+  toast(on ? (onPhone() ? 'Flagged · tagged on the card' : 'Flagged · tagged in Anki on next sync') : 'Flag removed');
   haptic(1); SFX.tick();
   if (!cfg.demo) sync(false);
 };
@@ -1021,7 +1035,7 @@ function drawMode() {
   for (const b of $('#pMode').children) b.classList.toggle('on', b.dataset.mode === cfg.pMode);
   $('#pNewRow').hidden = ranked();
   $('#pModeNote').textContent = hardMode()
-    ? "The cards you've pressed Hard or Again on most, judged from your recent answers in Anki. Worst first."
+    ? `The cards you've pressed Hard or Again on most, judged from your recent answers${onPhone() ? '' : ' in Anki'}. Worst first.`
     : fadeMode() ? "The cards you're most likely to have forgotten by now, including ones that aren't due yet. Most faded first."
     : 'A shuffled mix, whether or not the cards are due.';
   updateStartLabel();
@@ -1076,7 +1090,7 @@ function drawPracticeLectures() {
 }
 // real per-topic card counts from Anki when it's reachable (cached for offline)
 async function refreshPracticeCounts() {
-  if (cfg.demo || !cfg.url) return;
+  if (cfg.demo || !hasSource()) return;
   try {
     const topics = (await anki('getTags', {}, 5000)).filter((t) => /^Topic::[^:]+$/.test(t)).map((t) => t.slice(7));
     const res = await anki('multi', { actions: topics.map((t) => ({ action: 'findCards', params: { query: practiceQuery([t], []) } })) }, 10000);
@@ -1106,7 +1120,7 @@ async function loadPracticeCards(topics) {
   const pool = (await IDB.get('pcache')) || {};
   const scoreKey = fadeMode() ? 'fadeScores' : 'hardScores';
   const scores = LS.get(scoreKey, {});           // last ranking, so "Hardest" and "Fading" also work offline
-  if (!cfg.demo && cfg.url) {
+  if (!cfg.demo && hasSource()) {
     try {
       let ids = await anki('findCards', { query: practiceQuery(topics) }, 10000);
       if (hardMode()) {
@@ -1159,7 +1173,7 @@ async function startPractice(topics) {
     $('#pMsg').textContent = hardMode()
       ? "No cards you've been missing" + (topics.length ? ' in those topics' : '') + (online ? '. Nice!' : ' saved on this phone. Connect to Anki to rank them.')
       : fadeMode() ? 'Nothing fading' + (topics.length ? ' in those topics' : '') + (online ? ". You'd remember them all right now." : ' saved on this phone. Connect to Anki to find them.')
-      : 'No cards for those topics on this phone yet. Connect to Anki once to download them.';
+      : onPhone() ? 'No cards for those topics yet.' : 'No cards for those topics on this phone yet. Connect to Anki once to download them.';
     return;
   }
   beginPractice(cards, { topics, mode: cfg.pMode });
@@ -1330,7 +1344,7 @@ function suspendCard() {
   cur = null; curEl = null; nextEl = null;
   setTimeout(() => el.remove(), 420);
   render(true, true);
-  toast(cfg.demo ? 'Suspended (demo: not sent) · Undo to bring it back' : 'Suspended in Anki · Undo to bring it back');
+  toast(cfg.demo ? 'Suspended (demo: not sent) · Undo to bring it back' : onPhone() ? 'Suspended · Undo to bring it back' : 'Suspended in Anki · Undo to bring it back');
   haptic(2); SFX.suspend();
   scheduleFlush(); setStatus(); updateUndo();
 }
@@ -1538,7 +1552,7 @@ setInterval(() => { if (releaseAhead() && !practice) { render(!cur); setStatus()
 function undo() {
   const h = history[history.length - 1];
   if (!h) return;
-  if (!canUndo()) { toast('Already synced to Anki'); history = []; updateUndo(); return; }
+  if (!canUndo()) { toast(onPhone() ? 'Too late to undo' : 'Already synced to Anki'); history = []; updateUndo(); return; }
   history.pop();
   if (h.suspend) return undoSuspend(h);
   queue = queue.filter((a) => a.uid !== h.uid);
@@ -2459,7 +2473,8 @@ function openSheet(msg, cls) {
   const m = $('#sMsg'); m.textContent = msg || ''; m.className = cls || '';
   fillDecks(LS.get('decks', []));
   $('#sheet').hidden = false;
-  if (cfg.url && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); }).catch(() => {});
+  syncSourceUI();
+  if (hasSource() && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); }).catch(() => {});
 }
 function closeSheet() { $('#sheet').hidden = true; }
 $('#gear').onclick = () => openSheet();
@@ -2491,6 +2506,14 @@ for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => {
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 $('#sSave').onclick = async () => {
+  if (onPhone()) {   // decks on this phone: nothing to connect to, just pick up the new deck and limits
+    Object.assign(cfg, { deck: $('#sDeck').value, newLimit: Math.max(0, +$('#sNew').value || 0), revLimit: Math.max(1, +$('#sRev').value || 300) });
+    if (cfg.demo) await exitDemo(true);
+    saveCfg();
+    if (!phoneCards) { const m = $('#sMsg'); m.className = 'err'; m.textContent = 'Import a deck file first.'; return; }
+    closeSheet(); await sync(true, true);
+    return;
+  }
   const url = $('#sUrl').value.trim();
   const deckChanged = cfg.deck !== $('#sDeck').value || cfg.newLimit !== Math.max(0, +$('#sNew').value || 0);
   Object.assign(cfg, {
@@ -2515,6 +2538,104 @@ $('#sSave').onclick = async () => {
   }
 };
 $('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());
+
+/* ---------- where the cards come from: Anki on a computer, or decks on this phone ---------- */
+// Switching reloads the app, so nothing from one leaks into the other. Each keeps its own deck choice,
+// topic and exam dates (cfg.bySrc), and its own cards, answers and stats (see nsKey).
+const SRC_CFG = ['deck', 'topic', 'lecture', 'exams', 'pTopics', 'pLectures'];
+const SRC_BLANK = { deck: '', topic: '', lecture: '', exams: {}, pTopics: [], pLectures: [] };
+function syncSourceUI() {
+  const phone = onPhone();
+  for (const b of $('#sSrc').children) { const on = b.dataset.src === cfg.source; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
+  $('#sPhone').hidden = !phone; $('#sAnki').hidden = phone; $('#sWebRow').hidden = phone;
+  $('#sSave').textContent = phone ? 'Save' : 'Save & sync';
+  if (phone) drawPhoneDecks();
+}
+function sourceTexts() {
+  const phone = onPhone();
+  $('#repNote').textContent = phone ? 'Saved as a tag on the card. Tap again to undo.' : 'Tagged in Anki so it can be fixed later. Tap again to undo.';
+  $('#pNote').textContent = phone ? "Extra practice that doesn't count: it never changes when your cards are due."
+    : "Extra practice that doesn't count: your answers stay on this phone and are never sent to Anki.";
+}
+sourceTexts();
+async function switchSource(src, after) {
+  if (src === cfg.source) return;
+  if (!cfg.demo) {
+    // answers still held back for undo go first, so none are left behind in the deck you're leaving
+    if (queue.length || tagQueue.length) await Promise.race([sync(false, true), new Promise((r) => setTimeout(r, 4000))]);
+    await persist(); await IDB.set('ahead', ahead);
+  }
+  const mine = {}; for (const k of SRC_CFG) mine[k] = cfg[k];
+  cfg.bySrc = { ...(cfg.bySrc || {}), [cfg.source]: JSON.parse(JSON.stringify(mine)) };
+  Object.assign(cfg, JSON.parse(JSON.stringify({ ...SRC_BLANK, ...((cfg.bySrc || {})[src] || {}) })));
+  cfg.source = src; cfg.demo = false; saveCfg();
+  try { sessionStorage.setItem('fc.after', JSON.stringify(after || { sheet: true })); } catch {}
+  location.reload();
+}
+for (const b of $('#sSrc').children) b.onclick = () => { if (b.dataset.src === cfg.source) return; SFX.pick(true); haptic(1); switchSource(b.dataset.src); };
+
+const escD = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function drawPhoneDecks() {
+  const box = $('#sDecks');
+  let list = [];
+  try { list = await Local.decks(); } catch (e) { console.warn('phone decks', e); }
+  phoneCards = list.reduce((n, d) => n + d.cards, 0);
+  box.innerHTML = list.length
+    ? list.map((d, i) => `<div class="pdeck"><div><b>${escD(d.name.replace(/::/g, ' › '))}</b><small>${d.cards.toLocaleString('en-GB')} card${d.cards === 1 ? '' : 's'}${d.due ? ` · ${d.due} due` : ''}${d.fresh ? ` · ${d.fresh} new` : ''}</small></div><button type="button" class="ghost" data-i="${i}">Remove</button></div>`).join('')
+    : '<p class="muted pnone">No decks on this phone yet.</p>';
+  box._list = list;
+  $('#sImport').textContent = list.length ? 'Import another deck' : 'Import a deck file';
+}
+// Remove takes two taps, so a stray one can't delete a deck and its progress.
+$('#sDecks').onclick = async (e) => {
+  const b = e.target.closest('button[data-i]'); if (!b) return;
+  const d = $('#sDecks')._list[+b.dataset.i]; if (!d) return;
+  if (!b.classList.contains('sure')) {
+    b.classList.add('sure'); b.textContent = 'Tap to remove'; haptic(1); SFX.pick(false);
+    setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = 'Remove'; } }, 3500);
+    return;
+  }
+  b.disabled = true;
+  await Local.removeDeck(d.name);
+  if (cfg.deck && (cfg.deck === d.name || cfg.deck.startsWith(d.name + '::'))) { cfg.deck = ''; saveCfg(); }
+  await drawPhoneDecks();
+  const names = await anki('deckNames').catch(() => []); LS.set('decks', names); fillDecks(names);
+  const m = $('#sMsg'); m.className = ''; m.textContent = `Removed ${d.name}.`;
+  haptic(2); SFX.suspend();
+  if (onPhone() && !cfg.demo) {
+    if (!phoneCards) { deck = []; ahead = []; queue = []; history = []; cur = null; doneCount = 0; total = 0; await persist(); saveAhead(true); render(true); }
+    else sync(true, true);
+  }
+};
+$('#sImport').onclick = () => $('#sFile').click();
+$('#sFile').onchange = async (e) => {
+  const file = e.target.files && e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const m = $('#sMsg'), btn = $('#sImport');
+  btn.disabled = true; m.className = '';
+  const say = (t) => { m.textContent = t; };
+  try {
+    const parsed = await Apkg.read(file, say);
+    say(`Saving ${parsed.cards.length.toLocaleString('en-GB')} cards…`);
+    const r = await Local.merge(parsed);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser to keep it
+    const name = r.decks.length === 1 ? `“${r.decks[0]}”` : `${r.decks.length} decks`;
+    const msg = (r.addedCards ? `Added ${r.addedCards.toLocaleString('en-GB')} card${r.addedCards === 1 ? '' : 's'}` : 'No new cards')
+      + (r.keptCards ? `${r.addedCards ? ', and' : ','} updated ${r.keptCards.toLocaleString('en-GB')} you already had` : '') + ` from ${name}.`
+      + (parsed.skipped ? ` ${parsed.skipped} image occlusion note${parsed.skipped === 1 ? ' was' : 's were'} left out (they only work in Anki).` : '');
+    haptic(2); SFX.pick(true);
+    if (!onPhone()) return switchSource('phone', { toast: msg });
+    if (cfg.demo) await exitDemo(true);
+    m.className = 'ok'; m.textContent = msg;
+    await drawPhoneDecks();
+    const names = await anki('deckNames').catch(() => []); LS.set('decks', names); fillDecks(names);
+    await sync(true, true);
+  } catch (err) {
+    console.warn('import failed', err);
+    m.className = 'err'; m.textContent = (err && err.message) || "Couldn't import that file.";
+    haptic(2);
+  } finally { btn.disabled = false; }
+};
 function startDemo() {
   if (practice) endPractice();
   if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
@@ -2547,7 +2668,8 @@ async function exitDemo(fromSettings) {
   render(true); showCombo(); updateUndo(); setStatus(); haptic(1);
   if (fromSettings === true) return;   // Save & sync carries on from here with the new settings
   closeSheet();
-  if (cfg.url) sync(true, true);
+  if (onPhone() && !phoneCards) openSheet('Import a deck to start studying on this phone.');
+  else if (hasSource()) sync(true, true);
   else openSheet('Point this at your AnkiConnect to load your own deck.');
 }
 $('#demoExit').onclick = () => exitDemo();
@@ -2585,10 +2707,20 @@ const DEMO = [
 
 /* ---------- boot ---------- */
 (async function boot() {
+  let after = null;
+  try { after = JSON.parse(sessionStorage.getItem('fc.after') || 'null'); sessionStorage.removeItem('fc.after'); } catch {}
+  if (after && after.toast) setTimeout(() => toast(after.toast), 400);
   await loadSaved();
   glAll = (await IDB.get('gl')) || {};
   releaseAhead();
   render(true); showCombo();
+  if (onPhone()) {
+    phoneCards = await Local.count();
+    if (!phoneCards) { render(true); return openSheet('Import a deck to start studying on this phone. No computer needed.'); }
+    if (after && after.sheet) openSheet('Now using the decks on this phone.', 'ok');
+    return sync(true, true);
+  }
+  if (after && after.sheet && cfg.url) openSheet('Now using Anki on your computer.', 'ok');
   if (!cfg.url) {
     if (!MOBILE) { // first run on desktop: try localhost silently
       cfg.url = 'http://localhost:8765';

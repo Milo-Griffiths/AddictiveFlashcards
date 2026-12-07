@@ -4,6 +4,8 @@ A swipe-through reviewer for your [Anki](https://apps.ankiweb.net) cards that ru
 
 It reads your due cards from Anki desktop through the **AnkiConnect** add-on and works offline once the day's cards are downloaded. Every answer is written back to Anki's real scheduler, so your progress stays in Anki and syncs to AnkiWeb, AnkiMobile and AnkiDroid as usual.
 
+**No computer?** It also works on a phone alone: import an Anki deck file and it schedules your cards itself and keeps your progress on the phone. See [On a phone with no computer](#on-a-phone-with-no-computer).
+
 **Use it here:** <https://milo-griffiths.github.io/AddictiveFlashcards/>. You don't need to install or build anything, or have an account. The page only ever talks to *your own* Anki.
 
 | Gesture | Action |
@@ -28,6 +30,35 @@ As you drag, the card shows the grade and the next interval Anki would give it. 
 - To review on a **phone, tablet or another computer**, you also need [Tailscale](https://tailscale.com) (free), so that device can reach Anki securely. See step 2.
 
 There's a **demo deck** in settings (⚙︎ → *Try demo deck*) if you just want to see how it feels first.
+
+No computer? Skip all of this and see the next section.
+
+---
+
+## On a phone with no computer
+
+You only need the phone and a deck file. Nothing to install from the App Store, no account.
+
+### Setting it up on an iPhone
+
+1. **Open the app in Safari:** go to <https://milo-griffiths.github.io/AddictiveFlashcards/>.
+2. **Add it to your Home Screen:** tap the **Share** button (the square with an arrow), scroll down, tap **Add to Home Screen**, then **Add**. Open it from the new **Flow** icon from now on. This matters: Safari can clear a website's saved data if you don't visit it for a while, but it keeps everything for apps on the Home Screen.
+3. **Get a deck file** and save it to the Files app:
+   - Someone with Anki on a computer can send you one: in Anki, **File → Export…**, choose **Anki Deck Package (.apkg)**, tick **Include scheduling information** if you want their progress too, and send it by AirDrop, Messages or email. On the iPhone, open it and tap **Save to Files**.
+   - Or download a free shared deck from [AnkiWeb](https://ankiweb.net/shared/decks): open a deck, tap **Download**, and it goes to **Files → Downloads**.
+   - Or make your own list: a text or CSV file (from Notes, Numbers, Google Sheets, or a Quizlet export) with the question, a tab or comma, then the answer, one card per line.
+4. **Import it:** open Flow. The first time, settings open by themselves with **On this phone** picked (otherwise tap ⚙︎ and choose **On this phone**). Tap **Import a deck file**, pick the file, and wait a moment. Close settings and start swiping.
+
+To add more decks, tap ⚙︎ → **Import another deck**. Importing a newer copy of a deck you already have only adds the new cards and updates changed ones; your progress is kept. **Remove** (tap it twice) deletes a deck and its progress from the phone.
+
+### How it works
+
+- Cards are scheduled on the phone with **FSRS**, the same scheduler Anki uses, with Anki's default settings. Answers work exactly as with Anki: Again and Hard bring a card back after its learning steps (1 and 10 minutes for new cards), and Good / Easy push it out by days or months. Settings → **New cards** and **Review cap** set the daily limits.
+- If the deck file came with scheduling information, cards carry on from where they were in Anki.
+- Everything works the same as with Anki on a computer: stats, practice, search, exam dates, suspending, reports and reminders. Reports and suspended cards are saved on the phone.
+- Pictures on cards are imported. Sound and video aren't (the app doesn't play them), and **Image Occlusion** cards are left out because they need Anki's own drawing code.
+- Your progress stays on the phone and doesn't sync anywhere. Deleting the Home Screen app, or clearing Safari's website data, deletes it.
+- You can switch between **Anki on a computer** and **On this phone** in settings at any time. Each keeps its own cards, progress and stats.
 
 ---
 
@@ -107,9 +138,11 @@ Installed, it opens full-screen and keeps working offline.
 
 | Setting | What it does |
 |---|---|
+| Anki on a computer / On this phone | Where your cards come from: Anki desktop through AnkiConnect, or decks imported on this phone (see above). Switching keeps each one's cards and progress separate. |
+| Import a deck file | (On this phone.) Adds an Anki `.apkg` / `.colpkg` deck, or a text / CSV list. Remove (tap twice) deletes a deck and its progress. |
 | AnkiConnect URL / API key | Where your Anki is (see step 2). The key is only needed if you set `apiKey` in AnkiConnect. |
 | Deck | Review one deck, or all decks. |
-| New cards / Review cap | Upper limits for the day. Anki's own daily limits from your deck options also apply. |
+| New cards / Review cap | Upper limits for the day. With Anki, its own daily limits from your deck options also apply. On the phone, these are the limits. |
 | Look | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
 | Sync Anki to AnkiWeb after reviews | After sending answers, ask Anki desktop to sync with AnkiWeb so your other devices see them. |
 | Sound / Haptics | Haptics need Android, or iOS 18+. On iPhone, sound follows the silent switch. |
@@ -313,12 +346,14 @@ Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_f
 | Works on the computer but not the phone | `localhost` on a phone means the phone itself. Use the Tailscale `https://….ts.net` address. |
 | *iOS blocks plain http from an https page* | Use an `https://` address (Tailscale, option C) or run your own copy (option B). |
 | Browser console says *blocked by CORS policy* | The app's origin isn't in `webCorsOriginList`, or Anki wasn't restarted. The origin must match exactly, port included. |
+| *Couldn't load the importer* | Importing needs an internet connection the first time, to download the file reader. |
+| A deck I imported has vanished | Safari clears saved website data after a while if you don't use the site. Add the app to the Home Screen and open it from there. |
 | An old version keeps loading | Close the app fully and reopen it, twice if needed. It checks for updates on launch. |
 
 ## Privacy
 
-There's no server, account or analytics (daily reminders, if you turn them on, are sent by a GitHub Action in your own repo and carry no card data). The page is static files. Your cards and answers travel only between your browser and your own AnkiConnect, and they're cached in the browser's local storage on your device.
+There's no server, account or analytics (daily reminders, if you turn them on, are sent by a GitHub Action in your own repo and carry no card data). The page is static files. Your cards and answers travel only between your browser and your own AnkiConnect, and they're cached in the browser's local storage on your device. Decks imported on the phone are read on the phone and never leave it.
 
 ## Files
 
-`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `.github/` (the reminder sender), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `.github/` (the reminder sender), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
