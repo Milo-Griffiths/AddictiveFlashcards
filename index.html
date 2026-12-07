@@ -8,9 +8,9 @@
 <meta name="theme-color" content="#0a0a0d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<!-- "black" (not black-translucent): the page starts below the status bar, so iOS never draws
-     its status-bar blur over the header. -->
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<!-- "default": the page starts below the status bar, and iOS paints the bar in the theme-color below, which
+     the app changes with the theme (with "black" the bar stays black whatever the theme). -->
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Flow">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -23,7 +23,6 @@
     var t = (JSON.parse(localStorage.getItem('fc.cfg') || '{}').theme) || 'classic', bar = { paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315', chalk: '#5a3d26', blueprint: '#163a6b', riso: '#f3efe4', letterpress: '#e7e0d2', status: '#04070f', lcd: '#2c2f2a', cork: '#6e4a2a' }[t];
     if (t !== 'classic') document.documentElement.dataset.theme = t;
     if (bar) document.querySelector('meta[name=theme-color]').content = bar;
-    if (/^(paper|print|riso|letterpress)$/.test(t)) document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]').content = 'default';
   } catch (e) {}
 </script>
 </head>
