@@ -292,7 +292,7 @@ An image earns its place when **seeing it makes the answer easier to understand 
 
 - Each image is a **self-contained SVG** named `fc_<noteId>.svg`, stored in Anki's media folder (AnkiConnect `storeMediaFile`).
 - It's appended to the end of the **Back** field as `<br><img src="fc_<noteId>.svg">`, and the note is tagged `FlowCards::Image` so they're easy to find or remove.
-- **Style:** an always-dark rounded background `#1c1c24` with text `#f2f2f5` and dimmed text `#8b8b99`. Highlights are gold `#ffc94d`, with green `#57e39b` for good/true, red `#ff5c7a` for bad/false and blue `#5cc8ff` for a second highlight. Fonts are the system sans-serif and monospace for code.
+- **Style:** draw it in Classic's palette and the app redraws it in the chosen theme's colours (the dark panel drops away, greys follow the theme's ink, and gold, green, red and blue become the theme's accent, good, again and easy colours). So use an always-dark rounded background `#1c1c24` with text `#f2f2f5` and dimmed text `#8b8b99`. Highlights are gold `#ffc94d`, with green `#57e39b` for good/true, red `#ff5c7a` for bad/false and blue `#5cc8ff` for a second highlight. Fonts are the system sans-serif and monospace for code.
 - **Size:** about 520 px wide. The app caps card images at 38% of the screen height, so keep diagrams wide rather than tall, and keep text at 12 px or larger so it reads on a phone.
 - One short caption line at the bottom saying what to notice.
 - The app downloads card images with the cards (they work offline) on its next full sync.

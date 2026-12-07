@@ -787,3 +787,7 @@ html .zbox img.ink { background: #fff; }   /* zoomed, a drawing goes back to bla
 :is(.card img, #exBody img, #exCard img).ink { border-radius: 0; box-shadow: none; outline: 0; }
 html[data-theme=print] :is(.card img, #exBody img, #exCard img).ink { outline: 0; }
 html[data-theme=lcd] :is(.card img, #exBody img, #exCard img):not(.ink) { filter: grayscale(1) contrast(.85) brightness(1.2); }
+
+/* ---------- card diagrams (SVG, redrawn in the theme's colours by app.js) sit straight on the card ---------- */
+:root :is(.card img, #exBody img, #exCard img).tsvg { filter: none !important; mix-blend-mode: normal !important; box-shadow: none !important; outline: 0 !important; border-radius: 0 !important; opacity: 1 !important; }
+html[data-theme=chalk] .card .a img.tsvg { margin-top: 20px; margin-bottom: 4px; }

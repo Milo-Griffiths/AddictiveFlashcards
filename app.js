@@ -168,6 +168,69 @@ function splitAnswer(question, answer) {
   return a.startsWith(qq) ? a.slice(qq.length).trim() : a;
 }
 
+// Card diagrams are SVGs drawn in Classic's dark palette (README: Images). Redraw them in the theme's own colours:
+// the dark panel drops away so the diagram sits on the card, greys follow the theme's ink, and each highlight
+// colour becomes the theme's colour for the same job (gold → accent, green → good, red → again, blue → easy).
+const SVG_SRC = /^data:image\/svg\+xml/i, svgCache = new Map();
+let svgPal = null;
+function themePalette() {
+  if (svgPal) return svgPal;
+  const p = document.createElement('i'); p.style.display = 'none'; document.body.appendChild(p);
+  const rgb = (v) => { p.style.color = ''; p.style.color = `var(${v})`; const m = getComputedStyle(p).color.match(/[\d.]+/g).map(Number); return m.slice(0, 3); };
+  svgPal = { key: document.documentElement.dataset.theme || 'classic' };
+  for (const k of ['--card2', '--text', '--dim', '--accent', '--good', '--again', '--easy']) svgPal[k] = rgb(k);
+  p.remove(); return svgPal;
+}
+function recolourSvg(txt) {
+  const P = themePalette(), hex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+  const lum = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const L0 = lum([28, 28, 36]), L1 = lum([242, 242, 245]);   // Classic's panel and text
+  const map = (c, a) => {
+    const [r, g, b] = c, mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx ? (mx - mn) / mx : 0;
+    let out;
+    if (sat > 0.35 && mx > 90) {   // a highlight: match it to the nearest of the four highlight jobs by hue
+      const h = (() => { const d = mx - mn; let x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; x *= 60; return x < 0 ? x + 360 : x; })();
+      const jobs = [[45, '--accent'], [150, '--good'], [350, '--again'], [-10, '--again'], [200, '--easy']];
+      out = P[jobs.reduce((best, j) => Math.abs(h - j[0]) < Math.abs(h - best[0]) ? j : best)[1]];
+    } else {
+      const t = (lum(c) - L0) / (L1 - L0);
+      if (t <= 0.04) return a == null ? 'transparent' : 'transparent';   // the panel itself
+      if (Math.abs(lum(c) - lum([139, 139, 153])) < 0.04) out = P['--dim'];
+      else { const k = Math.max(0, Math.min(1, t)); out = P['--card2'].map((v, i) => v + (P['--text'][i] - v) * k); }
+    }
+    return a == null ? hex(out) : `rgba(${out.map(Math.round).join(',')},${a})`;
+  };
+  const toRgb = (h) => { h = h.slice(1); if (h.length <= 4) h = [...h].map((x) => x + x).join(''); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+  return txt
+    .replace(/#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi, (m) => map(toRgb(m.length > 7 ? m.slice(0, 7) : m.length === 5 ? m.slice(0, 4) : m)))
+    .replace(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/gi, (m, r, g, b, a) => map([+r, +g, +b], a))
+    .replace(/(fill|stroke|stop-color|color)(\s*[=:]\s*["']?)(white|black)\b/gi, (m, p, q, w) => p + q + map(w.toLowerCase() === 'white' ? [255, 255, 255] : [0, 0, 0]));
+}
+function themeSvgImg(img) {
+  const src = img.dataset.osrc || img.getAttribute('src') || '';
+  if (!SVG_SRC.test(src)) return false;
+  const P = themePalette(); if (img.dataset.th === P.key) return img.classList.contains('tsvg');
+  const key = P.key + '|' + src; let out = svgCache.get(key);
+  if (!out) {
+    try {
+      const i = src.indexOf(','), head = src.slice(0, i), body = src.slice(i + 1);
+      const txt = /;base64/i.test(head) ? new TextDecoder().decode(Uint8Array.from(atob(body), (ch) => ch.charCodeAt(0))) : decodeURIComponent(body);
+      // only diagrams drawn in the app's own dark style; any other SVG is shown as it is
+      out = /#1c1c24|#15151b/i.test(txt) ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(recolourSvg(txt)) : src;
+    } catch { out = src; }
+    svgCache.set(key, out);
+  }
+  if (out === src) { img.dataset.th = P.key; return false; }
+  img.dataset.osrc = src; img.dataset.th = P.key; img.classList.add('tsvg');
+  if (img.getAttribute('src') !== out) img.src = out;
+  return true;
+}
+// theme a diagram as soon as it is put on the page, so the dark original never flashes
+new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1)
+  for (const img of n.tagName === 'IMG' ? [n] : n.querySelectorAll('img')) if (img.closest('.card, #exBody, #exCard')) themeSvgImg(img);
+}).observe(document.documentElement, { childList: true, subtree: true });
+function rethemeImgs() { svgPal = null; for (const img of document.querySelectorAll('img[data-osrc]')) themeSvgImg(img); }
+
 // A picture that is mostly white or see-through is a drawing (a diagram, a plot, handwriting). Its white is
 // turned see-through once (cached), so each theme's own card shows behind the lines, and dark themes redraw
 // the lines light (.ink in themes.css). Photos and screenshots are left as they are.
@@ -199,7 +262,7 @@ function markInk(img) {
     img.dataset.ink = 1; img.classList.add('ink'); img.src = out;
   } catch { inkCache.set(src, null); }   // a picture from another site can't be read: leave it as it is
 }
-document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.card, #exBody, #exCard')) markInk(e.target); }, true);
+document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.card, #exBody, #exCard') && !themeSvgImg(e.target)) markInk(e.target); }, true);
 
 async function inlineMedia(cards) {
   const names = new Set();
@@ -2484,6 +2547,7 @@ function applyTheme(t) {
   $('meta[name=theme-color]').content = THEMES[t];
   $('meta[name=apple-mobile-web-app-status-bar-style]').content = LIGHT_THEMES.has(t) ? 'default' : 'black';
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
+  if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
 }
 applyTheme(cfg.theme);
