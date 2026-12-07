@@ -158,7 +158,7 @@ function closeStats() {
   }
 }
 async function refreshStats(first) {
-  if (stLoading || !cfg.url) { if (!S) stBody.innerHTML = '<div class="st-empty">Connect to Anki in Settings to see your stats.</div>'; return; }
+  if (stLoading || !hasSource()) { if (!S) stBody.innerHTML = '<div class="st-empty">Connect to Anki in Settings to see your stats.</div>'; return; }
   stLoading = true; $('#stWhen').textContent = S ? 'Updating…' : '';
   try {
     const fresh = await gatherStats();
@@ -166,7 +166,7 @@ async function refreshStats(first) {
     if (stOpen) draw(first);
   } catch (e) {
     console.warn('stats failed', e); stFailed = true;
-    if (!S) stBody.innerHTML = "<div class=\"st-empty\">Can't reach Anki right now.<br>Your stats will show the next time it's reachable.</div>";
+    if (!S) stBody.innerHTML = onPhone() ? "<div class=\"st-empty\">Couldn't work out your stats.<br>Try again in a moment.</div>" : "<div class=\"st-empty\">Can't reach Anki right now.<br>Your stats will show the next time it's reachable.</div>";
   } finally { stLoading = false; whenLine(); }
 }
 function whenLine() {

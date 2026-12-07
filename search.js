@@ -44,7 +44,7 @@ const Search = (() => {
   }
 
   async function build(force) {
-    if (cfg.demo || !cfg.url || building) return;
+    if (cfg.demo || !hasSource() || building) return;
     if (!force && index && Date.now() - LS.get('searchAt', 0) < 12 * 3600e3) return;
     building = true;
     try {
@@ -121,7 +121,7 @@ const Search = (() => {
     let c = mine;
     if (!c && cfg.demo) { const i = DEMO.findIndex((_, j) => j + 1 === r.c); if (i >= 0) c = { topic: null, ex: null, ...DEMO[i], id: r.c, deck: 'Demo' }; }
     if (!c) { const pc = (await IDB.get('pcache')) || {}; c = Object.values(pc).find(same); }
-    if (!c && cfg.url && !cfg.demo) {
+    if (!c && hasSource() && !cfg.demo) {
       try {
         const cid = r.c || (await anki('findCards', { query: `nid:${r.n}` }, 5000))[0];
         c = (await buildCards(await cardsInfo([cid]), exAll || (await IDB.get('ex')) || {}))[0];
