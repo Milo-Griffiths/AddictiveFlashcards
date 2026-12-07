@@ -787,3 +787,20 @@ html .zbox img.ink { background: #fff; }   /* zoomed, a drawing goes back to bla
 :is(.card img, #exBody img, #exCard img).ink { border-radius: 0; box-shadow: none; outline: 0; }
 html[data-theme=print] :is(.card img, #exBody img, #exCard img).ink { outline: 0; }
 html[data-theme=lcd] :is(.card img, #exBody img, #exCard img):not(.ink) { filter: grayscale(1) contrast(.85) brightness(1.2); }
+
+/* ---------- card diagrams (SVG, redrawn in the theme's colours by app.js) sit straight on the card ---------- */
+:root :is(.card img, #exBody img, #exCard img).tsvg { filter: none !important; mix-blend-mode: normal !important; box-shadow: none !important; outline: 0 !important; border-radius: 0 !important; opacity: 1 !important; }
+html[data-theme=chalk] .card .a img.tsvg { margin-top: 20px; margin-bottom: 4px; }
+
+/* ---------- card diagrams: gold, green, red and blue in each theme's own inks, dark enough on light cards ---------- */
+html[data-theme=paper] { --dg-gold: #a86f00; --dg-green: #2f7a4a; --dg-red: #b8372a; --dg-blue: #2f5d9a; }
+html[data-theme=print] { --dg-gold: #a86c00; --dg-green: #1f7a45; --dg-red: #d42f19; --dg-blue: #1f4fd1; }
+html[data-theme=terminal] { --dg-gold: #ffb000; --dg-green: #9bd36a; --dg-red: #ff5f4a; --dg-blue: #6cc4d9; }
+html[data-theme=graphite] { --dg-gold: #e3b35a; --dg-green: #6cc59a; --dg-red: #e86a6a; --dg-blue: #7aa7e8; }
+html[data-theme=chalk] { --dg-gold: #f4d77a; --dg-green: #a8e6a3; --dg-red: #f49ab0; --dg-blue: #9fd3f2; }
+html[data-theme=blueprint] { --dg-gold: #ffd38a; --dg-green: #9be7c0; --dg-red: #ffab85; --dg-blue: #cfe6ff; }
+html[data-theme=riso] { --dg-gold: #9a6a00; --dg-green: #00804a; --dg-red: #d81b7f; --dg-blue: #0070b8; }
+html[data-theme=letterpress] { --dg-gold: #94661a; --dg-green: #4f6b3a; --dg-red: #8c2f39; --dg-blue: #2d4f6e; }
+html[data-theme=status] { --dg-gold: #ffc85e; --dg-green: #6cf2c2; --dg-red: #ff5e7e; --dg-blue: #5ec2ff; }
+html[data-theme=lcd] { --dg-gold: #1e3412; --dg-green: #1e3412; --dg-red: #1e3412; --dg-blue: #1e3412; }
+html[data-theme=cork] { --dg-gold: #9a5212; --dg-green: #2a6b3c; --dg-red: #b8321f; --dg-blue: #24508f; }

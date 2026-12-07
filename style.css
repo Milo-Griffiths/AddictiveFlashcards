@@ -12,7 +12,9 @@
   --again: #ff5c7a;
   --accent-rgb: 255,201,77; --easy-rgb: 92,200,255; --again-rgb: 255,92,122; --good-rgb: 87,227,155;
   --prac: #c49cff; --prac-rgb: 196,156,255; --accent2: #ff8a4d; --accent-soft: #e9d7a6;
-  --strong: #fff; --icon: #c4c4d0; --top-ink: var(--icon); --track: #34343f; --code-bg: #262633; --code-fg: #dfe3ff;
+  --strong: #fff; --icon: #c4c4d0; --top-ink: var(--icon);
+  /* card diagrams: each theme's shade of the four highlight colours (gold, green, red, blue) */
+  --dg-gold: #ffc94d; --dg-green: #57e39b; --dg-red: #ff5c7a; --dg-blue: #5cc8ff; --track: #34343f; --code-bg: #262633; --code-fg: #dfe3ff;
   --on-accent: #1a1405; --scrim: rgba(0,0,0,.55); --shadow: rgba(0,0,0,.6);
   --field: var(--bg); --sheet: var(--card);   /* inputs and rows inside sheets; the sheets themselves */
   --safe-t: env(safe-area-inset-top, 0px);

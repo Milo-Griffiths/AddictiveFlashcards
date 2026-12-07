@@ -1,6 +1,6 @@
 // App-shell cache so the app opens instantly and works offline.
 importScripts('remind-text.js');
-const V = 'flow-v42';
+const V = 'flow-v44';
 const SHELL = ['./', 'index.html', 'style.css', 'themes.css', 'app.js', 'local.js', 'apkg.js', 'stats.js', 'zoom.js', 'interact.js', 'search.js', 'remind.js', 'remind-text.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/archivo-400-900.woff2', 'fonts/caveat-500-700.woff2', 'fonts/chakra-petch-400.woff2', 'fonts/chakra-petch-600.woff2', 'fonts/chakra-petch-700.woff2', 'fonts/courier-prime-400.woff2', 'fonts/courier-prime-700.woff2', 'fonts/fraunces-400-800.woff2', 'fonts/ibm-plex-mono-400.woff2', 'fonts/ibm-plex-mono-500.woff2', 'fonts/ibm-plex-mono-700.woff2', 'fonts/ibm-plex-sans.woff2', 'fonts/newsreader-400-700.woff2', 'fonts/newsreader-italic-400.woff2', 'fonts/patrick-hand-400.woff2', 'fonts/pixelify-sans-400-700.woff2', 'fonts/shantell-sans-400-700.woff2', 'fonts/silkscreen-400.woff2', 'fonts/silkscreen-700.woff2'];
 

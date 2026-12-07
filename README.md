@@ -325,10 +325,50 @@ An image earns its place when **seeing it makes the answer easier to understand 
 
 - Each image is a **self-contained SVG** named `fc_<noteId>.svg`, stored in Anki's media folder (AnkiConnect `storeMediaFile`).
 - It's appended to the end of the **Back** field as `<br><img src="fc_<noteId>.svg">`, and the note is tagged `FlowCards::Image` so they're easy to find or remove.
-- **Style:** an always-dark rounded background `#1c1c24` with text `#f2f2f5` and dimmed text `#8b8b99`. Highlights are gold `#ffc94d`, with green `#57e39b` for good/true, red `#ff5c7a` for bad/false and blue `#5cc8ff` for a second highlight. Fonts are the system sans-serif and monospace for code.
+- **Style:** draw it in Classic's palette and the app redraws it in the chosen theme's colours (the dark panel drops away, greys follow the theme's ink, and gold, green, red and blue become the theme's own shades of them). So use an always-dark rounded background `#1c1c24` with text `#f2f2f5` and dimmed text `#8b8b99`. Highlights are gold `#ffc94d`, with green `#57e39b` for good/true, red `#ff5c7a` for bad/false and blue `#5cc8ff` for a second highlight. Fonts are the system sans-serif and monospace for code.
 - **Size:** about 520 px wide. The app caps card images at 38% of the screen height, so keep diagrams wide rather than tall, and keep text at 12 px or larger so it reads on a phone.
 - One short caption line at the bottom saying what to notice.
 - The app downloads card images with the cards (they work offline) on its next full sync.
+
+#### Making diagrams that follow the theme
+
+The app redraws a card's SVG in the theme you've picked. It does this only when the SVG uses the colours below, so stick to them exactly.
+
+- **Start with the panel.** The first shape is a rounded `<rect>` filling the whole picture with `fill="#1c1c24"`. That colour is how the app knows the picture is one of its diagrams. An SVG without `#1c1c24` (or `#15151b`) is shown exactly as drawn.
+- **Use only these colours,** written as hex (`#ffc94d`), `rgb()` or `rgba()`:
+
+  | Use it for | Colour | Becomes, in each theme |
+  | --- | --- | --- |
+  | Panel, box fills | `#1c1c24`, `#15151b` | see-through (the card shows through) |
+  | Text, lines, outlines | `#f2f2f5` | the theme's ink |
+  | Captions, secondary text | `#8b8b99` | the theme's dim ink |
+  | Main highlight | `#ffc94d` gold | the theme's own gold |
+  | Good, true, "after" | `#57e39b` green | the theme's own green |
+  | Bad, false, errors | `#ff5c7a` red | the theme's own red |
+  | Second highlight | `#5cc8ff` blue | the theme's own blue |
+
+  A grey between the panel and the text, such as `#2a2a35` for a subtle fill, becomes the same mix of the theme's card and ink. Each theme has its own shade of the four highlights, darker on light cards so they stay readable, and all one ink on LCD. Any other bright colour snaps to the nearest of the four by hue, so orange turns gold and purple turns red. Keep to the four.
+- **Tint with transparency.** For a soft highlight behind something, use `rgba(255,201,77,.15)` or `fill-opacity`. The see-through amount is kept.
+- **Draw light on dark.** Put light text and lines on the panel and outline boxes instead of filling them. Never write text in `#1c1c24` or another dark colour (for example dark text on a gold button), because dark colours become see-through and the text vanishes.
+- **Don't hide things behind boxes.** Box fills become see-through, so a line drawn under a box shows through it. End lines at the box edge.
+- **Keep it self-contained.** Use system fonts (`system-ui, sans-serif`, and `ui-monospace, Menlo, monospace` for code) and no `<image>`, web fonts or links. The app's CSS classes (`w`, `g`, `a`) only work in inline `<svg>` in explanations, not in card images.
+- **Check it** by flipping the card and switching themes in Settings → Look. Try one light theme (Paper or Cork) and one dark one (Classic or Blueprint).
+
+A minimal diagram:
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 150" width="520" height="150">
+  <rect width="520" height="150" rx="16" fill="#1c1c24"/>
+  <rect x="30" y="40" width="160" height="50" rx="8" fill="#15151b" stroke="#f2f2f5" stroke-width="2"/>
+  <rect x="330" y="40" width="160" height="50" rx="8" fill="#15151b" stroke="#57e39b" stroke-width="2"/>
+  <path d="M190 65h132" stroke="#ffc94d" stroke-width="2"/><path d="M322 59l8 6-8 6z" fill="#ffc94d"/>
+  <g font-family="system-ui, sans-serif" font-size="14" text-anchor="middle">
+    <text x="110" y="70" fill="#f2f2f5">working dir</text>
+    <text x="410" y="70" fill="#57e39b">repository</text>
+    <text x="260" y="130" fill="#8b8b99" font-size="12">what to notice, in one line</text>
+  </g>
+</svg>
+```
 
 ### Asking an AI to make cards
 
