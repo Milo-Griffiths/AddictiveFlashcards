@@ -12,7 +12,7 @@
   --again: #ff5c7a;
   --accent-rgb: 255,201,77; --easy-rgb: 92,200,255; --again-rgb: 255,92,122; --good-rgb: 87,227,155;
   --prac: #c49cff; --prac-rgb: 196,156,255; --accent2: #ff8a4d; --accent-soft: #e9d7a6;
-  --strong: #fff; --icon: #c4c4d0; --track: #34343f; --code-bg: #262633; --code-fg: #dfe3ff;
+  --strong: #fff; --icon: #c4c4d0; --top-ink: var(--icon); --track: #34343f; --code-bg: #262633; --code-fg: #dfe3ff;
   --on-accent: #1a1405; --scrim: rgba(0,0,0,.55); --shadow: rgba(0,0,0,.6);
   --field: var(--bg); --sheet: var(--card);   /* inputs and rows inside sheets; the sheets themselves */
   --safe-t: env(safe-area-inset-top, 0px);
@@ -41,6 +41,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 /* the left side shrinks (with an ellipsis) so its text can never slide under the buttons on the right */
 /* the count on the left never shrinks; the topic button on the right gives way instead */
+#top .icon { color: var(--top-ink); }
 #top .left { display: flex; align-items: center; gap: 4px; flex: none; }
 #top .right { flex: 0 1 auto; min-width: 0; }
 /* In the demo deck, a bright "Exit demo" button sits beside the count, so the way back is always in view. */
@@ -195,7 +196,7 @@ body.demo #statsBtn { display: none; }
 
 /* top-right controls */
 #top .right { display: flex; align-items: center; gap: 2px; }
-#undo { opacity: 0; transform: scale(.7); pointer-events: none; color: var(--text); width: 0; overflow: hidden;
+#undo { opacity: 0; transform: scale(.7); pointer-events: none; width: 0; overflow: hidden;
   transition: opacity .2s, transform .25s cubic-bezier(.2,1.6,.4,1), width .2s; }
 #undo.on { opacity: 1; transform: none; pointer-events: auto; width: 42px; }
 #sheet .head { display: flex; align-items: center; justify-content: space-between; }
@@ -838,7 +839,7 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 .ix-tip { font-size: 12.5px; }
 
 /* notes: a tappable word on a card is gold, like a link; inside a code chip it is gold too; a tap shows a bubble */
-.gl, [data-note] { color: var(--accent); cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
+.gl, [data-note] { color: var(--note, var(--accent)); cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
 .gl.gl-on, [data-note].gl-on { background: rgba(var(--accent-rgb),.18); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),.18); }
 #gloss {
   position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;
