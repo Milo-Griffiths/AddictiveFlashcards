@@ -192,7 +192,7 @@ function themePalette() {
   const p = document.createElement('i'); p.style.display = 'none'; document.body.appendChild(p);
   const rgb = (v) => { p.style.color = ''; p.style.color = `var(${v})`; const m = getComputedStyle(p).color.match(/[\d.]+/g).map(Number); return m.slice(0, 3); };
   svgPal = { key: document.documentElement.dataset.theme || 'classic' };
-  for (const k of ['--card2', '--text', '--dim', '--dg-gold', '--dg-green', '--dg-red', '--dg-blue']) svgPal[k] = rgb(k);
+  for (const k of ['--text', '--dim', '--dg-gold', '--dg-green', '--dg-red', '--dg-blue']) svgPal[k] = rgb(k);
   p.remove(); return svgPal;
 }
 function recolourSvg(txt) {
@@ -210,7 +210,9 @@ function recolourSvg(txt) {
       const t = (lum(c) - L0) / (L1 - L0);
       if (t <= 0.04) return a == null ? 'transparent' : 'transparent';   // the panel itself
       if (Math.abs(lum(c) - lum([139, 139, 153])) < 0.04) out = P['--dim'];
-      else { const k = Math.max(0, Math.min(1, t)); out = P['--card2'].map((v, i) => v + (P['--text'][i] - v) * k); }
+      // other greys: the theme's ink, as see-through as the grey was dark, so a box tint suits any card colour
+      // (Cork's notes change colour from card to card)
+      else { const k = Math.max(0, Math.min(1, t)); if (k > 0.97) out = P['--text']; else return `rgba(${P['--text'].join(',')},${+(k * (a == null ? 1 : parseFloat(a) / (String(a).endsWith('%') ? 100 : 1))).toFixed(3)})`; }
     }
     return a == null ? hex(out) : `rgba(${out.map(Math.round).join(',')},${a})`;
   };
