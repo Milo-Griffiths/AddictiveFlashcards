@@ -182,6 +182,10 @@ body.demo #statsBtn { display: none; }
 #rPreview { justify-self: start; }
 
 #hap { position: fixed; left: -100px; top: -100px; opacity: 0; pointer-events: none; }
+/* invisible native switches over buttons (iPhone only), so a real tap plays the system haptic.
+   They must keep their native look (no appearance: none) or iOS won't tick. */
+.hsw { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; z-index: 6; cursor: pointer; }
+.nohap .hsw, button:disabled > .hsw, .card.revealed > .hsw, .card.next > .hsw { display: none; }
 [hidden] { display: none !important; }
 
 /* top-right controls */
