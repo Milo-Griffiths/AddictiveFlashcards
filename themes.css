@@ -274,15 +274,458 @@ html[data-theme=graphite] .repopt, html[data-theme=graphite] .hrow, html[data-th
    dark one, the bright tier lettering gets an inked edge, and the caption is
    in ink so it reads on paper. The fireworks themselves are unchanged.
    -------------------------------------------------------------------------- */
-:root:is([data-theme=paper], [data-theme=print]) #mile::before, :root:is([data-theme=paper], [data-theme=print]) #lost::before {
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #mile::before, :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost::before {
   background: radial-gradient(closest-side, color-mix(in srgb, var(--card) 92%, transparent), color-mix(in srgb, var(--card) 55%, transparent) 60%, transparent);
 }
-:root:is([data-theme=paper], [data-theme=print]) #mile b { filter: brightness(.7) saturate(1.8) drop-shadow(0 1px 0 rgba(20,20,30,.55)); }
-:root:is([data-theme=paper], [data-theme=print]) #mile small { color: var(--text); text-shadow: none; }
-:root:is([data-theme=paper], [data-theme=print]) #lost .num b { color: var(--text); text-shadow: 0 2px 10px rgba(var(--again-rgb),.35); }
-:root:is([data-theme=paper], [data-theme=print]) #lost small { color: var(--again); }
-:root:is([data-theme=paper], [data-theme=print]) #lost.l-glass .num b, :root:is([data-theme=paper], [data-theme=print]) #lost.l-fallen .num b { color: #2a3a5a; }
-:root:is([data-theme=paper], [data-theme=print]) #lost.l-implode .num b { color: #3a2a6a; }
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #mile b { filter: brightness(.7) saturate(1.8) drop-shadow(0 1px 0 rgba(20,20,30,.55)); }
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #mile small { color: var(--text); text-shadow: none; }
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost .num b { color: var(--text); text-shadow: 0 2px 10px rgba(var(--again-rgb),.35); }
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost small { color: var(--again); }
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost.l-glass .num b, :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost.l-fallen .num b { color: #2a3a5a; }
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost.l-implode .num b { color: #3a2a6a; }
 html[data-theme=paper] #mile b { font-family: "Newsreader", Georgia, serif; font-style: italic; }
 html[data-theme=paper] #mile small, html[data-theme=paper] #lost small { font-family: "Courier Prime", monospace; }
 html[data-theme=print] #mile b, html[data-theme=print] #lost .num b { font-stretch: 112%; font-weight: 900; }
+@font-face { font-family: "Patrick Hand"; font-weight: 400; font-display: swap; src: url(fonts/patrick-hand-400.woff2) format("woff2"); }
+@font-face { font-family: "Shantell Sans"; font-weight: 400 700; font-display: swap; src: url(fonts/shantell-sans-400-700.woff2) format("woff2"); }
+@font-face { font-family: "Fraunces"; font-weight: 400 800; font-display: swap; src: url(fonts/fraunces-400-800.woff2) format("woff2"); }
+
+/* --------------------------------------------------------------------------
+   CHALK: a school blackboard. Chalk on green slate, with dust and smudges.
+   -------------------------------------------------------------------------- */
+html[data-theme=chalk] {
+  --bg: #1f3329; --card: #243b30; --card2: #2c463a; --line: rgba(236,235,228,.25); --text: #eeede6; --dim: #a9b5ab;
+  --accent: #f4d77a; --good: #a8e6a3; --easy: #9fd3f2; --hard: #f6b26b; --again: #f49ab0;
+  --accent-rgb: 244,215,122; --easy-rgb: 159,211,242; --again-rgb: 244,154,176; --good-rgb: 168,230,163;
+  --prac: #d3b8f5; --prac-rgb: 211,184,245; --accent2: #f6b26b; --accent-soft: #e9d7a6;
+  --strong: #fff; --icon: #eeede6; --track: rgba(236,235,228,.15); --code-bg: rgba(255,255,255,.1); --code-fg: #fff;
+  --dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --smudge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 .012' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
+}
+html[data-theme=chalk] body { background: var(--dust), var(--smudge), var(--bg); font-family: "Patrick Hand", "Chalkboard SE", cursive; letter-spacing: .01em; }
+html[data-theme=chalk] #top { background: #5a3d26; border-bottom: 3px solid #3e2a1a; box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+html[data-theme=chalk] #bar { left: 0; right: 0; bottom: -3px; height: 3px; background: none; border-radius: 0; }
+html[data-theme=chalk] #bar b { background: var(--accent); }
+html[data-theme=chalk] .pill { font-weight: 400; color: #f3e6d3; }
+html[data-theme=chalk] .pill.ok i { box-shadow: none; }
+html[data-theme=chalk] .icon { color: #f3e6d3; }
+html[data-theme=chalk] .tbtn { background: rgba(0,0,0,.18); border: 0; border-radius: 6px; color: #f3e6d3; font-weight: 400; }
+html[data-theme=chalk] .tbtn svg { color: #f3e6d3; }
+html[data-theme=chalk] #demoExit { background: #f4d77a; color: #3e2a1a; border-radius: 6px; font-weight: 400; }
+html[data-theme=chalk] #combo { background: none; border: 0; top: calc(var(--safe-t) + 68px); font-size: 22px; font-weight: 400; color: var(--accent); rotate: -2deg; }
+html[data-theme=chalk] .card { background: transparent; border: 2px dashed rgba(236,235,228,.32); border-radius: 10px 18px 12px 16px / 16px 10px 18px 12px; box-shadow: none; }
+html[data-theme=chalk] .card.next { opacity: 0; }
+html[data-theme=chalk] .card .body { font-size: 25px; line-height: 1.4; text-shadow: 0 0 1px rgba(255,255,255,.4); }
+html[data-theme=chalk] .card.revealed .q { color: var(--dim); }
+html[data-theme=chalk] .card .a::before { width: 90px; height: 3px; border-radius: 3px; background: rgba(236,235,228,.5); transform: rotate(-3deg); }
+html[data-theme=chalk] .card b, html[data-theme=chalk] .card strong { color: var(--accent); }
+html[data-theme=chalk] .card code { font-family: "IBM Plex Mono", ui-monospace, monospace; border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); background: none; }
+html[data-theme=chalk] .gl, html[data-theme=chalk] [data-note] { color: inherit; text-decoration: underline 2px wavy rgba(244,215,122,.85); text-underline-offset: 5px; }
+html[data-theme=chalk] .card .foot .tag { background: none; padding: 0; color: #f49ab0; }
+html[data-theme=chalk] .card .exb { background: none; border: 2px solid var(--accent); border-radius: 10px 14px 10px 14px; }
+html[data-theme=chalk] #toast { background: #5a3d26; border: 0; color: #f3e6d3; border-radius: 6px; }
+
+/* --------------------------------------------------------------------------
+   BLUEPRINT: a technical drawing. White line work on Prussian blue grid.
+   -------------------------------------------------------------------------- */
+html[data-theme=blueprint] {
+  --bg: #163a6b; --card: #1a4277; --card2: #22508c; --line: rgba(255,255,255,.4); --text: #f2f6ff; --dim: #a8bde0;
+  --accent: #ff9d6c; --good: #9be7c0; --easy: #bfe0ff; --hard: #ffd38a; --again: #ff9d6c;
+  --accent-rgb: 255,157,108; --easy-rgb: 191,224,255; --again-rgb: 255,157,108; --good-rgb: 155,231,192;
+  --prac: #e0c8ff; --prac-rgb: 224,200,255; --accent2: #ffd38a; --accent-soft: #ffd9c4;
+  --strong: #fff; --icon: #f2f6ff; --track: rgba(255,255,255,.15); --code-bg: rgba(255,255,255,.12); --code-fg: #fff;
+  --grid: linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px),
+          linear-gradient(rgba(255,255,255,.14) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.14) 1px, transparent 1px);
+}
+html[data-theme=blueprint] body { background: var(--grid), var(--bg); background-size: 10px 10px, 10px 10px, 50px 50px, 50px 50px; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+html[data-theme=blueprint] #top { background: var(--bg); border-bottom: 1.5px solid #fff; }
+html[data-theme=blueprint] #bar { left: 0; right: 0; bottom: -1.5px; height: 1.5px; background: none; border-radius: 0; }
+html[data-theme=blueprint] #bar b { background: var(--accent); }
+html[data-theme=blueprint] .pill { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+html[data-theme=blueprint] .pill i { border-radius: 50%; background: none !important; border: 1.5px solid #fff; box-shadow: none !important; }
+html[data-theme=blueprint] .tbtn, html[data-theme=blueprint] #demoExit { border-radius: 0; background: none; border: 1.5px solid #fff; color: #fff; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+html[data-theme=blueprint] #demoExit { border-color: var(--accent); color: var(--accent); }
+html[data-theme=blueprint] .tbtn svg { color: #fff; }
+html[data-theme=blueprint] #combo { background: var(--bg); border: 1.5px solid #fff; border-radius: 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+html[data-theme=blueprint] .card {
+  border-radius: 0; border: 1.5px solid #fff; background: rgba(22,58,107,.55); box-shadow: none;
+  background-image: linear-gradient(#fff, #fff), linear-gradient(#fff, #fff), linear-gradient(#fff, #fff), linear-gradient(#fff, #fff);
+  background-size: 14px 1.5px, 1.5px 14px, 14px 1.5px, 1.5px 14px; background-repeat: no-repeat;
+  background-position: 6px 6px, 6px 6px, calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) calc(100% - 6px);
+}
+html[data-theme=blueprint] .card.next { opacity: 0; }
+html[data-theme=blueprint] .card .body { font-family: "Archivo", sans-serif; font-stretch: 88%; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; font-size: 22px; line-height: 1.35; }
+html[data-theme=blueprint] .card .body :is(code, pre) { text-transform: none; }
+html[data-theme=blueprint] .card.revealed .q { color: var(--dim); }
+html[data-theme=blueprint] .card .a::before { width: 100%; height: 10px; margin: 18px 0; background:
+  linear-gradient(#fff, #fff) 0 50% / 100% 1px no-repeat, linear-gradient(#fff, #fff) 0 0 / 1px 100% no-repeat, linear-gradient(#fff, #fff) 100% 0 / 1px 100% no-repeat; opacity: .6; }
+html[data-theme=blueprint] .card b, html[data-theme=blueprint] .card strong { color: var(--accent); }
+html[data-theme=blueprint] .card code { border-radius: 0; background: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
+html[data-theme=blueprint] .gl, html[data-theme=blueprint] [data-note] { color: var(--accent); }
+html[data-theme=blueprint] .card .foot { border-top: 1.5px solid #fff; margin: 0 0 0; padding: 8px 14px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+html[data-theme=blueprint] .card .foot .tag { background: none; padding: 0; color: #fff; }
+html[data-theme=blueprint] .card .foot .tag::before { content: "SHEET · "; color: var(--dim); }
+html[data-theme=blueprint] .card .exb { border-radius: 0; background: none; border: 1.5px solid var(--accent); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+html[data-theme=blueprint] #toast { border-radius: 0; background: var(--bg); border: 1.5px solid #fff; }
+
+/* --------------------------------------------------------------------------
+   RISO: a two-colour risograph print. Fluoro pink and blue on grainy stock,
+   slightly out of register.
+   -------------------------------------------------------------------------- */
+html[data-theme=riso] {
+  --bg: #f3efe4; --card: #f8f5ec; --card2: #ebe5d6; --line: #0078bf; --text: #0a4a9e; --dim: #5d7fb6;
+  --accent: #ff48b0; --good: #00894a; --easy: #0078bf; --hard: #d4501a; --again: #e0268f;
+  --accent-rgb: 255,72,176; --easy-rgb: 0,120,191; --again-rgb: 255,72,176; --good-rgb: 0,169,92;
+  --prac: #765ba7; --prac-rgb: 118,91,167; --accent2: #ffb000; --accent-soft: #c0387f;
+  --strong: #ff48b0; --icon: #0a4a9e; --track: #e2dccb; --code-bg: rgba(255,72,176,.18); --code-fg: #0a4a9e;
+  --on-accent: #fff; --scrim: rgba(10,74,158,.2);
+  --grain2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1  0 0 0 0 .1  0 0 0 0 .2  0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+html[data-theme=riso] body { background: var(--grain2), var(--bg); font-family: "Archivo", sans-serif; }
+html[data-theme=riso] #top { background: var(--grain2), var(--bg); }
+html[data-theme=riso] #bar { height: 5px; left: 12px; right: 12px; border-radius: 0; background: rgba(0,120,191,.15); }
+html[data-theme=riso] #bar b { background: var(--accent); mix-blend-mode: multiply; }
+html[data-theme=riso] .pill { font-weight: 800; font-stretch: 110%; color: var(--text); }
+html[data-theme=riso] .pill.ok i { background: var(--accent); box-shadow: none; }
+html[data-theme=riso] .tbtn { background: rgba(0,120,191,.14); border: 0; border-radius: 99px; color: var(--text); font-weight: 700; }
+html[data-theme=riso] .tbtn svg { color: var(--text); }
+html[data-theme=riso] #demoExit { background: var(--accent); color: #fff; font-weight: 800; box-shadow: 2px 2px 0 #0078bf; mix-blend-mode: multiply; }
+html[data-theme=riso] #combo { background: var(--accent); color: #fff; border: 0; font-weight: 900; font-stretch: 115%; font-size: 15px; box-shadow: -3px 2px 0 rgba(0,120,191,.85); }
+html[data-theme=riso] .card {
+  border-radius: 22px; border: 2.5px solid #0078bf; background: var(--grain2), var(--card);
+  box-shadow: 9px 9px 0 -2px rgba(255,72,176,.85);
+}
+html[data-theme=riso] .card.next { box-shadow: none; opacity: .0; }
+html[data-theme=riso] .card .body { color: var(--text); font-weight: 600; font-stretch: 105%; font-size: 25px; line-height: 1.25; text-shadow: 1px .5px 0 rgba(255,72,176,.35); }
+html[data-theme=riso] .card .q { font-weight: 800; font-stretch: 115%; }
+html[data-theme=riso] .card.revealed .q { color: var(--dim); font-weight: 600; }
+html[data-theme=riso] .card .a::before { width: 52px; height: 8px; border-radius: 99px; background: var(--accent); mix-blend-mode: multiply; }
+html[data-theme=riso] .card b, html[data-theme=riso] .card strong { color: var(--accent); }
+html[data-theme=riso] .card code { font-family: "IBM Plex Mono", monospace; border-radius: 4px; }
+html[data-theme=riso] .gl, html[data-theme=riso] [data-note] { color: inherit; background: rgba(255,72,176,.28); border-radius: 3px; }
+html[data-theme=riso] .card .foot .tag { background: rgba(0,120,191,.14); color: var(--text); font-weight: 700; }
+html[data-theme=riso] .card .exb { background: var(--accent); color: #fff; border: 0; box-shadow: 2px 2px 0 #0078bf; }
+html[data-theme=riso] #toast { background: #0078bf; color: #fff; border: 0; box-shadow: 3px 3px 0 var(--accent); }
+
+/* --------------------------------------------------------------------------
+   LETTERPRESS: thick cotton card stock, words pressed into it in oxblood ink.
+   -------------------------------------------------------------------------- */
+html[data-theme=letterpress] {
+  --bg: #e7e0d2; --card: #f7f2e8; --card2: #ece5d6; --line: #d6ccb8; --text: #2e2a2b; --dim: #8b8072;
+  --accent: #8c2f39; --good: #4f6b3a; --easy: #2d4f6e; --hard: #a0662a; --again: #8c2f39;
+  --accent-rgb: 140,47,57; --easy-rgb: 45,79,110; --again-rgb: 140,47,57; --good-rgb: 79,107,58;
+  --prac: #5d4a7a; --prac-rgb: 93,74,122; --accent2: #b8743a; --accent-soft: #7a5a3a;
+  --strong: #8c2f39; --icon: #2e2a2b; --track: #ddd4c2; --code-bg: rgba(46,42,43,.07); --code-fg: #2e2a2b;
+  --on-accent: #f7f2e8; --scrim: rgba(60,45,30,.3);
+  --felt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .4  0 0 0 0 .33  0 0 0 0 .25  0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --press: 0 1px 0 rgba(255,255,255,.85), 0 -.5px 0 rgba(0,0,0,.12);
+  color-scheme: light;
+}
+html[data-theme=letterpress] body { background: var(--felt), var(--bg); font-family: "Fraunces", Georgia, serif; }
+html[data-theme=letterpress] #top { background: var(--felt), var(--bg); }
+html[data-theme=letterpress] #bar { height: 3px; left: 14px; right: 14px; background: rgba(0,0,0,.06); box-shadow: inset 0 1px 1px rgba(0,0,0,.12); }
+html[data-theme=letterpress] #bar b { background: var(--accent); }
+html[data-theme=letterpress] .pill { font-weight: 600; text-shadow: var(--press); font-variant: small-caps; letter-spacing: .04em; font-size: 16px; }
+html[data-theme=letterpress] .pill.ok i { box-shadow: inset 0 1px 1px rgba(0,0,0,.3); }
+html[data-theme=letterpress] .icon { color: var(--text); }
+html[data-theme=letterpress] .tbtn { background: var(--card2); border: 0; border-radius: 10px; box-shadow: inset 0 1px 2px rgba(0,0,0,.14), 0 1px 0 rgba(255,255,255,.8); color: var(--text); font-weight: 600; text-shadow: var(--press); }
+html[data-theme=letterpress] .tbtn svg { color: var(--text); }
+html[data-theme=letterpress] #demoExit { background: var(--accent); color: #f7f2e8; border-radius: 10px; font-weight: 600; box-shadow: inset 0 -2px 0 rgba(0,0,0,.2); }
+html[data-theme=letterpress] #combo { background: none; border: 0; top: calc(var(--safe-t) + 66px); color: var(--accent); font-weight: 700; font-style: italic; font-size: 17px; text-shadow: var(--press); }
+html[data-theme=letterpress] .card {
+  border: 0; border-radius: 6px; background: var(--felt), var(--card);
+  box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 0 0 1px rgba(0,0,0,.05), 0 2px 3px rgba(60,45,20,.16), 0 14px 28px -12px rgba(60,45,20,.35);
+}
+html[data-theme=letterpress] .card::before { content: ""; position: absolute; inset: 14px; border: 1px solid rgba(140,47,57,.35); border-radius: 3px; pointer-events: none;
+  box-shadow: 0 1px 0 rgba(255,255,255,.8), inset 0 1px 0 rgba(0,0,0,.06); }
+html[data-theme=letterpress] .card .body { color: var(--text); font-weight: 450; font-size: 25px; line-height: 1.32; text-shadow: var(--press); font-variation-settings: "opsz" 72, "SOFT" 50; }
+html[data-theme=letterpress] .card.revealed .q { color: var(--dim); font-style: italic; }
+html[data-theme=letterpress] .card .a::before { content: "❦"; width: auto; height: auto; background: none; color: var(--accent); font-size: 20px; margin: 14px auto; }
+html[data-theme=letterpress] .card b, html[data-theme=letterpress] .card strong { color: var(--accent); font-weight: 700; }
+html[data-theme=letterpress] .card code { font-family: "IBM Plex Mono", monospace; border-radius: 3px; box-shadow: inset 0 1px 2px rgba(0,0,0,.12); text-shadow: none; }
+html[data-theme=letterpress] .gl, html[data-theme=letterpress] [data-note] { color: var(--accent); text-decoration: underline 1px; text-underline-offset: 4px; }
+html[data-theme=letterpress] .card .foot { padding: 0 30px 26px; font-variant: small-caps; letter-spacing: .06em; font-size: 14px; }
+html[data-theme=letterpress] .card .foot .tag { background: none; padding: 0; color: var(--accent); }
+html[data-theme=letterpress] .card .exb { background: var(--card2); border: 0; color: var(--accent); box-shadow: inset 0 1px 2px rgba(0,0,0,.15), 0 1px 0 #fff; }
+html[data-theme=letterpress] #toast { background: #2e2a2b; color: #f7f2e8; border: 0; border-radius: 10px; }
+/* streak heat */
+html[data-theme=riso] body:is(.warm,.hot,.blaze,.legend) .card:not(.next) { border-color: #0078bf; animation: none; box-shadow: 11px 11px 0 -2px rgba(255,72,176,.95); }
+html[data-theme=riso] body:is(.blaze,.legend) .card:not(.next) { animation: risoBlaze 1.4s steps(1) infinite; }
+@keyframes risoBlaze { 0%,100% { box-shadow: 11px 11px 0 -2px #ff48b0; } 50% { box-shadow: 11px 11px 0 -2px #ffb000; } }
+html[data-theme=riso] #combo[data-heat] { color: #fff; }
+html[data-theme=letterpress] body:is(.warm,.hot,.blaze,.legend) .card:not(.next) { animation: none; box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 0 0 1px rgba(0,0,0,.05), 0 2px 3px rgba(60,45,20,.16), 0 14px 28px -12px rgba(60,45,20,.35); }
+html[data-theme=letterpress] body.hot .card:not(.next)::before { border: 2px solid rgba(140,47,57,.75); }
+html[data-theme=letterpress] body:is(.blaze,.legend) .card:not(.next)::before { border: 2px solid #b8862e; }
+html[data-theme=letterpress] #combo[data-heat] { color: var(--accent); }
+html[data-theme=chalk] #combo[data-heat=warm] { color: var(--accent); }
+html[data-theme=blueprint] #combo[data-heat] { color: #fff; }
+html[data-theme=blueprint] body:is(.warm,.hot) .card:not(.next) { box-shadow: none; }
+@font-face { font-family: "Chakra Petch"; font-weight: 400; font-display: swap; src: url(fonts/chakra-petch-400.woff2) format("woff2"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 600; font-display: swap; src: url(fonts/chakra-petch-600.woff2) format("woff2"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 700; font-display: swap; src: url(fonts/chakra-petch-700.woff2) format("woff2"); }
+@font-face { font-family: "Silkscreen"; font-weight: 400; font-display: swap; src: url(fonts/silkscreen-400.woff2) format("woff2"); }
+@font-face { font-family: "Silkscreen"; font-weight: 700; font-display: swap; src: url(fonts/silkscreen-700.woff2) format("woff2"); }
+@font-face { font-family: "Pixelify Sans"; font-weight: 400 700; font-display: swap; src: url(fonts/pixelify-sans-400-700.woff2) format("woff2"); }
+
+/* --------------------------------------------------------------------------
+   STATUS: a game's floating status window. Holographic blue panels, quest
+   headers, a combo counter and glowing type.
+   -------------------------------------------------------------------------- */
+html[data-theme=status] {
+  --bg: #04070f; --card: rgba(16,42,92,.42); --card2: #0d1d3d; --line: rgba(94,182,255,.45); --text: #e3f3ff; --dim: #7fa4c9;
+  --accent: #5ec2ff; --good: #6cf2c2; --easy: #5ec2ff; --hard: #ffc85e; --again: #ff5e7e;
+  --accent-rgb: 94,194,255; --easy-rgb: 94,194,255; --again-rgb: 255,94,126; --good-rgb: 108,242,194;
+  --prac: #b08cff; --prac-rgb: 176,140,255; --accent2: #b08cff; --accent-soft: #bfe6ff;
+  --strong: #fff; --icon: #bfe6ff; --track: rgba(94,182,255,.15); --code-bg: rgba(94,194,255,.14); --code-fg: #e3f3ff;
+  --glow: 0 0 6px rgba(94,194,255,.7), 0 0 18px rgba(94,194,255,.35);
+}
+html[data-theme=status] body {
+  font-family: "Chakra Petch", system-ui, sans-serif;
+  background:
+    radial-gradient(ellipse 120% 60% at 50% 45%, rgba(30,90,200,.22), transparent 70%),
+    linear-gradient(rgba(94,182,255,.05) 1px, transparent 1px) 0 0 / 100% 4px,
+    var(--bg);
+}
+html[data-theme=status] #top { background: rgba(4,7,15,.92); border-bottom: 1px solid var(--line); box-shadow: 0 1px 12px rgba(94,194,255,.25); }
+html[data-theme=status] #bar { left: 0; right: 0; bottom: -1px; height: 2px; background: none; border-radius: 0; }
+html[data-theme=status] #bar b { background: var(--accent); box-shadow: var(--glow); }
+html[data-theme=status] .pill { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 14px; color: var(--accent); text-shadow: var(--glow); }
+html[data-theme=status] .pill i { background: var(--accent) !important; box-shadow: var(--glow) !important; transform: rotate(45deg); border-radius: 1px; }
+html[data-theme=status] .tbtn, html[data-theme=status] #demoExit {
+  border-radius: 2px; background: rgba(16,42,92,.5); border: 1px solid var(--line); color: var(--text);
+  font-weight: 600; text-transform: uppercase; letter-spacing: .06em; font-size: 13px;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+html[data-theme=status] #demoExit { color: var(--again); border-color: rgba(255,94,126,.6); }
+html[data-theme=status] .tbtn svg { color: var(--accent); }
+html[data-theme=status] #combo {
+  top: calc(var(--safe-t) + 62px); background: var(--bg); border: 1px solid var(--accent); border-radius: 0; color: var(--accent);
+  font-weight: 700; letter-spacing: .14em; font-size: 12px; padding: 2px 12px; text-shadow: var(--glow); box-shadow: var(--glow);
+}
+html[data-theme=status] #combo::before { content: "COMBO "; }
+html[data-theme=status] .card {
+  border-radius: 3px; border: 1px solid rgba(94,194,255,.65); background: var(--card);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  box-shadow: 0 0 0 1px rgba(94,194,255,.12), 0 0 30px -4px rgba(94,194,255,.45), inset 0 0 40px rgba(94,194,255,.12);
+  top: calc(var(--safe-t) + 84px);
+}
+html[data-theme=status] .card.next { opacity: 0; }
+/* a title tab on the window that changes when the card turns */
+html[data-theme=status] .card::before {
+  content: "!  QUEST"; position: absolute; left: 50%; top: 16px; translate: -50% 0; z-index: 2; white-space: nowrap;
+  padding: 4px 22px; border: 1px solid rgba(94,194,255,.65); background: rgba(94,194,255,.1);
+  font: 700 13px/1.2 "Chakra Petch", sans-serif; letter-spacing: .3em; color: #fff; text-shadow: var(--glow);
+}
+html[data-theme=status] .card.revealed::before { content: "QUEST INFO"; }
+html[data-theme=status] .card .body { font-weight: 500; font-size: 23px; line-height: 1.4; padding-top: 70px; text-shadow: 0 0 10px rgba(94,194,255,.35); }
+html[data-theme=status] .card.revealed .q { color: var(--dim); }
+html[data-theme=status] .card .a::before { width: 100%; height: 1px; margin: 18px 0; background: linear-gradient(90deg, transparent, var(--accent), transparent); box-shadow: var(--glow); }
+html[data-theme=status] .card b, html[data-theme=status] .card strong { color: #fff; text-shadow: var(--glow); }
+html[data-theme=status] .card code { border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(94,194,255,.4); text-shadow: none; }
+html[data-theme=status] .gl, html[data-theme=status] [data-note] { color: var(--hard); text-shadow: 0 0 8px rgba(255,200,94,.6); }
+html[data-theme=status] .card .foot { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+html[data-theme=status] .card .foot .tag { background: none; padding: 0; color: var(--accent); }
+html[data-theme=status] .card .foot .tag::before { content: "[ "; } html[data-theme=status] .card .foot .tag::after { content: " ]"; }
+html[data-theme=status] .card .exb { border-radius: 2px; background: rgba(94,194,255,.12); border: 1px solid var(--accent); color: #fff; text-transform: uppercase; letter-spacing: .12em; font-size: 12px; text-shadow: var(--glow); }
+html[data-theme=status] #toast { border-radius: 2px; background: rgba(8,20,44,.95); border: 1px solid var(--accent); color: #fff; box-shadow: var(--glow); letter-spacing: .04em; }
+html[data-theme=status] body:is(.warm,.hot) .card:not(.next) { border-color: var(--accent); }
+
+/* --------------------------------------------------------------------------
+   LCD: an old handheld's green screen. Four shades, pixel type, dot matrix.
+   -------------------------------------------------------------------------- */
+html[data-theme=lcd] {
+  --bg: #2c2f2a; --card: #9bb43a; --card2: #a7c04a; --line: #3d5a22; --text: #1e3412; --dim: #2f4a1a;
+  --accent: #1e3412; --good: #1e3412; --easy: #1e3412; --hard: #1e3412; --again: #1e3412;
+  --accent-rgb: 30,52,18; --easy-rgb: 30,52,18; --again-rgb: 30,52,18; --good-rgb: 30,52,18;
+  --prac: #1e3412; --prac-rgb: 30,52,18; --accent2: #48652a; --accent-soft: #2f4a1a;
+  --strong: #0c1a06; --icon: #c9cdbf; --track: #7f962c; --code-bg: rgba(30,52,18,.18); --code-fg: #0c1a06;
+  --px: 4px;
+}
+html[data-theme=lcd] body { font-family: "Pixelify Sans", monospace; background: #2c2f2a; }
+html[data-theme=lcd] #top { background: #2c2f2a; }
+html[data-theme=lcd] .pill, html[data-theme=lcd] .tbtn, html[data-theme=lcd] #demoExit { font-family: "Silkscreen", monospace; font-size: 12px; color: #c9cdbf; }
+html[data-theme=lcd] .pill i { border-radius: 0; background: #b33a3a !important; box-shadow: 0 0 6px #ff5050 !important; }
+html[data-theme=lcd] .tbtn { border-radius: 0; background: #3a3d38; border: 0; box-shadow: inset -3px -3px 0 #1d1f1c, inset 3px 3px 0 #50544c; }
+html[data-theme=lcd] .tbtn svg { color: #c9cdbf; }
+html[data-theme=lcd] #demoExit { border-radius: 99px; background: #8c2d4a; color: #f0d8e0; box-shadow: inset -2px -3px 0 #5c1c30; }
+html[data-theme=lcd] #bar { left: 16px; right: 16px; height: 6px; border-radius: 0; background: #1d1f1c; }
+html[data-theme=lcd] #bar b { background: #9bb43a; background-image: linear-gradient(90deg, transparent 3px, #2c2f2a 3px 4px); background-size: 4px 100%; }
+html[data-theme=lcd] #combo { font-family: "Silkscreen", monospace; background: #9bb43a; color: #1e3412; border: 0; border-radius: 0; font-size: 13px; top: calc(var(--safe-t) + 66px);
+  box-shadow: 0 -4px 0 #9bb43a, 0 4px 0 #9bb43a, -4px 0 0 #9bb43a, 4px 0 0 #9bb43a, 0 0 0 4px #1e3412; }
+html[data-theme=lcd] .card {
+  border: 0; border-radius: 0; background:
+    radial-gradient(circle at 1.5px 1.5px, rgba(30,52,18,.09) 1px, transparent 1.4px) 0 0 / 3px 3px,
+    linear-gradient(160deg, rgba(255,255,255,.1), transparent 40%), var(--card);
+  box-shadow: 0 0 0 4px #1e3412, 0 0 0 12px #5d6158, 0 0 0 14px #1d1f1c, inset 0 0 30px rgba(30,52,18,.35);
+  left: 30px; right: 30px; top: calc(var(--safe-t) + 86px); bottom: calc(var(--safe-b) + 40px);
+}
+html[data-theme=lcd] .card.next { opacity: 0; }
+html[data-theme=lcd] .card .body { font-size: 22px; line-height: 1.35; text-shadow: 1px 1px 0 rgba(30,52,18,.18); }
+html[data-theme=lcd] .card.revealed .q { color: var(--dim); }
+html[data-theme=lcd] .card .q::before { content: "▶ "; }
+html[data-theme=lcd] .card .a::before { width: auto; height: 4px; margin: 18px 10%; border-radius: 0; background: repeating-linear-gradient(90deg, #1e3412 0 4px, transparent 4px 8px); }
+html[data-theme=lcd] .card b, html[data-theme=lcd] .card strong { color: var(--strong); background: rgba(30,52,18,.15); }
+html[data-theme=lcd] .gl, html[data-theme=lcd] [data-note] { color: inherit; text-decoration: underline 3px; text-underline-offset: 4px; }
+html[data-theme=lcd] .card .foot { font-family: "Silkscreen", monospace; font-size: 11px; color: var(--dim); }
+html[data-theme=lcd] .card .foot .tag { background: none; padding: 0; }
+html[data-theme=lcd] .card .exb { font-family: "Silkscreen", monospace; border-radius: 0; background: var(--text); color: var(--card); border: 0; }
+html[data-theme=lcd] #toast { font-family: "Silkscreen", monospace; font-size: 11px; border-radius: 0; background: #1e3412; color: #9bb43a; border: 0; }
+
+/* --------------------------------------------------------------------------
+   CORK: a sticky note pinned to a cork board, written in marker.
+   -------------------------------------------------------------------------- */
+html[data-theme=cork] {
+  --bg: #b98a5a; --card: #fde98b; --card2: #f6dd6e; --line: #8a6a3a; --text: #2a2418; --dim: #7a6638;
+  --accent: #d2452f; --good: #2f7a45; --easy: #2a5aa0; --hard: #c77a1f; --again: #d2452f;
+  --accent-rgb: 210,69,47; --easy-rgb: 42,90,160; --again-rgb: 210,69,47; --good-rgb: 47,122,69;
+  --prac: #6a4bb0; --prac-rgb: 106,75,176; --accent2: #c77a1f; --accent-soft: #6a4a20;
+  --strong: #000; --icon: #2a1d10; --track: #e8d27a; --code-bg: rgba(42,36,24,.1); --code-fg: #2a2418;
+  --on-accent: #fff;
+  --cork: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 .25  0 0 0 0 .15  0 0 0 0 .05  0 0 0 1.6 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23c)'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+html[data-theme=cork] body { font-family: "Shantell Sans", "Chalkboard SE", sans-serif; background: var(--cork), radial-gradient(ellipse at 50% 30%, #c99a68, #a87a4a); }
+html[data-theme=cork] #top { background: #6e4a2a; border-bottom: 6px solid #54381f; box-shadow: 0 3px 6px rgba(0,0,0,.25); }
+html[data-theme=cork] #bar { left: 0; right: 0; bottom: -6px; height: 6px; background: none; border-radius: 0; }
+html[data-theme=cork] #bar b { background: #fde98b; }
+html[data-theme=cork] .pill { color: #f6e7cc; font-weight: 700; }
+html[data-theme=cork] .icon { color: #f6e7cc; }
+html[data-theme=cork] .tbtn { background: #fff; color: #2a2418; border: 0; border-radius: 2px; font-weight: 700; rotate: 1.5deg; box-shadow: 0 2px 3px rgba(0,0,0,.3); }
+html[data-theme=cork] .tbtn svg { color: #2a2418; }
+html[data-theme=cork] #demoExit { background: #ff9eb5; color: #4a1020; border-radius: 2px; font-weight: 700; rotate: -2deg; box-shadow: 0 2px 3px rgba(0,0,0,.3); }
+html[data-theme=cork] #combo { background: #fff; color: var(--accent); border: 0; border-radius: 2px; font-weight: 700; font-size: 17px; top: calc(var(--safe-t) + 66px); rotate: 3deg; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+html[data-theme=cork] .card {
+  border: 0; border-radius: 2px 2px 3px 26px / 2px 2px 3px 8px; rotate: -.8deg;
+  background: linear-gradient(175deg, rgba(255,255,255,.35), transparent 30%), linear-gradient(0deg, rgba(160,120,0,.12), transparent 18%), var(--card);
+  box-shadow: 0 2px 2px rgba(0,0,0,.18), 0 18px 24px -14px rgba(40,20,0,.55), 6px 14px 20px -12px rgba(40,20,0,.35);
+  top: calc(var(--safe-t) + 92px);
+}
+html[data-theme=cork] .card.next { rotate: 2deg; background: #bfe6f5; opacity: 1; box-shadow: 0 2px 3px rgba(0,0,0,.2); }
+/* the push pin */
+html[data-theme=cork] .card::before { content: ""; position: absolute; left: 50%; top: 10px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; z-index: 5;
+  background: radial-gradient(circle at 35% 30%, #ff8a7a, #d2452f 45%, #8a1f12); box-shadow: 2px 5px 4px rgba(0,0,0,.35); }
+html[data-theme=cork] .card.next::before { background: radial-gradient(circle at 35% 30%, #9ad0ff, #2a5aa0 45%, #12306a); }
+html[data-theme=cork] .card .body { font-size: 26px; line-height: 1.3; font-weight: 400; }
+html[data-theme=cork] .card .q { font-weight: 700; }
+html[data-theme=cork] .card.revealed .q { color: var(--dim); font-weight: 400; }
+html[data-theme=cork] .card .a::before { width: 80px; height: 3px; border-radius: 3px; background: var(--accent); opacity: .7; transform: rotate(-2deg); }
+html[data-theme=cork] .card b, html[data-theme=cork] .card strong { color: var(--accent); }
+html[data-theme=cork] .card code { font-family: "IBM Plex Mono", monospace; border-radius: 2px; font-size: .76em; }
+html[data-theme=cork] .gl, html[data-theme=cork] [data-note] { color: inherit; background: linear-gradient(transparent 55%, rgba(255,120,170,.55) 55% 90%, transparent 90%); }
+html[data-theme=cork] .card .foot .tag { background: none; padding: 0; color: var(--dim); }
+html[data-theme=cork] .card .exb { background: #fff; border: 0; color: #2a2418; border-radius: 2px; rotate: -1deg; box-shadow: 0 2px 3px rgba(0,0,0,.25); }
+html[data-theme=cork] #toast { background: #fff; color: #2a2418; border: 0; border-radius: 2px; box-shadow: 0 3px 6px rgba(0,0,0,.3); }
+html[data-theme=cork] body:is(.warm,.hot,.blaze,.legend) .card:not(.next) { animation: none; box-shadow: 0 2px 2px rgba(0,0,0,.18), 0 18px 24px -14px rgba(40,20,0,.55); }
+html[data-theme=lcd] body:is(.warm,.hot,.blaze,.legend) .card:not(.next) { animation: none; box-shadow: 0 0 0 4px #1e3412, 0 0 0 12px #5d6158, 0 0 0 14px #1d1f1c, inset 0 0 30px rgba(30,52,18,.35); }
+html[data-theme=status] #combo[data-heat], html[data-theme=lcd] #combo[data-heat], html[data-theme=cork] #combo[data-heat] { color: unset; }
+html[data-theme=status] #combo[data-heat] { color: var(--accent); }
+html[data-theme=lcd] #combo[data-heat] { color: #1e3412; }
+html[data-theme=cork] #combo[data-heat] { color: var(--accent); }
+/* status window: glowing corner brackets and a brighter frame */
+html[data-theme=status] .card {
+  border-color: rgba(120,205,255,.85);
+  box-shadow: 0 0 0 1px rgba(94,194,255,.2), 0 0 24px rgba(94,194,255,.55), 0 0 70px -10px rgba(60,150,255,.6), inset 0 0 60px rgba(94,194,255,.16);
+  background:
+    linear-gradient(#bfe9ff, #bfe9ff) 6px 6px / 22px 3px, linear-gradient(#bfe9ff, #bfe9ff) 6px 6px / 3px 22px,
+    linear-gradient(#bfe9ff, #bfe9ff) calc(100% - 6px) 6px / 22px 3px, linear-gradient(#bfe9ff, #bfe9ff) calc(100% - 6px) 6px / 3px 22px,
+    linear-gradient(#bfe9ff, #bfe9ff) 6px calc(100% - 6px) / 22px 3px, linear-gradient(#bfe9ff, #bfe9ff) 6px calc(100% - 6px) / 3px 22px,
+    linear-gradient(#bfe9ff, #bfe9ff) calc(100% - 6px) calc(100% - 6px) / 22px 3px, linear-gradient(#bfe9ff, #bfe9ff) calc(100% - 6px) calc(100% - 6px) / 3px 22px,
+    linear-gradient(180deg, rgba(40,110,220,.32), rgba(10,30,80,.5));
+  background-repeat: no-repeat;
+}
+html[data-theme=status] .card::before { box-shadow: 0 0 14px rgba(94,194,255,.5); background: rgba(94,194,255,.18); }
+html[data-theme=status] body:is(.warm,.hot) .card:not(.next) { box-shadow: 0 0 0 1px rgba(94,194,255,.3), 0 0 30px rgba(94,194,255,.75), 0 0 90px -10px rgba(60,150,255,.8), inset 0 0 60px rgba(94,194,255,.2); }
+
+/* sheets in the newer themes */
+html[data-theme=status] { --sheet: #0a1633; --field: #050c1e; }
+html[data-theme=status] #sheet .panel, html[data-theme=status] #ex .panel, html[data-theme=status] #topics .panel, html[data-theme=status] #report .panel, html[data-theme=status] #stPanel {
+  border-radius: 4px 4px 0 0; border: 1px solid var(--accent); border-bottom: 0; box-shadow: 0 0 30px rgba(94,194,255,.35); }
+html[data-theme=status] h2 { letter-spacing: .14em; text-transform: uppercase; font-size: 18px; text-shadow: var(--glow); }
+html[data-theme=status] .primary { background: rgba(94,194,255,.18); color: #fff; border: 1px solid var(--accent); border-radius: 2px; text-transform: uppercase; letter-spacing: .1em; text-shadow: var(--glow); box-shadow: var(--glow); }
+html[data-theme=status] .ghost, html[data-theme=status] .chip, html[data-theme=status] .seg button, html[data-theme=status] #search, html[data-theme=status] .sres, html[data-theme=status] .repopt,
+html[data-theme=status] .hrow, html[data-theme=status] .lec, html[data-theme=status] .st-sec, html[data-theme=status] .tile, html[data-theme=status] #exCard,
+html[data-theme=status] #sheet input:not([type=checkbox]), html[data-theme=status] #sheet select { border-radius: 2px; }
+html[data-theme=lcd] { --sheet: #9bb43a; --field: #a7c04a; --scrim: rgba(20,22,18,.55); }
+html[data-theme=lcd] #sheet .panel, html[data-theme=lcd] #ex .panel, html[data-theme=lcd] #topics .panel, html[data-theme=lcd] #report .panel, html[data-theme=lcd] #stPanel {
+  border-radius: 0; border: 0; box-shadow: 0 0 0 4px #1e3412, 0 -10px 0 4px #5d6158; }
+html[data-theme=lcd] #stPanel, html[data-theme=lcd] #stats .head { background: #9bb43a; }
+html[data-theme=lcd] h2, html[data-theme=lcd] .shead { font-family: "Silkscreen", monospace; font-weight: 400; }
+html[data-theme=lcd] .primary { background: #1e3412; color: #9bb43a; border-radius: 0; font-family: "Silkscreen", monospace; font-weight: 400; }
+html[data-theme=lcd] .ghost, html[data-theme=lcd] .chip, html[data-theme=lcd] .seg button, html[data-theme=lcd] #search, html[data-theme=lcd] .sres, html[data-theme=lcd] .repopt,
+html[data-theme=lcd] .hrow, html[data-theme=lcd] .lec, html[data-theme=lcd] .st-sec, html[data-theme=lcd] .tile, html[data-theme=lcd] #exCard, html[data-theme=lcd] .mistakes,
+html[data-theme=lcd] #sheet input:not([type=checkbox]), html[data-theme=lcd] #sheet select { border-radius: 0; border: 2px solid #1e3412; }
+html[data-theme=lcd] .grab { border-radius: 0; background: #1e3412; }
+html[data-theme=cork] { --sheet: #fdf3c4; --field: #fffbe6; }
+html[data-theme=cork] #stPanel, html[data-theme=cork] #stats .head { background: #f3e3a0; }
+html[data-theme=cork] #sheet .panel, html[data-theme=cork] #ex .panel, html[data-theme=cork] #topics .panel, html[data-theme=cork] #report .panel, html[data-theme=cork] #stPanel { border: 0; border-radius: 3px 3px 0 0; box-shadow: 0 -8px 24px rgba(40,20,0,.35); }
+html[data-theme=cork] .primary { background: #2a2418; color: #fde98b; border-radius: 3px; }
+html[data-theme=cork] .ghost { border-radius: 3px; border-color: #8a6a3a; }
+html[data-theme=chalk] { --sheet: #243b30; --field: #1c3027; }
+html[data-theme=chalk] #sheet .panel, html[data-theme=chalk] #ex .panel, html[data-theme=chalk] #topics .panel, html[data-theme=chalk] #report .panel, html[data-theme=chalk] #stPanel { background: var(--dust), var(--sheet); border: 0; border-top: 8px solid #5a3d26; border-radius: 0; }
+html[data-theme=chalk] #stPanel { background: var(--dust), var(--bg); }
+html[data-theme=chalk] .primary { background: #eeede6; color: #1f3329; border-radius: 8px 12px 9px 11px; }
+html[data-theme=chalk] .ghost, html[data-theme=chalk] .chip, html[data-theme=chalk] .seg button, html[data-theme=chalk] .repopt, html[data-theme=chalk] .lec { border-style: dashed; }
+html[data-theme=blueprint] { --sheet: #163a6b; --field: #1a4277; }
+html[data-theme=blueprint] #sheet .panel, html[data-theme=blueprint] #ex .panel, html[data-theme=blueprint] #topics .panel, html[data-theme=blueprint] #report .panel, html[data-theme=blueprint] #stPanel {
+  background: var(--grid), var(--sheet); background-size: 10px 10px, 10px 10px, 50px 50px, 50px 50px; border: 0; border-top: 1.5px solid #fff; border-radius: 0; }
+html[data-theme=blueprint] #ex .head, html[data-theme=blueprint] #stats .head { background: var(--sheet); }
+html[data-theme=blueprint] h2 { text-transform: uppercase; letter-spacing: .1em; font-size: 17px; }
+html[data-theme=blueprint] .primary { background: #fff; color: #163a6b; border-radius: 0; text-transform: uppercase; letter-spacing: .08em; }
+html[data-theme=blueprint] .ghost, html[data-theme=blueprint] .chip, html[data-theme=blueprint] .seg button, html[data-theme=blueprint] #search, html[data-theme=blueprint] .sres, html[data-theme=blueprint] .repopt,
+html[data-theme=blueprint] .hrow, html[data-theme=blueprint] .lec, html[data-theme=blueprint] .st-sec, html[data-theme=blueprint] .tile, html[data-theme=blueprint] #exCard, html[data-theme=blueprint] .grab,
+html[data-theme=blueprint] #sheet input:not([type=checkbox]), html[data-theme=blueprint] #sheet select { border-radius: 0; }
+html[data-theme=riso] { --sheet: #f8f5ec; --field: #f3efe4; }
+html[data-theme=riso] #sheet .panel, html[data-theme=riso] #ex .panel, html[data-theme=riso] #topics .panel, html[data-theme=riso] #report .panel, html[data-theme=riso] #stPanel { background: var(--grain2), var(--sheet); border: 2.5px solid #0078bf; border-bottom: 0; }
+html[data-theme=riso] h2 { font-weight: 900; font-stretch: 115%; }
+html[data-theme=riso] .primary { background: #0078bf; color: #fff; border-radius: 99px; box-shadow: 3px 3px 0 var(--accent); }
+html[data-theme=riso] .ghost { border: 2px solid #0078bf; border-radius: 99px; color: var(--text); }
+html[data-theme=letterpress] { --sheet: #f7f2e8; --field: #efe8da; }
+html[data-theme=letterpress] #sheet .panel, html[data-theme=letterpress] #ex .panel, html[data-theme=letterpress] #topics .panel, html[data-theme=letterpress] #report .panel, html[data-theme=letterpress] #stPanel { background: var(--felt), var(--sheet); border: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -8px 24px rgba(60,45,20,.25); }
+html[data-theme=letterpress] h2 { font-weight: 600; text-shadow: var(--press); }
+html[data-theme=letterpress] .primary { background: var(--accent); color: #f7f2e8; border-radius: 10px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.2); }
+html[data-theme=letterpress] .ghost, html[data-theme=letterpress] .chip, html[data-theme=letterpress] .seg button, html[data-theme=letterpress] .repopt, html[data-theme=letterpress] .lec, html[data-theme=letterpress] #search,
+html[data-theme=letterpress] #sheet input:not([type=checkbox]), html[data-theme=letterpress] #sheet select { border: 0; box-shadow: inset 0 1px 2px rgba(0,0,0,.14), 0 1px 0 rgba(255,255,255,.8); }
+html[data-theme=terminal] { --sheet: var(--card); }
+html[data-theme=paper] { --sheet: var(--card); }
+/* Patrick Hand has one weight: keep it at that weight everywhere (no fake bold), and size up instead */
+html[data-theme=chalk] :is(b, strong, h2, h3, .big, .primary, .pill, .tile b, .st-row3 b, .glabels b, .trow .top b, .chip, label, button) { font-weight: 400 !important; }
+html[data-theme=chalk] .card b, html[data-theme=chalk] .card strong { color: var(--accent); }
+html[data-theme=chalk] h2 { font-size: 24px; letter-spacing: .01em; }
+html[data-theme=chalk] .card .body { font-size: 27px; }
+/* LCD: text that sits straight on the grey bezel (done screen, hints) is light */
+html[data-theme=lcd] #done, html[data-theme=lcd] #hint { color: #c9cdbf; }
+html[data-theme=lcd] #done .ghost { color: #c9cdbf; border-color: #6a6e64; }
+html[data-theme=lcd] #doneStats, html[data-theme=lcd] #done .link { color: #9aa092; }
+html[data-theme=lcd] #done .big { font-family: "Silkscreen", monospace; font-weight: 400; }
+/* Cork: text that sits straight on the cork (done screen, first-run hint) */
+html[data-theme=cork] #done, html[data-theme=cork] #hint { color: #2a1d10; }
+html[data-theme=cork] #doneStats, html[data-theme=cork] #done .link { color: #3e2c18; }
+html[data-theme=cork] #done .ghost { background: #fff; border: 0; color: #2a2418; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
+/* code colouring on the light themes: darker inks that read on pale paper */
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-k { color: #a3267a; }
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-t { color: #1f5d9a; }
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-f { color: #8a5a00; }
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-s { color: #2f7a45; }
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-n { color: #b8501f; }
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-p { color: #6a4bb0; }
+:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-o { color: #a3267a; }
+/* LCD has one ink: keywords bold, comments faint */
+html[data-theme=lcd] :is(.hl-k, .hl-t, .hl-f, .hl-s, .hl-n, .hl-p, .hl-o) { color: #1e3412; }
+html[data-theme=lcd] :is(.hl-k, .hl-p) { font-weight: 700; }
+html[data-theme=lcd] .hl-c { color: #2f4a1a; font-style: italic; }
+/* 50+ in a row: Classic paints the badge's text with a rainbow gradient. The themes give the badge their own
+   background, which would hide that text, so here the badge keeps its theme look and its colour cycles instead. */
+html[data-theme] #combo.legend {
+  -webkit-background-clip: border-box; background-clip: border-box; background-size: auto;
+  color: var(--accent) !important; animation: comboHue 2.4s linear infinite;
+}
+@keyframes comboHue { to { filter: hue-rotate(360deg); } }
+html[data-theme=lcd] #combo.legend { animation: none; background: #1e3412; color: #9bb43a !important;
+  box-shadow: 0 -4px 0 #1e3412, 0 4px 0 #1e3412, -4px 0 0 #1e3412, 4px 0 0 #1e3412, 0 0 0 4px #9bb43a; }
+html[data-theme=print] #combo.legend, html[data-theme=riso] #combo.legend { color: #fff !important; }
+@media (prefers-reduced-motion: reduce) { html[data-theme] #combo.legend { animation: none; } }
+/* LCD: Silkscreen only has capitals, so code (where case matters) uses a real monospace */
+html[data-theme=lcd] :is(.card code, #exCard code, #exBody code, #gloss code, .card pre.code, #exBody pre) { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .84em; }
+html[data-theme=lcd] :is(#exBody pre, .card pre.code) { font-size: 13px; }
+html[data-theme=status] .primary { letter-spacing: .06em; }

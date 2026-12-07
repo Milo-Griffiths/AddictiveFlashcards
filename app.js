@@ -2439,8 +2439,8 @@ $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pi
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
 // theme: applied at once; the <head> script re-applies it before the first paint on the next launch
-const THEMES = { classic: '#0a0a0d', paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315' };
-const LIGHT_THEMES = new Set(['paper', 'print']);
+const THEMES = { classic: '#0a0a0d', paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315', chalk: '#5a3d26', blueprint: '#163a6b', riso: '#f3efe4', letterpress: '#e7e0d2', status: '#04070f', lcd: '#2c2f2a', cork: '#6e4a2a' };
+const LIGHT_THEMES = new Set(['paper', 'print', 'riso', 'letterpress']);
 function applyTheme(t) {
   if (!THEMES[t]) t = 'classic';
   const root = document.documentElement;

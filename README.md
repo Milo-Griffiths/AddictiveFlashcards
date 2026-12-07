@@ -110,7 +110,7 @@ Installed, it opens full-screen and keeps working offline.
 | AnkiConnect URL / API key | Where your Anki is (see step 2). The key is only needed if you set `apiKey` in AnkiConnect. |
 | Deck | Review one deck, or all decks. |
 | New cards / Review cap | Upper limits for the day. Anki's own daily limits from your deck options also apply. |
-| Look | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace) or Graphite (a quiet flat dark). Changes at once. |
+| Look | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
 | Sync Anki to AnkiWeb after reviews | After sending answers, ask Anki desktop to sync with AnkiWeb so your other devices see them. |
 | Sound / Haptics | Haptics need Android, or iOS 18+. On iPhone, sound follows the silent switch. |
 | Show the explanation automatically | After Hard or Again (default), after Again only, or never. |
