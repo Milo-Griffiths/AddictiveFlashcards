@@ -16,6 +16,16 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
+<script>
+  // apply the saved theme before the first paint, so the app never flashes in the wrong colours
+  try {
+    var t = (JSON.parse(localStorage.getItem('fc.cfg') || '{}').theme) || 'classic', bar = { paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315', chalk: '#5a3d26', blueprint: '#163a6b', riso: '#f3efe4', letterpress: '#e7e0d2', status: '#04070f', lcd: '#2c2f2a', cork: '#6e4a2a' }[t];
+    if (t !== 'classic') document.documentElement.dataset.theme = t;
+    if (bar) document.querySelector('meta[name=theme-color]').content = bar;
+    if (/^(paper|print|riso|letterpress)$/.test(t)) document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]').content = 'default';
+  } catch (e) {}
+</script>
 </head>
 <body>
 <canvas id="fx"></canvas>
@@ -110,6 +120,21 @@
       </select>
     </label>
     <label class="tog" id="sSkipRow"><input id="sSkipRead" type="checkbox"> Not if I already opened it on that card</label>
+    <h3 class="shead">Look</h3>
+    <div id="sTheme" class="themes" role="radiogroup" aria-label="Theme">
+      <button type="button" role="radio" data-theme="classic"><i class="sw"><b></b><em></em></i><span>Classic</span></button>
+      <button type="button" role="radio" data-theme="paper"><i class="sw"><b></b><em></em></i><span>Paper</span></button>
+      <button type="button" role="radio" data-theme="print"><i class="sw"><b></b><em></em></i><span>Print</span></button>
+      <button type="button" role="radio" data-theme="terminal"><i class="sw"><b></b><em></em></i><span>Terminal</span></button>
+      <button type="button" role="radio" data-theme="graphite"><i class="sw"><b></b><em></em></i><span>Graphite</span></button>
+      <button type="button" role="radio" data-theme="chalk"><i class="sw"><b></b><em></em></i><span>Chalk</span></button>
+      <button type="button" role="radio" data-theme="blueprint"><i class="sw"><b></b><em></em></i><span>Blueprint</span></button>
+      <button type="button" role="radio" data-theme="riso"><i class="sw"><b></b><em></em></i><span>Riso</span></button>
+      <button type="button" role="radio" data-theme="letterpress"><i class="sw"><b></b><em></em></i><span>Letterpress</span></button>
+      <button type="button" role="radio" data-theme="status"><i class="sw"><b></b><em></em></i><span>Status</span></button>
+      <button type="button" role="radio" data-theme="lcd"><i class="sw"><b></b><em></em></i><span>LCD</span></button>
+      <button type="button" role="radio" data-theme="cork"><i class="sw"><b></b><em></em></i><span>Cork</span></button>
+    </div>
     <h3 class="shead">Daily goal &amp; reminders</h3>
     <label>Daily goal
       <select id="rGoal"></select>
