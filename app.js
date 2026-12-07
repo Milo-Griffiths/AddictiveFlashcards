@@ -121,6 +121,7 @@ let stats = LS.get('stats', {});
 let records = LS.get('records', {});
 // Anki logs 0 s for answers sent through AnkiConnect, so time spent here is kept on the phone instead:
 // {ankiDay: [ms, answers]}. Each answer counts the time the card was on screen, capped at 60 s like Anki.
+let tone = -1;   // counts cards shown, for the Cork theme's rotating note colours
 let appTime = LS.get('appTime', {}), shownAt = Date.now();   // all-time bests (best combo) and goals already celebrated
 if (stats.day !== today()) stats = { day: today(), reviewed: 0, best: 0, correct: 0 };
 const TOPICS = { Architecture: 'Architecture', Haskell: 'Haskell', C: 'C', SoftwareTools: 'Software Tools', Maths: 'Maths', Psychology: 'Psychology', Geography: 'Geography' };
@@ -665,7 +666,7 @@ function render(force, arrive) {
   const v = view(), now = Date.now();
   let ready = v.filter((c) => !c.notBefore || c.notBefore <= now);
   if (!ready.length) ready = v.filter((c) => c.notBefore <= now + 20 * 60e3).sort((a, b) => a.notBefore - b.notBefore);
-  if (force || !cur) { const was = cur; cur = ready[0] || null; if (cur !== was) shownAt = Date.now(); }
+  if (force || !cur) { const was = cur; cur = ready[0] || null; if (cur !== was) { shownAt = Date.now(); tone++; } }
   stage.innerHTML = '';
   curEl = nextEl = null;
   $('#done').hidden = !!cur;
@@ -674,6 +675,8 @@ function render(force, arrive) {
   const nx = ready.find((c) => c !== cur);
   if (nx) { nextEl = makeCard(nx, true); if (arrive) nextEl.classList.add('enter'); stage.appendChild(nextEl); }
   curEl = makeCard(cur, false); stage.appendChild(curEl);
+  // Cork: each note has its own paper colour, so the one peeking out behind is the one that comes forward
+  curEl.dataset.tone = tone % 4; if (nextEl) nextEl.dataset.tone = (tone + 1) % 4;
   if (arrive) {
     const c = curEl;
     c.classList.add('arrive');
@@ -2554,13 +2557,11 @@ $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pic
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
 // theme: applied at once; the <head> script re-applies it before the first paint on the next launch
 const THEMES = { classic: '#0a0a0d', paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315', chalk: '#5a3d26', blueprint: '#163a6b', riso: '#f3efe4', letterpress: '#e7e0d2', status: '#04070f', lcd: '#2c2f2a', cork: '#6e4a2a' };
-const LIGHT_THEMES = new Set(['paper', 'print', 'riso', 'letterpress']);
 function applyTheme(t) {
   if (!THEMES[t]) t = 'classic';
   const root = document.documentElement;
   if (t === 'classic') root.removeAttribute('data-theme'); else root.dataset.theme = t;
   $('meta[name=theme-color]').content = THEMES[t];
-  $('meta[name=apple-mobile-web-app-status-bar-style]').content = LIGHT_THEMES.has(t) ? 'default' : 'black';
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
