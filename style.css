@@ -389,7 +389,7 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 #exBody ul, #exBody ol { padding-left: 22px; margin: 8px 0; }
 #exBody li { margin: 4px 0; }
 #exBody b { color: #fff; }
-#exBody code { font: 13.5px/1.6 ui-monospace, Menlo, monospace; background: rgba(255,255,255,.07); border-radius: 6px; padding: 1px 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: break-word; }
+#exBody code { font: 13.5px/1.6 ui-monospace, Menlo, monospace; background: #262633; color: #dfe3ff; border-radius: 6px; padding: 1px 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: break-word; }
 #exBody pre { font: 13px/1.45 ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-x: auto; white-space: pre; }
 #exBody table { border-collapse: collapse; margin: 8px 0; }
 #exBody td, #exBody th { border: 1px solid var(--line); padding: 4px 12px; text-align: center; }
@@ -414,7 +414,7 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 /* inline code: a soft tinted chip with no hard edge, so when it wraps each line gets its own rounded piece */
 .card code, #exCard code {
   font-family: ui-monospace, Menlo, monospace; font-size: .84em; line-height: 1.6;
-  background: rgba(255,255,255,.07); border: 0; border-radius: 6px; padding: .06em .32em;
+  background: #262633; color: #dfe3ff; border: 0; border-radius: 6px; padding: .06em .32em;
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
   overflow-wrap: break-word;
 }
@@ -832,9 +832,8 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 #exBody :not(svg *)[data-in] { cursor: pointer; border-bottom: 1px dashed var(--dim); }
 .ix-tip { font-size: 12.5px; }
 
-/* notes: a tappable word on a card is gold, like a link; a code chip with one gets a gold tint; a tap shows a bubble */
+/* notes: a tappable word on a card is gold, like a link; inside a code chip it is gold too; a tap shows a bubble */
 .gl, [data-note] { color: var(--accent); cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
-code:has(.gl), code:has([data-note]) { background: rgba(255,201,77,.1); }
 .gl.gl-on, [data-note].gl-on { background: rgba(255,201,77,.18); box-shadow: 0 0 0 2px rgba(255,201,77,.18); }
 #gloss {
   position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;
@@ -847,7 +846,7 @@ code:has(.gl), code:has([data-note]) { background: rgba(255,201,77,.1); }
 }
 #gloss.up::after { bottom: -6px; transform: rotate(45deg); }
 #gloss.down::after { top: -6px; transform: rotate(-135deg); }
-#gloss code { font: 13px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.08); border-radius: 5px; padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#gloss code { font: 13px ui-monospace, Menlo, monospace; background: #2c2c3a; color: #dfe3ff; border-radius: 5px; padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 @keyframes glin { from { opacity: 0; transform: translateY(4px) scale(.97); } }
 svg .if.ix-off { opacity: 0; }   /* shown only while its data-on is true */
 svg .if { transition: opacity .18s; }
