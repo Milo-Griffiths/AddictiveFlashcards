@@ -1,0 +1,288 @@
+/* ==========================================================================
+   Themes. Picked in Settings → Look; stored as cfg.theme and set as
+   <html data-theme="…">. "classic" is the original look (style.css alone).
+   Each theme sets the colour variables first, then restyles the parts whose
+   shape it changes (corners, type, borders, texture).
+   ========================================================================== */
+
+@font-face { font-family: "Newsreader"; font-style: normal; font-weight: 400 700; font-display: swap; src: url(fonts/newsreader-400-700.woff2) format("woff2"); }
+@font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/newsreader-italic-400.woff2) format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-weight: 400; font-display: swap; src: url(fonts/courier-prime-400.woff2) format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-weight: 700; font-display: swap; src: url(fonts/courier-prime-700.woff2) format("woff2"); }
+@font-face { font-family: "Caveat"; font-weight: 500 700; font-display: swap; src: url(fonts/caveat-500-700.woff2) format("woff2"); }
+@font-face { font-family: "Archivo"; font-weight: 400 900; font-stretch: 62% 125%; font-display: swap; src: url(fonts/archivo-400-900.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url(fonts/ibm-plex-mono-400.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url(fonts/ibm-plex-mono-500.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 700; font-display: swap; src: url(fonts/ibm-plex-mono-700.woff2) format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 100 700; font-display: swap; src: url(fonts/ibm-plex-sans.woff2) format("woff2"); }
+
+/* --------------------------------------------------------------------------
+   PAPER: an index card on a sheet of cream paper, written in ink.
+   -------------------------------------------------------------------------- */
+html[data-theme=paper] {
+  --bg: #ece5d6; --card: #fbf8f0; --card2: #efe8d8; --line: #d3c8b2; --text: #1d2740; --dim: #7a7260;
+  --accent: #c2412d; --good: #3d7a4f; --easy: #2f5d9a; --hard: #b8701f; --again: #c2412d;
+  --ink: #1d2740; --rule: rgba(47,93,154,.16); --margin: rgba(194,65,45,.55);
+  --accent-rgb: 194,65,45; --easy-rgb: 47,93,154; --again-rgb: 194,65,45; --good-rgb: 61,122,79;
+  --prac: #6a4bb0; --prac-rgb: 106,75,176; --accent2: #d9822b; --accent-soft: #8a5a3a;
+  --strong: #0d1428; --icon: #1d2740; --track: #ddd3bf; --code-bg: rgba(29,39,64,.08); --code-fg: #1d2740;
+  --on-accent: #fff; --scrim: rgba(70,55,30,.28); --shadow: rgba(60,45,20,.3);
+  --paper-sh: 0 1px 1px rgba(60,45,20,.12), 0 6px 14px -4px rgba(60,45,20,.22), 0 24px 40px -24px rgba(60,45,20,.35);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35  0 0 0 0 .28  0 0 0 0 .18  0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .09' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .4  0 0 0 0 .32  0 0 0 0 .2  0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+html[data-theme=paper] body {
+  background: var(--grain), var(--fibre), var(--bg);
+  font-family: "Newsreader", "Iowan Old Style", Georgia, serif; -webkit-font-smoothing: auto;
+}
+html[data-theme=paper] #top { background: var(--grain), var(--fibre), var(--bg); background-attachment: fixed; }
+html[data-theme=paper] .pill, html[data-theme=paper] .tbtn, html[data-theme=paper] #demoExit, html[data-theme=paper] .card .foot,
+html[data-theme=paper] .card .exb, html[data-theme=paper] #toast {
+  font-family: "Courier Prime", "American Typewriter", "Courier New", monospace; letter-spacing: -.01em;
+}
+html[data-theme=paper] .pill { font-weight: 700; }
+html[data-theme=paper] .pill.ok i { background: var(--good); box-shadow: none; }
+html[data-theme=paper] .icon { color: var(--ink); }
+html[data-theme=paper] .tbtn { font-size: 14px; padding: 0 9px; border-radius: 2px; background: transparent; border: 1.5px solid var(--ink); color: var(--ink); font-weight: 700; }
+html[data-theme=paper] .tbtn svg { color: var(--ink); }
+html[data-theme=paper] #demoExit { font-size: 14px; border-radius: 2px; background: none; color: var(--accent); border: 1.5px solid var(--accent); font-weight: 700; transform: rotate(-1.5deg); }
+html[data-theme=paper] #bar { height: 1.5px; background: var(--line); left: 12px; right: 12px; }
+html[data-theme=paper] #bar b { background: var(--ink); }
+/* the streak is pencilled on in red, like a teacher's mark */
+html[data-theme=paper] #combo {
+  font: 700 26px/1 "Caveat", "Bradley Hand", cursive; color: var(--accent); background: none; border: 0; padding: 0;
+  top: calc(var(--safe-t) + 50px); rotate: -3deg; letter-spacing: 0;
+}
+html[data-theme=paper] .card {
+  border-radius: 3px; border: 0;
+  background:
+    var(--grain),
+    linear-gradient(transparent 63px, var(--margin) 63px, var(--margin) 65px, transparent 65px),
+    linear-gradient(var(--card) 65px, transparent 65px),
+    repeating-linear-gradient(transparent 0 31px, var(--rule) 31px 32px),
+    var(--card);
+  background-position: 0 0, 0 0, 0 0, 0 1px, 0 0;
+  box-shadow: var(--paper-sh);
+}
+/* streak heat: a pencil ring round the card that gets heavier, then changes colour */
+html[data-theme=paper] body.warm .card:not(.next) { box-shadow: 0 0 0 1.5px rgba(194,65,45,.28), var(--paper-sh); }
+html[data-theme=paper] body.hot .card:not(.next) { box-shadow: 0 0 0 2.5px rgba(194,65,45,.6), var(--paper-sh); }
+html[data-theme=paper] body.blaze .card:not(.next) { animation: paperBlaze 2.4s linear infinite; }
+html[data-theme=paper] body.legend .card:not(.next) { animation: paperLegend 3s linear infinite; }
+@keyframes paperBlaze { 0%,100% { box-shadow: 0 0 0 3px rgba(194,65,45,.75), var(--paper-sh); } 50% { box-shadow: 0 0 0 3px rgba(47,93,154,.75), var(--paper-sh); } }
+@keyframes paperLegend {
+  0%,100% { box-shadow: 0 0 0 3px #c2412d, var(--paper-sh); } 25% { box-shadow: 0 0 0 3px #d9a21b, var(--paper-sh); }
+  50% { box-shadow: 0 0 0 3px #3d7a4f, var(--paper-sh); } 75% { box-shadow: 0 0 0 3px #2f5d9a, var(--paper-sh); }
+}
+html[data-theme=paper] #combo[data-heat=warm] { color: #c2412d; }
+html[data-theme=paper] #combo[data-heat=hot] { color: #a3367a; }
+html[data-theme=paper] #combo[data-heat=legend] { color: #1d2740; }
+html[data-theme=paper] .card.next { box-shadow: 0 1px 2px rgba(60,45,20,.15); }
+html[data-theme=paper] .card .body { color: var(--ink); padding-top: 84px; }
+html[data-theme=paper] .card .q { font-weight: 500; }
+html[data-theme=paper] .card.revealed .q { color: var(--dim); font-style: italic; }
+html[data-theme=paper] .card .a::before { width: 60px; height: 1.5px; background: var(--ink); opacity: .35; transform: rotate(-2deg); }
+html[data-theme=paper] .card b, html[data-theme=paper] .card strong { color: #0d1428; }
+html[data-theme=paper] .card .cloze { color: var(--accent); }
+html[data-theme=paper] .card code, html[data-theme=paper] #exCard code, html[data-theme=paper] #exBody code {
+  background: rgba(29,39,64,.08); color: #1d2740; font-family: "Courier Prime", ui-monospace, monospace; font-size: .9em; border-radius: 2px;
+}
+html[data-theme=paper] .card pre.code, html[data-theme=paper] #exBody pre { background: rgba(29,39,64,.05); border-color: var(--line); border-radius: 2px; }
+html[data-theme=paper] .gl, html[data-theme=paper] [data-note] { color: inherit; background: linear-gradient(transparent 55%, rgba(255,214,90,.55) 55% 92%, transparent 92%); border-radius: 0; }
+html[data-theme=paper] .card .foot { color: var(--dim); }
+html[data-theme=paper] .card .foot .tag { background: none; border-radius: 0; padding: 0; text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
+html[data-theme=paper] .card .exb { border-radius: 2px; background: none; border: 1.5px solid var(--ink); color: var(--ink); font-weight: 700; }
+html[data-theme=paper] #toast { background: var(--ink); color: #f5efe2; border: 0; border-radius: 2px; }
+html[data-theme=paper] .hl-k { color: #a3367a; } html[data-theme=paper] .hl-t { color: #2f5d9a; } html[data-theme=paper] .hl-f { color: #8a5a00; }
+html[data-theme=paper] .hl-s { color: #3d7a4f; } html[data-theme=paper] .hl-n { color: #b8501f; } html[data-theme=paper] .hl-p { color: #6a4bb0; } html[data-theme=paper] .hl-o { color: #a3367a; }
+/* sheets are a stack of loose leaf */
+html[data-theme=paper] #sheet .panel, html[data-theme=paper] #ex .panel, html[data-theme=paper] #topics .panel, html[data-theme=paper] #report .panel, html[data-theme=paper] #stPanel {
+  background: var(--grain), var(--card); border: 0; border-radius: 4px 4px 0 0; box-shadow: 0 -10px 30px -10px rgba(60,45,20,.35);
+}
+html[data-theme=paper] #ex .head, html[data-theme=paper] #stats .head { background: var(--card); }
+html[data-theme=paper] h2, html[data-theme=paper] #done .big { font-family: "Newsreader", Georgia, serif; font-weight: 600; letter-spacing: -.01em; }
+html[data-theme=paper] #sheet input:not([type=checkbox]), html[data-theme=paper] #sheet select { padding-left: 0; }
+html[data-theme=paper] #sheet input:not([type=checkbox]), html[data-theme=paper] #sheet select, html[data-theme=paper] .chip, html[data-theme=paper] .seg button,
+html[data-theme=paper] #search, html[data-theme=paper] .sres, html[data-theme=paper] .repopt, html[data-theme=paper] .hrow, html[data-theme=paper] #exCard, html[data-theme=paper] .lec {
+  background: transparent; border: 0; border-bottom: 1.5px solid var(--line); border-radius: 0;
+}
+html[data-theme=paper] .primary { background: var(--ink); color: #f8f3e8; border-radius: 2px; font-family: "Courier Prime", monospace; font-weight: 700; }
+html[data-theme=paper] .ghost { border: 1.5px solid var(--ink); border-radius: 2px; color: var(--ink); font-family: "Courier Prime", monospace; font-weight: 700; }
+html[data-theme=paper] .st-sec, html[data-theme=paper] .tile { background: transparent !important; border: 0; border-top: 1.5px solid var(--ink); border-radius: 0; }
+
+/* --------------------------------------------------------------------------
+   PRINT: a printed timetable. Warm white, black type, one red, hard edges.
+   -------------------------------------------------------------------------- */
+html[data-theme=print] {
+  --bg: #f1eee7; --card: #fffdf8; --card2: #e6e2d8; --line: #1a1a1a; --text: #111; --dim: #6d6a63;
+  --accent: #e2341d; --good: #1f7a45; --easy: #1f4fd1; --hard: #d07a00; --again: #e2341d;
+  --accent-rgb: 226,52,29; --easy-rgb: 31,79,209; --again-rgb: 226,52,29; --good-rgb: 31,122,69;
+  --prac: #6b3fd4; --prac-rgb: 107,63,212; --accent2: #ff7a1a; --accent-soft: #8a4a20;
+  --strong: var(--accent); --icon: #111; --track: #dcd8ce; --code-bg: #111; --code-fg: #fff;
+  --on-accent: #fff; --scrim: rgba(20,20,20,.35); --shadow: rgba(0,0,0,.3);
+  color-scheme: light;
+}
+html[data-theme=print] body { font-family: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif; font-stretch: 100%; }
+html[data-theme=print] #top { border-bottom: 2px solid #111; padding-bottom: 6px; }
+html[data-theme=print] #bar { left: 0; right: 0; bottom: -2px; height: 4px; background: transparent; border-radius: 0; }
+html[data-theme=print] #bar b { background: var(--accent); }
+html[data-theme=print] .pill { font-weight: 800; font-stretch: 112%; font-size: 16px; text-transform: uppercase; letter-spacing: .01em; padding-left: 4px; }
+html[data-theme=print] .pill i { border-radius: 0; width: 9px; height: 9px; }
+html[data-theme=print] .pill.ok i { box-shadow: none; background: #111; }
+html[data-theme=print] .pill .st { color: var(--dim); }
+html[data-theme=print] .icon { color: #111; border-radius: 0; }
+html[data-theme=print] .tbtn { padding: 0 9px; border-radius: 0; border: 2px solid #111; background: none; color: #111; font-weight: 700; font-stretch: 90%; text-transform: uppercase; font-size: 14px; letter-spacing: .02em; }
+html[data-theme=print] .tbtn svg { color: #111; }
+html[data-theme=print] #demoExit { border-radius: 0; background: var(--accent); color: #fff; font-weight: 800; font-stretch: 90%; text-transform: uppercase; font-size: 14px; letter-spacing: .02em; }
+html[data-theme=print] #combo {
+  top: calc(var(--safe-t) + 64px); background: #111; color: #fff; border: 0; border-radius: 0; padding: 3px 10px 2px;
+  font-weight: 800; font-stretch: 112%; text-transform: uppercase; font-size: 13px; letter-spacing: .06em;
+}
+html[data-theme=print] .card {
+  border-radius: 0; border: 2px solid #111; background: var(--card); box-shadow: 6px 6px 0 #111;
+  top: calc(var(--safe-t) + 78px); left: 14px; right: 20px;
+}
+html[data-theme=print] .card.next { box-shadow: none; opacity: .0; }
+/* streak heat: the offset shadow turns red, then cycles */
+html[data-theme=print] body.warm .card:not(.next) { border-color: #111; box-shadow: 6px 6px 0 #111; }
+html[data-theme=print] body.hot .card:not(.next) { border-color: #111; box-shadow: 7px 7px 0 var(--accent); }
+html[data-theme=print] body.blaze .card:not(.next) { border-color: #111; animation: printBlaze 1.2s steps(1) infinite; }
+html[data-theme=print] body.legend .card:not(.next) { border-color: #111; animation: printLegend 2s steps(1) infinite; }
+@keyframes printBlaze { 0%,100% { box-shadow: 8px 8px 0 var(--accent); } 50% { box-shadow: 8px 8px 0 #1f4fd1; } }
+@keyframes printLegend { 0%,100% { box-shadow: 9px 9px 0 #e2341d; } 25% { box-shadow: 9px 9px 0 #f2b705; } 50% { box-shadow: 9px 9px 0 #1f7a45; } 75% { box-shadow: 9px 9px 0 #1f4fd1; } }
+html[data-theme=print] #combo[data-heat=warm], html[data-theme=print] #combo[data-heat=hot] { color: #fff; background: var(--accent); }
+html[data-theme=print] #combo[data-heat=legend] { color: #fff; }
+html[data-theme=print] .card .body { text-align: left; padding: 60px 24px 24px; font-weight: 500; font-size: 26px; line-height: 1.18; letter-spacing: -.012em; }
+html[data-theme=print] .card .q { font-weight: 700; font-stretch: 95%; }
+html[data-theme=print] .card.revealed .q { color: var(--dim); font-weight: 500; }
+html[data-theme=print] .card .a::before { margin: 20px 0; width: 100%; height: 2px; background: #111; }
+html[data-theme=print] .card .a { font-weight: 500; }
+html[data-theme=print] .card b, html[data-theme=print] .card strong { color: var(--accent); font-weight: 800; }
+html[data-theme=print] .card code, html[data-theme=print] #exCard code, html[data-theme=print] #exBody code {
+  background: #111; color: #fff; border-radius: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .8em; padding: .04em .3em;
+}
+html[data-theme=print] .card pre.code, html[data-theme=print] #exCard pre.code, html[data-theme=print] #exBody pre { background: #111; color: #f1eee7; border: 0; border-radius: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+html[data-theme=print] .gl, html[data-theme=print] [data-note] { color: inherit; text-decoration: underline 3px var(--accent); text-underline-offset: 3px; }
+html[data-theme=print] .card .foot { padding: 0 24px 16px; color: #111; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+html[data-theme=print] .card .foot .tag { background: none; border-radius: 0; padding: 0; border-top: 2px solid #111; padding-top: 4px; }
+html[data-theme=print] .card .exb { align-self: flex-start; margin-left: 24px; border-radius: 0; background: none; border: 2px solid #111; color: #111; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; font-weight: 800; }
+html[data-theme=print] #toast { background: #111; color: #fff; border: 0; border-radius: 0; font-weight: 600; }
+html[data-theme=print] #sheet .panel, html[data-theme=print] #ex .panel, html[data-theme=print] #topics .panel, html[data-theme=print] #report .panel, html[data-theme=print] #stPanel {
+  background: var(--card); border: 0; border-top: 3px solid #111; border-radius: 0;
+}
+html[data-theme=print] #ex .head, html[data-theme=print] #stats .head { background: var(--card); }
+html[data-theme=print] .grab { border-radius: 0; background: #111; height: 3px; }
+html[data-theme=print] h2, html[data-theme=print] #done .big { font-weight: 850; font-stretch: 112%; text-transform: uppercase; letter-spacing: -.01em; }
+html[data-theme=print] .primary { background: #111; color: #fff; border-radius: 0; text-transform: uppercase; letter-spacing: .04em; font-weight: 800; }
+html[data-theme=print] .ghost { border: 2px solid #111; border-radius: 0; text-transform: uppercase; letter-spacing: .04em; font-weight: 800; }
+html[data-theme=print] #sheet input:not([type=checkbox]), html[data-theme=print] #sheet select, html[data-theme=print] .chip, html[data-theme=print] .seg button,
+html[data-theme=print] #search, html[data-theme=print] .sres, html[data-theme=print] .repopt, html[data-theme=print] .hrow, html[data-theme=print] #exCard, html[data-theme=print] .lec,
+html[data-theme=print] .st-sec, html[data-theme=print] .tile { border-radius: 0; border: 2px solid #111; background: var(--card); }
+html[data-theme=print] .hl-k { color: #ff6b8a; } html[data-theme=print] .hl-t { color: #7fb4ff; } html[data-theme=print] .hl-f { color: #ffd75e; }
+
+/* --------------------------------------------------------------------------
+   TERMINAL: an amber monitor. Monospace, square, ASCII-ish chrome.
+   -------------------------------------------------------------------------- */
+html[data-theme=terminal] {
+  --bg: #0d0c0a; --card: #12110e; --card2: #1d1b16; --line: #3b3426; --text: #eadfc8; --dim: #8a7e66;
+  --accent: #ffb000; --good: #9bd36a; --easy: #6cc4d9; --hard: #ff8c3a; --again: #ff5f4a;
+  --accent-rgb: 255,176,0; --easy-rgb: 108,196,217; --again-rgb: 255,95,74; --good-rgb: 155,211,106;
+  --prac: #d9a6ff; --prac-rgb: 217,166,255; --accent2: #ff7a1a; --accent-soft: #d8c08a;
+  --strong: var(--accent); --icon: var(--text); --track: #2a261d;
+}
+html[data-theme=terminal] #combo[data-heat=warm] { color: #ffd060; }
+html[data-theme=terminal] #combo[data-heat=hot] { color: #ff7a1a; border-color: #ff7a1a; }
+html[data-theme=terminal] body {
+  font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-size: 16px;
+  background: repeating-linear-gradient(rgba(255,176,0,.025) 0 1px, transparent 1px 3px), var(--bg);
+}
+html[data-theme=terminal] #top { border-bottom: 1px solid var(--line); }
+html[data-theme=terminal] #bar { left: 0; right: 0; bottom: -1px; height: 1px; border-radius: 0; background: transparent; }
+html[data-theme=terminal] #bar b { background: var(--accent); box-shadow: 0 0 6px rgba(255,176,0,.6); }
+html[data-theme=terminal] .pill { font-size: 14px; color: var(--accent); }
+html[data-theme=terminal] .pill i { border-radius: 0; width: 8px; height: 14px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+html[data-theme=terminal] .pill.ok i { box-shadow: none; background: var(--accent); }
+html[data-theme=terminal] .icon { color: var(--text); border-radius: 0; }
+html[data-theme=terminal] .tbtn, html[data-theme=terminal] #demoExit { border-radius: 0; border: 0; background: none; color: var(--text); font-size: 14px; padding: 0 4px; height: 36px; font-weight: 500; }
+html[data-theme=terminal] .tbtn::before, html[data-theme=terminal] #demoExit::before { content: "["; color: var(--dim); }
+html[data-theme=terminal] .tbtn::after, html[data-theme=terminal] #demoExit::after { content: "]"; color: var(--dim); }
+html[data-theme=terminal] .tbtn svg { display: none; }
+html[data-theme=terminal] #demoExit { color: var(--accent); }
+html[data-theme=terminal] #demoExit svg { display: none; }
+html[data-theme=terminal] #combo { background: var(--bg); border: 1px solid var(--accent); border-radius: 0; font-weight: 500; font-size: 13px; text-shadow: 0 0 8px rgba(255,176,0,.5); }
+html[data-theme=terminal] .card { border-radius: 0; border: 1px solid var(--line); box-shadow: none; background: var(--card); }
+html[data-theme=terminal] .card .body { text-align: left; font-size: 20px; line-height: 1.45; padding: 52px 22px 22px; }
+html[data-theme=terminal] .card .q::before { content: "? "; color: var(--accent); }
+html[data-theme=terminal] .card .a::before { content: "> answer"; width: auto; height: auto; background: none; margin: 18px 0 8px; font-size: 13px; color: var(--dim); letter-spacing: .04em; }
+html[data-theme=terminal] .card .a { color: #fff3da; text-shadow: 0 0 10px rgba(255,190,80,.12); }
+html[data-theme=terminal] .card b, html[data-theme=terminal] .card strong { color: var(--accent); }
+html[data-theme=terminal] .card code, html[data-theme=terminal] #exCard code, html[data-theme=terminal] #exBody code { background: #262633; color: #dfe3ff; border-radius: 0; font-size: .92em; }
+html[data-theme=terminal] .card pre.code, html[data-theme=terminal] #exBody pre { border-radius: 0; font-family: inherit; }
+html[data-theme=terminal] .gl, html[data-theme=terminal] [data-note] { color: var(--accent); text-decoration: underline 1px dotted; text-underline-offset: 3px; }
+html[data-theme=terminal] .card .foot { font-size: 12px; }
+html[data-theme=terminal] .card .foot .tag { background: none; padding: 0; border-radius: 0; }
+html[data-theme=terminal] .card .foot .tag::before { content: "#"; color: var(--accent); }
+html[data-theme=terminal] .card .exb { border-radius: 0; background: none; border: 1px solid var(--accent); font-weight: 500; }
+html[data-theme=terminal] #toast { border-radius: 0; background: var(--bg); border-color: var(--accent); color: var(--accent); }
+html[data-theme=terminal] #sheet .panel, html[data-theme=terminal] #ex .panel, html[data-theme=terminal] #topics .panel, html[data-theme=terminal] #report .panel, html[data-theme=terminal] #stPanel { border-radius: 0; border: 0; border-top: 1px solid var(--accent); }
+html[data-theme=terminal] .grab { border-radius: 0; }
+html[data-theme=terminal] #sheet input:not([type=checkbox]), html[data-theme=terminal] #sheet select, html[data-theme=terminal] .chip, html[data-theme=terminal] .seg button, html[data-theme=terminal] #search,
+html[data-theme=terminal] .sres, html[data-theme=terminal] .repopt, html[data-theme=terminal] .hrow, html[data-theme=terminal] #exCard, html[data-theme=terminal] .lec, html[data-theme=terminal] .st-sec, html[data-theme=terminal] .tile,
+html[data-theme=terminal] .primary, html[data-theme=terminal] .ghost, html[data-theme=terminal] .mistakes { border-radius: 0; }
+html[data-theme=terminal] .primary { background: var(--accent); color: #140f00; }
+html[data-theme=terminal] h2 { font-weight: 500; }
+html[data-theme=terminal] h2::before { content: "## "; color: var(--accent); }
+
+/* --------------------------------------------------------------------------
+   GRAPHITE: the quiet dark. Flat, no glow, a plain sans and a coral mark.
+   -------------------------------------------------------------------------- */
+html[data-theme=graphite] {
+  --bg: #121315; --card: #1a1b1e; --card2: #232428; --line: #2c2e33; --text: #e8e8e6; --dim: #8d8f94;
+  --accent: #f07858; --good: #6cc59a; --easy: #7aa7e8; --hard: #e3a35a; --again: #e86a6a;
+  --accent-rgb: 240,120,88; --easy-rgb: 122,167,232; --again-rgb: 232,106,106; --good-rgb: 108,197,154;
+  --prac: #b59cf0; --prac-rgb: 181,156,240; --accent2: #e3a35a; --accent-soft: #d9b8a8;
+  --strong: #fff; --icon: var(--dim); --track: #2c2e33; --code-bg: #262833; --code-fg: #dfe3ff;
+}
+html[data-theme=graphite] #combo[data-heat=warm] { color: #f5a07f; }
+html[data-theme=graphite] #combo[data-heat=hot] { color: #ff8fb0; }
+html[data-theme=graphite] body { font-family: "IBM Plex Sans", -apple-system, system-ui, sans-serif; }
+html[data-theme=graphite] .pill { font-weight: 500; }
+html[data-theme=graphite] .pill.ok i { box-shadow: none; }
+html[data-theme=graphite] .pill i { width: 6px; height: 6px; }
+html[data-theme=graphite] .icon { color: var(--dim); border-radius: 8px; }
+html[data-theme=graphite] .tbtn { border-radius: 8px; border: 0; background: var(--card2); font-weight: 500; }
+html[data-theme=graphite] #demoExit { border-radius: 8px; background: none; color: var(--accent); box-shadow: inset 0 0 0 1px rgba(240,120,88,.5); font-weight: 500; }
+html[data-theme=graphite] #bar { left: 12px; right: 12px; height: 2px; }
+html[data-theme=graphite] #bar b { background: var(--accent); }
+html[data-theme=graphite] #combo { top: calc(var(--safe-t) + 60px); background: none; border: 0; color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+html[data-theme=graphite] .card { border-radius: 14px; border-color: transparent; box-shadow: 0 0 0 1px rgba(255,255,255,.03), 0 20px 40px -20px rgba(0,0,0,.7); }
+html[data-theme=graphite] .card .body { font-size: 23px; font-weight: 400; line-height: 1.38; }
+html[data-theme=graphite] .card .a::before { width: 18px; background: var(--accent); }
+html[data-theme=graphite] .card b, html[data-theme=graphite] .card strong { color: #fff; font-weight: 600; }
+html[data-theme=graphite] .card .foot .tag { background: none; padding: 0; }
+html[data-theme=graphite] .card .exb { border-radius: 8px; background: var(--card2); border: 0; color: var(--text); font-weight: 500; }
+html[data-theme=graphite] .gl, html[data-theme=graphite] [data-note] { color: inherit; text-decoration: underline 2px rgba(240,120,88,.7); text-underline-offset: 4px; }
+html[data-theme=graphite] #toast { border-radius: 8px; border: 0; }
+html[data-theme=graphite] #sheet .panel, html[data-theme=graphite] #ex .panel, html[data-theme=graphite] #topics .panel, html[data-theme=graphite] #report .panel, html[data-theme=graphite] #stPanel { border: 0; border-radius: 16px 16px 0 0; }
+html[data-theme=graphite] .primary { background: var(--accent); color: #1a0d08; border-radius: 10px; }
+html[data-theme=graphite] .ghost, html[data-theme=graphite] .chip, html[data-theme=graphite] .seg button, html[data-theme=graphite] #search, html[data-theme=graphite] .sres,
+html[data-theme=graphite] .repopt, html[data-theme=graphite] .hrow, html[data-theme=graphite] .lec, html[data-theme=graphite] #sheet input:not([type=checkbox]), html[data-theme=graphite] #sheet select { border-radius: 10px; }
+
+/* --------------------------------------------------------------------------
+   Light themes: streak milestones and losses sit on a pale halo instead of a
+   dark one, the bright tier lettering gets an inked edge, and the caption is
+   in ink so it reads on paper. The fireworks themselves are unchanged.
+   -------------------------------------------------------------------------- */
+:root:is([data-theme=paper], [data-theme=print]) #mile::before, :root:is([data-theme=paper], [data-theme=print]) #lost::before {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--card) 92%, transparent), color-mix(in srgb, var(--card) 55%, transparent) 60%, transparent);
+}
+:root:is([data-theme=paper], [data-theme=print]) #mile b { filter: brightness(.7) saturate(1.8) drop-shadow(0 1px 0 rgba(20,20,30,.55)); }
+:root:is([data-theme=paper], [data-theme=print]) #mile small { color: var(--text); text-shadow: none; }
+:root:is([data-theme=paper], [data-theme=print]) #lost .num b { color: var(--text); text-shadow: 0 2px 10px rgba(var(--again-rgb),.35); }
+:root:is([data-theme=paper], [data-theme=print]) #lost small { color: var(--again); }
+:root:is([data-theme=paper], [data-theme=print]) #lost.l-glass .num b, :root:is([data-theme=paper], [data-theme=print]) #lost.l-fallen .num b { color: #2a3a5a; }
+:root:is([data-theme=paper], [data-theme=print]) #lost.l-implode .num b { color: #3a2a6a; }
+html[data-theme=paper] #mile b { font-family: "Newsreader", Georgia, serif; font-style: italic; }
+html[data-theme=paper] #mile small, html[data-theme=paper] #lost small { font-family: "Courier Prime", monospace; }
+html[data-theme=print] #mile b, html[data-theme=print] #lost .num b { font-stretch: 112%; font-weight: 900; }

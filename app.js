@@ -630,7 +630,7 @@ function revealedUI(el, c) {
   if (c.ex) el.querySelector('.exb').hidden = false;
   el.querySelector('.rep').hidden = false;
   el.querySelector('.sus').hidden = false;
-  if (el.querySelector('.a .gl, .a [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a gold word for a note'), 500); }
+  if (el.querySelector('.a .gl, .a [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a highlighted word for a note'), 500); }
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
@@ -1378,7 +1378,7 @@ function showCombo() {
   const el = $('#combo');
   el.textContent = combo >= 2 ? `×${combo}` : '';
   el.classList.toggle('on', combo >= 2);
-  el.style.color = combo >= 50 ? '#fff' : combo >= 25 ? '#ff7ad9' : combo >= 10 ? '#ffd75e' : '';
+  el.dataset.heat = combo >= 50 ? 'legend' : combo >= 25 ? 'hot' : combo >= 10 ? 'warm' : '';   // colours come from the theme
   el.classList.toggle('legend', combo >= 50);
   el.classList.remove('pop'); void el.offsetWidth; if (combo >= 2) el.classList.add('pop');
   heat();
@@ -2438,6 +2438,19 @@ $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pi
 // re-pick today's new cards straight away (only possible while Anki is reachable)
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
+// theme: applied at once; the <head> script re-applies it before the first paint on the next launch
+const THEMES = { classic: '#0a0a0d', paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315' };
+const LIGHT_THEMES = new Set(['paper', 'print']);
+function applyTheme(t) {
+  if (!THEMES[t]) t = 'classic';
+  const root = document.documentElement;
+  if (t === 'classic') root.removeAttribute('data-theme'); else root.dataset.theme = t;
+  $('meta[name=theme-color]').content = THEMES[t];
+  $('meta[name=apple-mobile-web-app-status-bar-style]').content = LIGHT_THEMES.has(t) ? 'default' : 'black';
+  for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
+}
+applyTheme(cfg.theme);
+for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.pick(true); haptic(1); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 $('#sSave').onclick = async () => {

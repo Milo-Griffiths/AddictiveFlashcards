@@ -1,7 +1,8 @@
 // App-shell cache so the app opens instantly and works offline.
 importScripts('remind-text.js');
-const V = 'flow-v39';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'stats.js', 'zoom.js', 'interact.js', 'search.js', 'remind.js', 'remind-text.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const V = 'flow-v40';
+const SHELL = ['./', 'index.html', 'style.css', 'themes.css', 'app.js', 'stats.js', 'zoom.js', 'interact.js', 'search.js', 'remind.js', 'remind-text.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+  'fonts/archivo-400-900.woff2', 'fonts/caveat-500-700.woff2', 'fonts/courier-prime-400.woff2', 'fonts/courier-prime-700.woff2', 'fonts/ibm-plex-mono-400.woff2', 'fonts/ibm-plex-mono-500.woff2', 'fonts/ibm-plex-mono-700.woff2', 'fonts/ibm-plex-sans.woff2', 'fonts/newsreader-400-700.woff2', 'fonts/newsreader-italic-400.woff2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

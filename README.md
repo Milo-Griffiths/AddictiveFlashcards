@@ -110,6 +110,7 @@ Installed, it opens full-screen and keeps working offline.
 | AnkiConnect URL / API key | Where your Anki is (see step 2). The key is only needed if you set `apiKey` in AnkiConnect. |
 | Deck | Review one deck, or all decks. |
 | New cards / Review cap | Upper limits for the day. Anki's own daily limits from your deck options also apply. |
+| Look | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace) or Graphite (a quiet flat dark). Changes at once. |
 | Sync Anki to AnkiWeb after reviews | After sending answers, ask Anki desktop to sync with AnkiWeb so your other devices see them. |
 | Sound / Haptics | Haptics need Android, or iOS 18+. On iPhone, sound follows the silent switch. |
 | Show the explanation automatically | After Hard or Again (default), after Again only, or never. |
@@ -320,4 +321,4 @@ There's no server, account or analytics (daily reminders, if you turn them on, a
 
 ## Files
 
-`index.html`, `style.css`, `app.js` (all the logic), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `.github/` (the reminder sender), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `.github/` (the reminder sender), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
