@@ -1653,11 +1653,25 @@ addEventListener('keydown', (e) => {
 const hapEl = $('#hap');
 const IOS_HAP = !navigator.vibrate && /iPhone|iPod|iPad/.test(navigator.userAgent);
 let tapTick = 0;   // when a finger last touched an overlay switch (it has already ticked)
+// Strength (Settings): on Android it sets how long the motor runs. iOS only has one fixed, light tick,
+// so there "strong" stacks quick extra ticks onto each pulse (where iOS lets a script tick at all, see
+// above) and "light" keeps to a single tick.
+const VIB = {
+  light: [10, [12, 60, 14], [16, 50, 16, 50, 30]],
+  medium: [18, [22, 60, 28], [30, 50, 30, 50, 70]],
+  strong: [40, [45, 50, 55], [60, 40, 60, 40, 120]],
+};
 function haptic(n = 1) {
   if (!cfg.haptics) return;
-  if (navigator.vibrate) { navigator.vibrate(n === 1 ? 18 : n === 2 ? [22, 60, 28] : [30, 50, 30, 50, 70]); return; }
-  const skip = performance.now() - tapTick < 450 ? 1 : 0;
-  for (let i = skip; i < n; i++) setTimeout(() => { try { hapEl.click(); } catch {} }, (i - skip) * 90);
+  const lv = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium';
+  if (navigator.vibrate) { navigator.vibrate(VIB[lv][Math.min(n, 3) - 1]); return; }
+  const per = lv === 'strong' ? 3 : 1, gap = lv === 'strong' ? 45 : 90;   // ticks per pulse
+  if (lv === 'light') n = 1;
+  const tapped = performance.now() - tapTick < 450;   // the finger already ticked once
+  for (let i = 0; i < n; i++) for (let j = 0; j < per; j++) {
+    if (tapped && i === 0 && j === 0) continue;
+    setTimeout(() => { try { hapEl.click(); } catch {} }, (i * (per - 1) * gap) + i * 90 + j * gap);
+  }
 }
 const Hap = (() => {
   if (!IOS_HAP) return { sync() {} };
@@ -2385,7 +2399,7 @@ function fillDecks(names) {
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
@@ -2401,7 +2415,8 @@ $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
 $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
 $('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cfg.sound) SFX.pick(true); };
-$('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); haptic(1); SFX.pick(e.target.checked); };
+$('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); $('#sHapRow').hidden = !cfg.haptics; haptic(1); SFX.pick(e.target.checked); };
+$('#sHapLv').onchange = (e) => { cfg.hapLevel = e.target.value; saveCfg(); haptic(2); SFX.pick(); };
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };

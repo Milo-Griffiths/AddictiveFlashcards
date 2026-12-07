@@ -1,6 +1,6 @@
 // App-shell cache so the app opens instantly and works offline.
 importScripts('remind-text.js');
-const V = 'flow-v36';
+const V = 'flow-v38';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'stats.js', 'zoom.js', 'interact.js', 'search.js', 'remind.js', 'remind-text.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
