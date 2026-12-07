@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Flow Cards</title>
-<meta name="description" content="Swipe-through Anki flashcards that sync with AnkiConnect.">
+<meta name="description" content="Swipe-through Anki flashcards: sync with AnkiConnect, or import a deck and study on your phone alone.">
 <meta name="theme-color" content="#0a0a0d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -83,12 +83,24 @@
     <div class="grab"></div>
     <div class="head"><h2>Settings</h2><button id="sClose" class="icon" type="button" aria-label="Close settings">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="sSrc" class="seg two" role="radiogroup" aria-label="Where your cards are">
+      <button type="button" role="radio" data-src="anki">Anki on a computer</button><button type="button" role="radio" data-src="phone">On this phone</button>
+    </div>
+    <div id="sPhone" class="srcbox" hidden>
+      <p class="muted">Your decks and progress are saved on this phone, with no computer needed.</p>
+      <div id="sDecks"></div>
+      <button id="sImport" class="primary" type="button">Import a deck file</button>
+      <input id="sFile" type="file" hidden>
+      <p class="muted fine">An Anki deck (.apkg or .colpkg), or a text or CSV file with a question and its answer on each line. You can download free decks from <a href="https://ankiweb.net/shared/decks" target="_blank" rel="noopener">AnkiWeb</a>.</p>
+    </div>
+    <div id="sAnki" class="srcbox">
     <label>AnkiConnect URL
       <input id="sUrl" type="url" inputmode="url" placeholder="https://your-mac.tailnet.ts.net" spellcheck="false" autocapitalize="off">
     </label>
     <label>API key <small>(optional)</small>
       <input id="sKey" type="password" placeholder="matches AnkiConnect apiKey">
     </label>
+    </div>
     <label>Deck
       <select id="sDeck"><option value="">All decks</option></select>
     </label>
@@ -101,7 +113,7 @@
       </label>
     </div>
     <label class="tog"><input id="sMix" type="checkbox"> Mix topics in new cards</label>
-    <label class="tog"><input id="sWeb" type="checkbox"> Sync Anki to AnkiWeb after reviews</label>
+    <label class="tog" id="sWebRow"><input id="sWeb" type="checkbox"> Sync Anki to AnkiWeb after reviews</label>
     <label class="tog"><input id="sSound" type="checkbox"> Sound</label>
     <label class="tog"><input id="sHap" type="checkbox"> Haptics</label>
     <label id="sHapRow">Vibration strength
@@ -195,7 +207,7 @@
   <div class="panel">
     <div class="grab"></div>
     <h2>Report a problem</h2>
-    <p class="muted">Tagged in Anki so it can be fixed later. Tap again to undo.</p>
+    <p class="muted" id="repNote">Tagged in Anki so it can be fixed later. Tap again to undo.</p>
     <div id="repList"></div>
     <button id="repDone" class="primary" type="button">Done</button>
   </div>
@@ -228,7 +240,7 @@
       <div id="lecList" hidden></div>
     </div>
     <div id="practicePick">
-      <p class="muted">Extra practice that doesn't count: your answers stay on this phone and are never sent to Anki.</p>
+      <p class="muted" id="pNote">Extra practice that doesn't count: your answers stay on this phone and are never sent to Anki.</p>
       <div id="pMode" class="seg three" role="group" aria-label="Which cards">
         <button type="button" data-mode="random">Random</button><button type="button" data-mode="fade">Fading</button><button type="button" data-mode="hard">Hardest</button>
       </div>
@@ -254,6 +266,8 @@
 
 <label id="hap" aria-hidden="true"><input type="checkbox" switch></label>
 <script src="interact.js"></script>
+<script src="local.js"></script>
+<script src="apkg.js"></script>
 <script src="app.js"></script>
 <script src="stats.js"></script>
 <script src="zoom.js"></script>

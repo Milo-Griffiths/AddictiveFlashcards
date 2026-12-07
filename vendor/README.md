@@ -1,0 +1,11 @@
+# Third-party libraries
+
+Loaded only when a deck file is imported on the phone (see `apkg.js`). All MIT licensed.
+
+| File | Library | Version | Licence |
+|---|---|---|---|
+| `fflate.js` | [fflate](https://github.com/101arrowz/fflate) (UMD build) | 0.8.4 | MIT, © Arjun Barrett |
+| `fzstd.js` | [fzstd](https://github.com/101arrowz/fzstd) (UMD build) | 0.1.1 | MIT, © Arjun Barrett |
+| `sql-wasm.js`, `sql-wasm.wasm` | [sql.js](https://github.com/sql-js/sql.js) | 1.17.0 | MIT, © sql.js authors (SQLite itself is public domain) |
+
+Each library's licence text is in `LICENSE-<name>` beside it.
