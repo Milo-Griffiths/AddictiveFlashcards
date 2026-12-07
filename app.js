@@ -170,7 +170,7 @@ function splitAnswer(question, answer) {
 
 // Card diagrams are SVGs drawn in Classic's dark palette (README: Images). Redraw them in the theme's own colours:
 // the dark panel drops away so the diagram sits on the card, greys follow the theme's ink, and each highlight
-// colour becomes the theme's colour for the same job (gold → accent, green → good, red → again, blue → easy).
+// colour becomes that theme's own shade of it (--dg-gold, --dg-green, --dg-red, --dg-blue in themes.css).
 const SVG_SRC = /^data:image\/svg\+xml/i, svgCache = new Map();
 let svgPal = null;
 function themePalette() {
@@ -178,7 +178,7 @@ function themePalette() {
   const p = document.createElement('i'); p.style.display = 'none'; document.body.appendChild(p);
   const rgb = (v) => { p.style.color = ''; p.style.color = `var(${v})`; const m = getComputedStyle(p).color.match(/[\d.]+/g).map(Number); return m.slice(0, 3); };
   svgPal = { key: document.documentElement.dataset.theme || 'classic' };
-  for (const k of ['--card2', '--text', '--dim', '--accent', '--good', '--again', '--easy']) svgPal[k] = rgb(k);
+  for (const k of ['--card2', '--text', '--dim', '--dg-gold', '--dg-green', '--dg-red', '--dg-blue']) svgPal[k] = rgb(k);
   p.remove(); return svgPal;
 }
 function recolourSvg(txt) {
@@ -190,7 +190,7 @@ function recolourSvg(txt) {
     let out;
     if (sat > 0.35 && mx > 90) {   // a highlight: match it to the nearest of the four highlight jobs by hue
       const h = (() => { const d = mx - mn; let x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; x *= 60; return x < 0 ? x + 360 : x; })();
-      const jobs = [[45, '--accent'], [150, '--good'], [350, '--again'], [-10, '--again'], [200, '--easy']];
+      const jobs = [[45, '--dg-gold'], [150, '--dg-green'], [350, '--dg-red'], [-10, '--dg-red'], [200, '--dg-blue']];
       out = P[jobs.reduce((best, j) => Math.abs(h - j[0]) < Math.abs(h - best[0]) ? j : best)[1]];
     } else {
       const t = (lum(c) - L0) / (L1 - L0);
