@@ -853,6 +853,19 @@ function formatCode(root, lang, isCard) {
     if (el.tagName === 'PRE') el.classList.add('code');
     el.innerHTML = HL(codeText(el), lang);
   }
+  // inline code wraps only at spaces: keep a short token like `-l` or `--ignore-case` whole, so a line never ends on a bare "-"
+  for (const el of root.querySelectorAll('code')) {
+    if (el.closest('pre')) continue;
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ts = [];
+    while (tw.nextNode()) if (/\S-|-\S/.test(tw.currentNode.data)) ts.push(tw.currentNode);
+    for (const n of ts) {
+      const parts = n.data.split(/(\S*-\S*)/);
+      n.replaceWith(...parts.filter(Boolean).map((t) => {
+        if (!t.includes('-') || /\s/.test(t) || t.length > 24) return document.createTextNode(t);
+        const sp = document.createElement('span'); sp.className = 'nb'; sp.textContent = t; return sp;
+      }));
+    }
+  }
 }
 
 /* ---------- topic picker ---------- */
@@ -1476,7 +1489,11 @@ function updateUndo() {
   const u = $('#undo'), on = canUndo();
   if (u.classList.contains('on') !== on) { u.classList.toggle('on', on); setTimeout(fitHeader, 260); }  // after its width animates
 }
-addEventListener('resize', () => fitHeader());
+let refitT;
+addEventListener('resize', () => {
+  fitHeader();
+  clearTimeout(refitT); refitT = setTimeout(() => { if (curEl) fit(curEl); }, 150);   // a rotation changes the card's room, so size its text again
+});
 setInterval(updateUndo, 1000);
 setInterval(() => { if (!cur && view().length && $('#sheet').hidden) render(true); }, 30000);
 // past 4am with the app open: bring in the new day's downloaded cards
