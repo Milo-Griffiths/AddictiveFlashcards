@@ -1528,7 +1528,8 @@ stage.addEventListener('pointerdown', (e) => {
     gl: curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null, samples: [[e.clientX, e.clientY, performance.now()]] };
   curEl.classList.remove('arrive');
   curEl.style.transition = 'none';
-  stage.setPointerCapture(e.pointerId);
+  // a finger on the card's haptic switch stays with it anyway; capturing it to the stage could stop the switch ticking
+  if (!e.target.classList.contains('hsw')) stage.setPointerCapture(e.pointerId);
 });
 
 stage.addEventListener('pointermove', (e) => {
@@ -1642,37 +1643,86 @@ addEventListener('keydown', (e) => {
 });
 
 /* ---------- haptics ---------- */
-// iOS Safari has no vibration API, but toggling an <input type=checkbox switch>
-// (iOS 18+) fires the system haptic. Android uses navigator.vibrate.
+// Android has navigator.vibrate. The iPhone has no vibration API at all: the only haptic a web app can
+// get is the tick iOS plays when a native <input type=checkbox switch> flips. Up to iOS 26.4 a script
+// could flip a hidden one (#hap), but from iOS 26.5 Apple only plays it for a real finger on the switch.
+// So on the iPhone every button, and the card until it's revealed, also gets an invisible switch laid
+// over it (Hap below): the finger lands on the switch, iOS ticks, and the tap carries on to the button.
+// Swipes can't tick that way, so answers and milestones still lean on the older path, which iOS
+// versions that allow it (and iOS 27, where it's reported working again) still play.
 const hapEl = $('#hap');
+const IOS_HAP = !navigator.vibrate && /iPhone|iPod|iPad/.test(navigator.userAgent);
+let tapTick = 0;   // when a finger last touched an overlay switch (it has already ticked)
 function haptic(n = 1) {
   if (!cfg.haptics) return;
-  if (navigator.vibrate) { navigator.vibrate(n === 1 ? 12 : n === 2 ? [14, 50, 14] : [18, 45, 18, 45, 30]); return; }
-  for (let i = 0; i < n; i++) setTimeout(() => { try { hapEl.click(); } catch {} }, i * 70);
+  if (navigator.vibrate) { navigator.vibrate(n === 1 ? 18 : n === 2 ? [22, 60, 28] : [30, 50, 30, 50, 70]); return; }
+  const skip = performance.now() - tapTick < 450 ? 1 : 0;
+  for (let i = skip; i < n; i++) setTimeout(() => { try { hapEl.click(); } catch {} }, (i - skip) * 90);
 }
+const Hap = (() => {
+  if (!IOS_HAP) return { sync() {} };
+  const SEL = 'button, #stage .card';
+  function arm(el) {
+    if (el.querySelector(':scope > .hsw')) return;
+    const s = document.createElement('input');
+    s.type = 'checkbox'; s.setAttribute('switch', ''); s.className = 'hsw'; s.tabIndex = -1; s.setAttribute('aria-hidden', 'true');
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    el.appendChild(s);
+  }
+  const scan = (root) => { if (root.matches && root.matches(SEL)) arm(root); if (root.querySelectorAll) root.querySelectorAll(SEL).forEach(arm); };
+  new MutationObserver((recs) => {
+    for (const r of recs) {
+      if (r.target.matches && r.target.matches(SEL)) arm(r.target);   // its contents were replaced
+      for (const n of r.addedNodes) if (n.nodeType === 1 && !n.classList.contains('hsw')) scan(n);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('pointerdown', (e) => { if (e.target.classList && e.target.classList.contains('hsw')) tapTick = performance.now(); }, true);
+  const sync = () => document.body.classList.toggle('nohap', !cfg.haptics);
+  scan(document.body); sync();
+  return { sync };
+})();
 
 /* ---------- sound ---------- */
+// One small band, so everything sounds like it belongs together: a soft wooden mallet for taps and
+// answers, a glassy FM chime for sparkle, a warm pad for chords, a round low thump for weight, and
+// filtered noise only as "air" under the bigger moments. Everything sits in C major pentatonic (C minor
+// for losses) and rings into one shared room reverb, so sounds overlap into each other instead of
+// clashing. Answers climb the scale one step per card in a row.
 const SFX = (() => {
   let ac, out, wet;
   const PENTA = [0, 2, 4, 7, 9];
-  // C4 pentatonic climbing gently with the streak, capped so it never gets shrill (max ~E5)
-  const note = (i) => { i = Math.min(i, 7); return 261.63 * Math.pow(2, (PENTA[i % 5] + 12 * Math.floor(i / 5)) / 12); };
+  const C = (k) => 261.63 * Math.pow(2, k / 12);   // semitones above middle C
+  // step i of C pentatonic from C4: 0 = C4, 5 = C5, 9 = A5
+  const note = (i) => C(PENTA[i % 5] + 12 * Math.floor(i / 5));
   // iOS stops Web Audio in two ways: 'suspended', and Safari's own 'interrupted' (after a call, Siri,
-  // a notification, another app's audio, or locking the phone). Only 'suspended' used to be handled, so
-  // after an interruption the app stayed silent until it was restarted. Now any non-running state is
-  // resumed, a context that still won't run is thrown away and rebuilt, and coming back from the
-  // background always starts a fresh one (iOS can leave an old one "running" but silent).
+  // a notification, another app's audio, or locking the phone). Any non-running state is resumed, a
+  // context that still won't run is thrown away and rebuilt, and coming back from the background always
+  // starts a fresh one (iOS can leave an old one "running" but silent).
   let stale = false;
+  function room(a, secs = 2.2) {
+    const len = Math.floor(a.sampleRate * secs), ir = a.createBuffer(2, len, a.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const k = i / len;
+        lp += ((Math.random() * 2 - 1) - lp) * (0.55 - 0.4 * k);      // darker as it decays, like a real room
+        d[i] = lp * Math.pow(1 - k, 2.6) * (i < a.sampleRate * 0.012 ? i / (a.sampleRate * 0.012) : 1);
+      }
+    }
+    return ir;
+  }
   function build() {
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)();
-      const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = 0.5;
-      out.connect(comp).connect(ac.destination);
-      // a soft echo that streak sounds can send into, so they ring out instead of stopping dead
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.2;
+      const top = ac.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = 10500; top.Q.value = 0.5;
+      out = ac.createGain(); out.gain.value = 0.9;
+      out.connect(top).connect(comp).connect(ac.destination);
       wet = ac.createGain(); wet.gain.value = 1;
-      const dl = ac.createDelay(1), fb = ac.createGain(), lp = ac.createBiquadFilter(), ret = ac.createGain();
-      dl.delayTime.value = 0.17; fb.gain.value = 0.34; lp.type = 'lowpass'; lp.frequency.value = 2600; ret.gain.value = 0.32;
-      wet.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(ret); ret.connect(out);
+      const rv = ac.createConvolver(), ret = ac.createGain();
+      rv.buffer = room(ac); ret.gain.value = 0.42;
+      wet.connect(rv).connect(ret).connect(out);
     } catch { ac = null; }
   }
   function drop() { const a = ac; ac = null; out = null; wet = null; if (a) a.close().catch(() => {}); }
@@ -1694,7 +1744,16 @@ const SFX = (() => {
   addEventListener('pageshow', (e) => { if (e.persisted) stale = true; });
   // touchend / click count as a user gesture on iOS (pointerdown/touchstart don't always), so wake audio on those
   for (const ev of ['touchend', 'click', 'keydown']) document.addEventListener(ev, () => { if (cfg.sound && (!ac || ac.state !== 'running' || stale)) ctx(); }, { capture: true, passive: true });
-  function tone(f, { t = 0, dur = 0.18, type = 'sine', vol = 0.3, to = null, attack = 0.005, filter = null, send = 0 } = {}) {
+
+  // route a voice's gain node to the mix: optional stereo position and a send into the room
+  function route(a, g, pan, send) {
+    let node = g;
+    if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = pan; g.connect(p); node = p; }
+    node.connect(out);
+    if (send && wet) { const sg = a.createGain(); sg.gain.value = send; node.connect(sg).connect(wet); }
+  }
+  // a plain oscillator with a clean attack and an exponential tail
+  function tone(f, { t = 0, dur = 0.2, type = 'sine', vol = 0.2, to = null, attack = 0.004, filter = null, send = 0, pan = 0 } = {}) {
     const a = ctx(); if (!a) return;
     const s = a.currentTime + t, o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.setValueAtTime(f, s);
@@ -1702,19 +1761,47 @@ const SFX = (() => {
     g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
     let node = o;
     if (filter) { const fl = a.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = filter; node.connect(fl); node = fl; }
-    node.connect(g).connect(out); o.start(s); o.stop(s + dur + 0.05);
-    if (send && wet) { const sg = a.createGain(); sg.gain.value = send; g.connect(sg).connect(wet); }
+    node.connect(g); route(a, g, pan, send); o.start(s); o.stop(s + dur + 0.05);
   }
-  // a struck bell: a pure tone plus a quickly fading octave and twelfth give it a glassy "ting"
-  function bell(f, { t = 0, dur = 0.9, vol = 0.14, send = 0.5 } = {}) {
-    tone(f, { t, dur, vol, send });
-    tone(f * 2, { t, dur: dur * 0.45, vol: vol * 0.32, send });
-    tone(f * 3, { t, dur: dur * 0.22, vol: vol * 0.12, send });
+  // a soft wooden mallet (marimba-ish): a round fundamental, a quick bright overtone and a tiny knock
+  function mallet(f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.18, pan = 0 } = {}) {
+    tone(f, { t, dur, vol, attack: 0.003, send, pan });
+    tone(f * 3.93, { t, dur: dur * 0.16, vol: vol * 0.22 * bright, attack: 0.002, send: send * 0.5, pan });
+    tone(f * 2, { t, dur: 0.035, type: 'triangle', vol: vol * 0.18 * bright, attack: 0.001, pan });
   }
-  const C = (k) => 261.63 * Math.pow(2, k / 12);   // semitones above middle C
-  // filtered white noise, for whooshes, crackles, thunder and the roar of fire
+  // a glassy chime: FM with a bright metallic attack that melts into a pure ringing tone
+  function chime(f, { t = 0, dur = 1.3, vol = 0.08, send = 0.45, pan = 0, ratio = 3.5, depth = 1.1 } = {}) {
+    const a = ctx(); if (!a) return;
+    const s = a.currentTime + t, o = a.createOscillator(), m = a.createOscillator(), mg = a.createGain(), g = a.createGain();
+    o.frequency.value = f; m.frequency.value = f * ratio;
+    mg.gain.setValueAtTime(f * depth, s); mg.gain.exponentialRampToValueAtTime(f * 0.01, s + Math.min(0.5, dur * 0.4));
+    m.connect(mg).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    o.connect(g); route(a, g, pan, send);
+    o.start(s); m.start(s); o.stop(s + dur + 0.05); m.stop(s + dur + 0.05);
+  }
+  // a warm pad chord: two gently detuned triangles per note, swelling in and fading out through a soft filter
+  function pad(ks, { t = 0, dur = 2, vol = 0.04, attack = 0.35, cutoff = 1700, send = 0.55, lift = 0 } = {}) {
+    const a = ctx(); if (!a) return;
+    const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter();
+    fl.type = 'lowpass'; fl.frequency.setValueAtTime(cutoff * 0.5, s); fl.frequency.linearRampToValueAtTime(cutoff, s + attack); fl.Q.value = 0.6;
+    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    fl.connect(g); route(a, g, 0, send);
+    ks.forEach((k, j) => [-5, 5].forEach((cents, side) => {
+      const o = a.createOscillator(), p = a.createStereoPanner ? a.createStereoPanner() : null;
+      o.type = 'triangle'; o.frequency.value = C(k + lift); o.detune.value = cents;
+      if (p) { p.pan.value = (side ? 0.35 : -0.35) * (j % 2 ? 1 : 0.6); o.connect(p).connect(fl); } else o.connect(fl);
+      o.start(s); o.stop(s + dur + 0.05);
+    }));
+  }
+  // a round low thump that gives weight without a harsh hit
+  function thump({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) {
+    tone(f * 2.2, { t, dur, vol, to: f * 0.6, attack: 0.003 });
+    noise({ t, dur: 0.05, vol: vol * 0.15, f: 1400 });
+  }
+  // filtered noise: the "air" of a whoosh, a rumble, rain or embers. Kept quiet and filtered.
   let nbuf = null;
-  function noise({ t = 0, dur = 0.4, vol = 0.2, type = 'lowpass', f = 1200, to = null, q = 0.7, attack = 0.01, send = 0 } = {}) {
+  function noise({ t = 0, dur = 0.4, vol = 0.05, type = 'lowpass', f = 1200, to = null, q = 0.7, attack = 0.01, send = 0, pan = 0 } = {}) {
     const a = ctx(); if (!a) return;
     if (!nbuf || nbuf.sampleRate !== a.sampleRate) {
       nbuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
@@ -1724,136 +1811,144 @@ const SFX = (() => {
     src.buffer = nbuf; src.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f, s);
     if (to) fl.frequency.exponentialRampToValueAtTime(to, s + dur);
     g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
-    src.connect(fl).connect(g).connect(out); src.start(s, Math.random()); src.stop(s + dur + 0.05);
-    if (send && wet) { const sg = a.createGain(); sg.gain.value = send; g.connect(sg).connect(wet); }
+    src.connect(fl).connect(g); route(a, g, pan, send); src.start(s, Math.random()); src.stop(s + dur + 0.05);
   }
-  // the big fanfare (×10 and up); `lift` raises it in semitones so each tier lands higher
+  const spread = (j, n) => n > 1 ? (j / (n - 1) - 0.5) * 0.6 : 0;   // an arpeggio drifts left to right
+  // the shared celebration: a quick mallet run up a C major chord that lands on a ringing pad, with
+  // chimes sparkling on top (more for bigger tiers). `lift` raises it so each tier lands higher.
   function fanfare(tier = 1, lift = 0, t0 = 0) {
-    const up = [0, 4, 7, 12, 16];
-    up.forEach((k, j) => {
-      tone(C(k + lift), { t: t0 + j * 0.055, dur: 0.3, type: 'triangle', vol: 0.2, send: 0.25 });
-      tone(C(k + lift + 12), { t: t0 + j * 0.055, dur: 0.16, vol: 0.04 });
-    });
-    const land = t0 + 0.3;
-    [-12, 0, 7, 12, 16].forEach((k) => tone(C(k + lift), { t: land, dur: 1.4, type: 'triangle', vol: k < 0 ? 0.16 : 0.09, attack: 0.03, filter: 2400, send: 0.3 }));
-    tone(C(-24 + lift), { t: land, dur: 0.9, vol: 0.2, attack: 0.01 });
-    const sparkle = [31, 28, 36, 31, 40, 36];
-    for (let j = 0; j < Math.min(2 + tier * 2, sparkle.length); j++) bell(C(sparkle[j]), { t: land + 0.06 + j * 0.09, dur: 0.6, vol: 0.06, send: 0.6 });
+    [0, 4, 7, 12].forEach((k, j) => mallet(C(k + lift), { t: t0 + j * 0.06, vol: 0.15, dur: 0.5, pan: spread(j, 4), send: 0.25 }));
+    const land = t0 + 0.26;
+    mallet(C(16 + lift), { t: land, vol: 0.17, dur: 1, send: 0.35 });
+    pad([-12, 0, 4, 7, 14], { t: land, dur: 1.6 + tier * 0.3, vol: 0.035 + tier * 0.006, attack: 0.05, lift });
+    thump({ t: land, f: C(-24 + lift) / 2, vol: 0.18 });
+    const sparkle = [24, 28, 31, 36, 31, 40];
+    for (let j = 0; j < Math.min(2 + tier, sparkle.length); j++) chime(C(sparkle[j] + lift), { t: land + 0.08 + j * 0.085, dur: 1.1, vol: 0.04, pan: spread(j, 6) });
   }
   return {
     unlock() { ctx(); },
-    tick() { tone(900, { dur: 0.03, vol: 0.06 }); },
-    // panels: a soft rising "bloop" in, the same falling out
-    open() { tone(520, { dur: 0.1, vol: 0.09, to: 760, attack: 0.008 }); tone(1040, { dur: 0.06, vol: 0.02, t: 0.03 }); },
-    // choosing a topic / chip / tab: a short pluck, higher when switching something on
-    pick(on = true) { tone(on ? 880 : 660, { dur: 0.07, type: 'triangle', vol: 0.11 }); tone(on ? 1320 : 990, { dur: 0.04, vol: 0.03, t: 0.012 }); },
-    close() { tone(700, { dur: 0.1, vol: 0.09, to: 440, attack: 0.008 }); tone(350, { dur: 0.08, vol: 0.04, t: 0.02 }); },
-    reveal() { tone(440, { dur: 0.09, vol: 0.12, to: 587 }); },
+    // a swipe passing the point where it will count: a tiny wooden tick
+    tick() { mallet(C(24), { dur: 0.06, vol: 0.08, bright: 0.5, send: 0 }); },
+    // panels: two notes rising a fifth to open, falling to close
+    open() { mallet(C(12), { dur: 0.25, vol: 0.09 }); mallet(C(19), { t: 0.05, dur: 0.35, vol: 0.08 }); },
+    close() { mallet(C(19), { dur: 0.25, vol: 0.08 }); mallet(C(12), { t: 0.05, dur: 0.3, vol: 0.07, bright: 0.6 }); },
+    // choosing a topic / chip / tab: one light mallet note, brighter when switching something on
+    pick(on = true) { mallet(on ? C(16) : C(12), { dur: 0.22, vol: 0.12, bright: on ? 1 : 0.5, send: 0.1 }); },
+    // flipping a card: a breath of air and a soft note
+    reveal() { noise({ dur: 0.2, vol: 0.025, type: 'bandpass', f: 700, to: 2600, q: 1, attack: 0.08 }); mallet(C(7), { t: 0.03, dur: 0.4, vol: 0.09, bright: 0.6 }); },
+    // answers climb the pentatonic scale one step per card in a row, then hover at the top
     good(ease, c) {
-      const i = Math.floor(Math.min(c, 21) / 3), f = note(i);  // steps up every 3 in a row
-      if (ease === 2) { tone(f / 2, { dur: 0.22, type: 'triangle', vol: 0.25 }); return; }
-      tone(f, { dur: 0.25, type: 'triangle', vol: 0.3 });
-      tone(f * 1.5, { dur: 0.18, vol: 0.05, t: 0.01 });
-      if (ease === 4) tone(note(i + 2), { dur: 0.25, type: 'triangle', vol: 0.25, t: 0.07 });
+      const i = c <= 9 ? c : 8 + (c % 2), f = note(i);
+      if (ease === 2) { mallet(f / 2, { dur: 0.45, vol: 0.2, bright: 0.55 }); return; }   // hard: the same step, an octave down and muted
+      mallet(f, { dur: 0.6, vol: 0.24 });
+      if (c >= 3) chime(f * 2, { t: 0.015, dur: 0.7, vol: 0.012 + Math.min(c, 20) * 0.0012, send: 0.5 });   // a shimmer that grows with the streak
+      if (ease === 4) mallet(f * 1.5, { t: 0.07, dur: 0.6, vol: 0.13, pan: 0.2 });   // easy: a fifth on top
     },
-    again() {
-      tone(220, { dur: 0.35, type: 'sawtooth', vol: 0.22, to: 70, filter: 900 });
-      tone(110, { dur: 0.3, vol: 0.35, to: 45 });
-    },
-    // a quick sparkling C-major arpeggio of bells (an extra top note from 15 on), for goals reached
+    // a miss: two soft low notes falling a minor third, no buzz
+    again() { mallet(C(-9), { dur: 0.35, vol: 0.14, bright: 0.55 }); mallet(C(-12), { t: 0.1, dur: 0.55, vol: 0.15, bright: 0.45 }); thump({ t: 0.1, f: 45, vol: 0.08 }); },
+    // goals reached: a chime arpeggio over a soft C major pad
     streak(c) {
-      const run = c >= 15 ? [16, 19, 24, 28] : [16, 19, 24];   // E5 G5 C6 (E6)
-      run.forEach((k, j) => bell(C(k), { t: j * 0.065, dur: 0.75 + j * 0.1, vol: 0.13 }));
-      tone(C(-12), { dur: 0.5, vol: 0.12, attack: 0.01 });     // a soft low C underneath
+      const run = c >= 15 ? [16, 19, 24, 28] : [16, 19, 24];
+      run.forEach((k, j) => chime(C(k), { t: j * 0.07, dur: 1 + j * 0.1, vol: 0.07, pan: spread(j, run.length) }));
+      pad([-12, 0, 4, 7], { dur: 1.5, vol: 0.035, attack: 0.08 });
     },
-    // a rising fanfare that lands on a warm, ringing chord; bigger tiers sparkle more
     milestone(tier) { fanfare(tier); },
-    undo() { tone(700, { dur: 0.16, vol: 0.12, to: 350 }); },
-    // suspending a card: a soft two-note fall into a muffled thump, like a drawer closing
-    suspend() { tone(C(7), { dur: 0.12, type: 'triangle', vol: 0.12 }); tone(C(0), { t: 0.09, dur: 0.22, type: 'triangle', vol: 0.12, filter: 1200 }); tone(C(-24), { t: 0.12, dur: 0.18, vol: 0.18 }); },
-    whoosh() { noise({ dur: 0.7, vol: 0.06, type: 'bandpass', f: 400, to: 2600, q: 1.2, attack: 0.3 }); },
-    pop() { noise({ dur: 0.35, vol: 0.18, f: 900, to: 120 }); tone(C(-19), { dur: 0.25, vol: 0.14, to: 40 }); noise({ t: 0.08, dur: 0.5, vol: 0.03, type: 'highpass', f: 5000 }); },
-    zap(p = 1) { noise({ dur: 0.16, vol: 0.12, type: 'highpass', f: 2500 }); tone(1800, { dur: 0.14, type: 'sawtooth', vol: 0.03, to: 300, filter: 4000 }); noise({ t: 0.05, dur: 0.9 + p * 0.3, vol: 0.12, f: 260, to: 60 }); },
-    thud() { tone(C(-26), { dur: 0.3, vol: 0.2, to: 30 }); noise({ dur: 0.25, vol: 0.06, f: 600, to: 100 }); },
-    // losing a streak: heavier and longer the bigger it was
-    lose(kind, n) {
+    // undo: the answer run backwards, two notes falling
+    undo() { mallet(C(19), { dur: 0.2, vol: 0.08 }); mallet(C(14), { t: 0.06, dur: 0.3, vol: 0.08, bright: 0.6 }); },
+    // suspending a card: a soft fall into a muffled thump, like a drawer closing
+    suspend() { mallet(C(7), { dur: 0.25, vol: 0.1 }); mallet(C(0), { t: 0.08, dur: 0.35, vol: 0.1, bright: 0.4 }); thump({ t: 0.13, f: 40, vol: 0.14 }); },
+    // sounds for the particle effects themselves (fireworks, lightning, meteors): quiet so they sit under the music
+    whoosh() { noise({ dur: 0.6, vol: 0.03, type: 'bandpass', f: 500, to: 2400, q: 1.2, attack: 0.35, send: 0.2 }); },
+    pop() { thump({ f: 55, vol: 0.14, dur: 0.3 }); noise({ dur: 0.35, vol: 0.04, f: 1600, to: 200, send: 0.3 }); },
+    zap(p = 1) { noise({ dur: 0.08, vol: 0.05, type: 'highpass', f: 3500 }); noise({ t: 0.04, dur: 0.9 + p * 0.3, vol: 0.07, f: 220, to: 60, attack: 0.05, send: 0.3 }); },
+    thud() { thump({ f: 36, vol: 0.16 }); },
+    // losing a streak: heavier and longer the bigger it was, always in C minor
+    lose(kind) {
       if (kind === 'crack') {
-        noise({ dur: 0.08, vol: 0.2, type: 'highpass', f: 1800 });
-        tone(C(-12), { dur: 0.35, type: 'triangle', vol: 0.18, to: C(-17) });
-        tone(C(-5), { t: 0.12, dur: 0.4, type: 'triangle', vol: 0.12, to: C(-10), filter: 1500 });
+        mallet(C(15), { dur: 0.08, vol: 0.07, bright: 1.4, send: 0 });                 // the crack
+        mallet(C(-5), { t: 0.06, dur: 0.45, vol: 0.15, bright: 0.4 });
+        mallet(C(-9), { t: 0.2, dur: 0.7, vol: 0.15, bright: 0.3 });
+        thump({ t: 0.2, f: 42, vol: 0.1 });
       } else if (kind === 'glass' || kind === 'fallen') {
         const big = kind === 'fallen';
-        if (big) { tone(60, { dur: 1.6, vol: 0.32, to: 24, attack: 0.01 }); noise({ dur: 1.5, vol: 0.2, f: 500, to: 50 }); }
-        const t0 = big ? 0.6 : 0;
-        noise({ t: t0, dur: 0.25, vol: 0.22, type: 'highpass', f: 3000 });
-        for (let j = 0; j < 14; j++) bell(2200 + Math.random() * 3200, { t: t0 + 0.04 + Math.random() * 0.6, dur: 0.25, vol: 0.035, send: 0.4 });   // tinkling shards
-        [7, 3, 0, -5].forEach((k, j) => tone(C(k + (big ? -12 : 0)), { t: t0 + 0.2 + j * 0.16, dur: 0.5, type: 'triangle', vol: 0.12, filter: 1800, send: 0.3 }));   // a falling minor line
-        if (big) [-24, -12, -9, -5].forEach((k) => tone(C(k), { t: 1.4, dur: 2.2, type: 'triangle', vol: k < -12 ? 0.14 : 0.07, attack: 0.1, filter: 1200, send: 0.4 }));   // a dark minor chord to finish
+        if (big) { thump({ f: 30, vol: 0.28, dur: 1.2 }); noise({ dur: 1.6, vol: 0.09, f: 400, to: 50, attack: 0.02, send: 0.4 }); }
+        const t0 = big ? 0.6 : 0, shards = [27, 31, 34, 36, 39, 43];   // C minor pentatonic, high
+        noise({ t: t0, dur: 0.18, vol: 0.05, type: 'highpass', f: 4000 });
+        for (let j = 0; j < 11; j++) chime(C(shards[(Math.random() * shards.length) | 0]), { t: t0 + 0.02 + Math.random() * 0.5, dur: 0.5, vol: 0.022, pan: Math.random() * 0.8 - 0.4, ratio: 2.76, depth: 1.6 });
+        [7, 3, 0, -5].forEach((k, j) => mallet(C(k + (big ? -12 : 0)), { t: t0 + 0.25 + j * 0.17, dur: 0.6, vol: 0.13, bright: 0.4, send: 0.3 }));   // a falling minor line
+        pad(big ? [-24, -12, -9, -5] : [-12, -9, -5], { t: t0 + 0.8, dur: big ? 2.6 : 1.6, vol: big ? 0.045 : 0.03, attack: 0.2, cutoff: 1100 });
       } else if (kind === 'implode') {
-        tone(C(0), { dur: 1.1, type: 'sawtooth', vol: 0.14, to: 28, filter: 1600 });   // a tape grinding to a stop
-        tone(C(7), { dur: 1.0, type: 'triangle', vol: 0.08, to: 40 });
-        noise({ dur: 1.1, vol: 0.1, type: 'bandpass', f: 3000, to: 120, attack: 0.6 });
-        tone(C(-26), { t: 1.2, dur: 0.6, vol: 0.28, to: 30 });                         // the snap shut
+        tone(C(0), { dur: 1.1, vol: 0.1, to: C(-30), attack: 0.02, send: 0.3 });        // everything sinking into the centre
+        tone(C(7), { dur: 1.0, type: 'triangle', vol: 0.05, to: C(-24), filter: 1200, send: 0.3 });
+        noise({ dur: 1.1, vol: 0.05, type: 'bandpass', f: 2600, to: 150, attack: 0.7, send: 0.3 });
+        thump({ t: 1.15, f: 30, vol: 0.26, dur: 0.7 });                                    // the snap shut
+        pad([-24, -12, -9], { t: 1.15, dur: 1.6, vol: 0.03, attack: 0.05, cutoff: 900 });
       } else if (kind === 'ash') {
-        noise({ dur: 1.6, vol: 0.12, f: 900, to: 200, attack: 0.05 });                 // the flare dying
-        for (let j = 0; j < 12; j++) noise({ t: Math.random() * 1.4, dur: 0.04, vol: 0.06, type: 'highpass', f: 2500 });
-        [3, -2, -5, -9].forEach((k, j) => tone(C(k), { t: 0.15 + j * 0.28, dur: 0.7, type: 'triangle', vol: 0.12, filter: 1400, send: 0.35 }));
-        tone(C(-24), { t: 0.1, dur: 1.8, vol: 0.2, attack: 0.05 });
+        noise({ dur: 1.8, vol: 0.05, f: 800, to: 180, attack: 0.05, send: 0.3 });        // the flare dying down
+        for (let j = 0; j < 9; j++) noise({ t: Math.random() * 1.5, dur: 0.03, vol: 0.025, type: 'highpass', f: 3000, pan: Math.random() - 0.5 });
+        [3, -2, -5, -9].forEach((k, j) => mallet(C(k), { t: 0.15 + j * 0.3, dur: 0.8, vol: 0.13, bright: 0.35, send: 0.35 }));
+        pad([-24, -12, -9, -5], { t: 0.1, dur: 2.2, vol: 0.035, attack: 0.4, cutoff: 1000 });
       }
     },
-    // each milestone has its own sound to match its picture
+    // each milestone has its own sound to match its picture, all built from the same fanfare and voices
     tier(kind, p = 1) {
       const lift = Math.min(7, (p - 1) * 2);
       if (kind === 'comet') {
-        noise({ dur: 0.8, vol: 0.05, type: 'bandpass', f: 3000, to: 600, q: 1.5, attack: 0.2 });
-        [16, 19, 24].forEach((k, j) => bell(C(k + lift), { t: 0.15 + j * 0.065, dur: 0.75 + j * 0.1, vol: 0.13 }));
-        tone(C(-12), { t: 0.15, dur: 0.5, vol: 0.12 });
-      } else if (kind === 'fireworks') fanfare(1, lift, 0.55);
-      else if (kind === 'lightning') { [19, 23, 26, 31].forEach((k, j) => bell(C(k + lift), { t: 0.25 + j * 0.05, dur: 0.8, vol: 0.09, send: 0.6 })); tone(C(-24), { t: 0.1, dur: 1.2, vol: 0.18, attack: 0.05 }); }
-      else if (kind === 'supernova') {
-        tone(C(-12), { dur: 0.62, vol: 0.12, to: C(12), attack: 0.5, type: 'sawtooth', filter: 1400 });
-        noise({ dur: 0.62, vol: 0.08, type: 'bandpass', f: 200, to: 4000, attack: 0.55 });
-        noise({ t: 0.62, dur: 1.4, vol: 0.2, f: 1800, to: 80 });
+        noise({ dur: 0.7, vol: 0.03, type: 'bandpass', f: 3000, to: 700, q: 1.5, attack: 0.2, pan: -0.3 });
+        [16, 19, 24].forEach((k, j) => chime(C(k + lift), { t: 0.15 + j * 0.07, dur: 1 + j * 0.15, vol: 0.075, pan: spread(j, 3) }));
+        pad([-12, 0, 4, 7], { t: 0.15, dur: 1.3, vol: 0.03, attack: 0.06, lift });
+      } else if (kind === 'fireworks') {
+        noise({ dur: 0.5, vol: 0.025, type: 'bandpass', f: 600, to: 3000, attack: 0.4 });   // the launch
+        fanfare(1, lift, 0.55);
+      } else if (kind === 'lightning') {
+        noise({ dur: 0.06, vol: 0.05, type: 'highpass', f: 4000 });
+        [19, 23, 26, 31].forEach((k, j) => chime(C(k + lift), { t: 0.12 + j * 0.05, dur: 1.1, vol: 0.06, pan: spread(j, 4), ratio: 2.5 }));
+        noise({ t: 0.08, dur: 1.4, vol: 0.08, f: 160, to: 50, attack: 0.08, send: 0.4 });   // distant thunder
+        pad([-12, -5, 2, 7], { t: 0.12, dur: 1.6, vol: 0.03, attack: 0.1, lift });
+      } else if (kind === 'supernova') {
+        tone(C(-12 + lift), { dur: 0.6, vol: 0.06, to: C(12 + lift), attack: 0.5, type: 'triangle', filter: 1400, send: 0.3 });
+        noise({ dur: 0.6, vol: 0.04, type: 'bandpass', f: 250, to: 4000, attack: 0.55 });
+        noise({ t: 0.6, dur: 1.4, vol: 0.06, f: 1800, to: 80, send: 0.4 });
         fanfare(2, lift + 2, 0.5);
       } else if (kind === 'galaxy') {
-        [0, 7, 12, 16, 19, 24, 28, 31, 36].forEach((k, j) => bell(C(k + lift), { t: j * 0.08, dur: 1.1, vol: 0.07, send: 0.7 }));
-        [-12, -5, 0, 4].forEach((k) => tone(C(k + lift), { dur: 1.8, type: 'triangle', vol: 0.06, attack: 0.4, filter: 1600, send: 0.4 }));
+        [0, 7, 12, 16, 19, 24, 28, 31, 36].forEach((k, j) => chime(C(k + lift), { t: j * 0.09, dur: 1.4, vol: 0.045, pan: spread(j, 9), send: 0.65 }));
+        pad([-12, -5, 0, 4], { dur: 2.2, vol: 0.04, attack: 0.5, lift });
       } else if (kind === 'aurora') {
-        [-12, -5, 2, 7, 11, 14].forEach((k, j) => tone(C(k + lift), { t: j * 0.04, dur: 2.4, type: 'triangle', vol: 0.06, attack: 0.6, filter: 1800, send: 0.5 }));
-        [26, 31, 33, 38].forEach((k, j) => bell(C(k + lift), { t: 0.5 + j * 0.22, dur: 1.2, vol: 0.05, send: 0.8 }));
+        pad([-12, -5, 2, 7, 11, 14], { dur: 2.8, vol: 0.045, attack: 0.8, cutoff: 2000, lift });
+        [26, 31, 33, 38].forEach((k, j) => chime(C(k + lift), { t: 0.5 + j * 0.24, dur: 1.5, vol: 0.035, pan: spread(j, 4), send: 0.7 }));
       } else if (kind === 'inferno') {
-        noise({ dur: 2.2, vol: 0.16, f: 300, to: 900, attack: 0.5 });
-        for (let j = 0; j < 10; j++) noise({ t: 0.2 + Math.random() * 1.8, dur: 0.05, vol: 0.08, type: 'highpass', f: 3000 });
+        noise({ dur: 2.2, vol: 0.05, f: 300, to: 900, attack: 0.5, send: 0.2 });
+        for (let j = 0; j < 8; j++) noise({ t: 0.2 + Math.random() * 1.8, dur: 0.03, vol: 0.025, type: 'highpass', f: 3000, pan: Math.random() - 0.5 });
         fanfare(3, lift + 3, 0.3);
       } else if (kind === 'storm') {
-        noise({ dur: 2.4, vol: 0.05, type: 'highpass', f: 1500, attack: 0.4 });   // rain
-        noise({ t: 0.4, dur: 1.8, vol: 0.2, f: 180, to: 40, attack: 0.1 });       // thunder
+        noise({ dur: 2.4, vol: 0.018, type: 'highpass', f: 2500, attack: 0.4 });   // rain
+        noise({ t: 0.4, dur: 1.8, vol: 0.1, f: 170, to: 40, attack: 0.1, send: 0.4 });   // thunder
         fanfare(3, lift + 5, 0.6);
       } else if (kind === 'meteors') {
-        noise({ dur: 1.6, vol: 0.06, type: 'bandpass', f: 1800, to: 300, attack: 0.3 });
+        [36, 31, 28, 24].forEach((k, j) => chime(C(k + lift), { t: j * 0.09, dur: 0.6, vol: 0.035, pan: 0.4 - j * 0.25 }));
         fanfare(3, lift + 7, 0.5);
       } else if (kind === 'legend') {
-        noise({ dur: 1.2, vol: 0.18, f: 2400, to: 90 });
+        thump({ f: 30, vol: 0.22, dur: 0.9 });
         fanfare(3, lift, 0);
         fanfare(3, lift + 5, 0.75);
-        [36, 40, 43, 48, 43, 48, 52].forEach((k, j) => bell(C(k - 12 + lift), { t: 1.5 + j * 0.08, dur: 1.2, vol: 0.06, send: 0.8 }));
-        [-24, -12, 0, 4, 7, 12].forEach((k) => tone(C(k + lift), { t: 1.5, dur: 2.2, type: 'triangle', vol: k < 0 ? 0.14 : 0.07, attack: 0.05, filter: 2600, send: 0.4 }));
+        [24, 28, 31, 36, 31, 36, 40].forEach((k, j) => chime(C(k + lift), { t: 1.5 + j * 0.09, dur: 1.4, vol: 0.04, pan: spread(j, 7), send: 0.7 }));
+        pad([-24, -12, 0, 4, 7, 12], { t: 1.5, dur: 2.6, vol: 0.05, attack: 0.08, lift });
       }
     },
-    // replaying today's mistakes: three quick falling chirps (a tape rewinding), then a bell to start
+    // replaying today's mistakes: three quick falling notes (a tape rewinding), then a chime to start
     rewind() {
-      [0, 1, 2].forEach((j) => tone(1200 - j * 180, { t: j * 0.055, dur: 0.05, type: 'triangle', vol: 0.07, to: 800 - j * 120 }));
-      bell(C(12), { t: 0.2, dur: 0.7, vol: 0.1 }); bell(C(16), { t: 0.26, dur: 0.8, vol: 0.07 });
+      [24, 19, 16].forEach((k, j) => mallet(C(k), { t: j * 0.05, dur: 0.12, vol: 0.06, bright: 0.6 }));
+      chime(C(12), { t: 0.2, dur: 0.9, vol: 0.07 }); chime(C(19), { t: 0.26, dur: 1, vol: 0.05 });
     },
-    // enlarging an image: an airy upward glide with a glint on top; putting it back: the same, falling to rest
-    zoomIn() { tone(392, { dur: 0.24, vol: 0.06, to: 784, attack: 0.03 }); bell(C(19), { t: 0.1, dur: 0.55, vol: 0.045, send: 0.55 }); },
-    zoomOut() { tone(740, { dur: 0.2, vol: 0.05, to: 370, attack: 0.01 }); tone(C(7), { t: 0.15, dur: 0.12, type: 'triangle', vol: 0.05 }); },
-    // stats opening: a quick, quiet run of glassy notes rising with the bars
-    chart() { [0, 4, 7, 11, 14, 19].forEach((k, j) => bell(C(k + 12), { t: j * 0.05, dur: 0.45, vol: 0.035, send: 0.45 })); },
-    // tapping a day: a tiny pluck, brighter the busier the day was (level 0..4)
-    cell(l = 0) { tone(C([7, 12, 16, 19, 24][l] || 12) * 2, { dur: 0.06, type: 'triangle', vol: 0.07 }); },
-    // exam date saved: two bells a fifth apart, like a confirmation
-    set() { bell(C(12), { dur: 0.6, vol: 0.11 }); bell(C(19), { t: 0.09, dur: 0.85, vol: 0.11 }); },
+    // enlarging an image: an airy glide up with a glint on top; putting it back: the same, falling to rest
+    zoomIn() { noise({ dur: 0.25, vol: 0.025, type: 'bandpass', f: 600, to: 2400, attack: 0.1 }); chime(C(19), { t: 0.1, dur: 0.8, vol: 0.035 }); },
+    zoomOut() { noise({ dur: 0.22, vol: 0.022, type: 'bandpass', f: 2200, to: 600, attack: 0.02 }); mallet(C(7), { t: 0.12, dur: 0.3, vol: 0.07, bright: 0.5 }); },
+    // stats opening: a quick, quiet run of chimes rising with the bars
+    chart() { [0, 4, 7, 11, 14, 19].forEach((k, j) => chime(C(k + 12), { t: j * 0.05, dur: 0.7, vol: 0.025, pan: spread(j, 6) })); },
+    // tapping a day: a tiny mallet note, higher the busier the day was (level 0..4)
+    cell(l = 0) { mallet(C([7, 12, 16, 19, 24][l] || 12), { dur: 0.18, vol: 0.07, send: 0.08 }); },
+    // exam date saved: two chimes a fifth apart, like a confirmation
+    set() { chime(C(12), { dur: 0.9, vol: 0.07 }); chime(C(19), { t: 0.09, dur: 1.1, vol: 0.07 }); },
   };
 })();
 
@@ -2306,7 +2401,7 @@ $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
 $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
 $('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cfg.sound) SFX.pick(true); };
-$('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); haptic(1); SFX.pick(e.target.checked); };
+$('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); haptic(1); SFX.pick(e.target.checked); };
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
