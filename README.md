@@ -254,12 +254,16 @@ The app works best with cards built like this. A full card has four parts: a **q
 
 ### 3. The explanation
 
-Shown behind **Explain**, and automatically after Hard or Again, so write it for the moment you got the card wrong. See *Explanations* above for the file format. A good one:
+Shown behind **Explain**, and automatically after Hard or Again, so write it for the moment you got the card wrong. See *Explanations* above for the file format.
 
-- **Says why, not just what** (roughly 60–200 words), in plain language.
-- **Shows a small example**: a `<pre>` code block, a worked step or a short table.
-- **Names the trap**: the common confusion, the thing it's often mixed up with, or a rule of thumb.
-- **Links to the neighbouring idea** in one line (e.g. "the counterpart operator is concatenation `{ }`").
+**It must add something the card doesn't already say.** Before writing, ask: what would help someone who just got this wrong, that isn't on the card? If the honest answer is "nothing" (a plain definition, a name, a flag whose answer already spells it out), write no explanation, or two sentences at most. Never restate the question or answer in other words.
+
+Use only the parts that add something, and drop the rest. There is no fixed structure:
+
+- **Why, not just what**, in plain language. Usually 40–150 words, shorter is fine.
+- **A small example** (a `<pre>` code block, a worked step or a short table) when it shows something the answer alone doesn't.
+- **A trap, only when there's a real one**: a mistake people actually make with this fact, or a thing it's genuinely confused with. Don't invent one, don't add a "Trap:" heading to every card, and leave it out if it just says "don't forget X" where X is the answer.
+- **The neighbouring idea** in one line, only if it helps place the fact (e.g. "the counterpart operator is concatenation `{ }`").
 
 ### 4. Notes: only for something the explanation doesn't say
 
@@ -296,7 +300,7 @@ An image earns its place when **seeing it makes the answer easier to understand 
 
 To make new cards from lecture notes, give the AI the notes and the rules above, plus something like:
 
-> Make Anki Basic cards from these notes, one fact per card. Start each question with its context ("In Verilog, …"). Keep answers to a phrase or one line of code. Tag each with `Topic::<Name>` and `<Course>::<Topic>::<Lecture>`. For each card, also write a 60–200 word HTML explanation (`<p>`, `<b>`, `<code>`, `<pre>`, `<ul>`) that explains why, gives a small example and names the common confusion. Suggest an image only where a diagram shows structure, change over time, relationships or a worked transformation. Never for syntax, command names, type signatures or lists. Add a note for `_flowcards_glosses.json` only where it says something the explanation doesn't, such as what a flag stands for.
+> Make Anki Basic cards from these notes, one fact per card. Start each question with its context ("In Verilog, …"). Keep answers to a phrase or one line of code. Tag each with `Topic::<Name>` and `<Course>::<Topic>::<Lecture>`. For each card, also write a short HTML explanation (`<p>`, `<b>`, `<code>`, `<pre>`, `<ul>`) only where it adds something the card doesn't say: why it works, a small example, or a mistake people really make. Mention a trap only when there is a genuine common mistake, never as a fixed section. If a card needs no explanation, skip it rather than restating the answer. Suggest an image only where a diagram shows structure, change over time, relationships or a worked transformation. Never for syntax, command names, type signatures or lists. Add a note for `_flowcards_glosses.json` only where it says something the explanation doesn't, such as what a flag stands for.
 
 Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_flowcards_explanations.json` and any notes to `_flowcards_glosses.json` under each new note ID, and add images as described above.
 
