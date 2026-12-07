@@ -89,7 +89,6 @@ html[data-theme=paper] .card code, html[data-theme=paper] #exCard code, html[dat
   background: rgba(29,39,64,.08); color: #1d2740; font-family: "Courier Prime", ui-monospace, monospace; font-size: .9em; border-radius: 2px;
 }
 html[data-theme=paper] .card pre.code, html[data-theme=paper] #exBody pre { background: rgba(29,39,64,.05); border-color: var(--line); border-radius: 2px; }
-html[data-theme=paper] .gl, html[data-theme=paper] [data-note] { color: inherit; background: linear-gradient(transparent 55%, rgba(255,214,90,.55) 55% 92%, transparent 92%); border-radius: 0; }
 html[data-theme=paper] .card .foot { color: var(--dim); }
 html[data-theme=paper] .card .foot .tag { background: none; border-radius: 0; padding: 0; text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
 html[data-theme=paper] .card .exb { border-radius: 2px; background: none; border: 1.5px solid var(--ink); color: var(--ink); font-weight: 700; }
@@ -163,7 +162,6 @@ html[data-theme=print] .card code, html[data-theme=print] #exCard code, html[dat
   background: #111; color: #fff; border-radius: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .8em; padding: .04em .3em;
 }
 html[data-theme=print] .card pre.code, html[data-theme=print] #exCard pre.code, html[data-theme=print] #exBody pre { background: #111; color: #f1eee7; border: 0; border-radius: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; }
-html[data-theme=print] .gl, html[data-theme=print] [data-note] { color: inherit; text-decoration: underline 3px var(--accent); text-underline-offset: 3px; }
 html[data-theme=print] .card .foot { padding: 0 24px 16px; color: #111; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
 html[data-theme=print] .card .foot .tag { background: none; border-radius: 0; padding: 0; border-top: 2px solid #111; padding-top: 4px; }
 html[data-theme=print] .card .exb { align-self: flex-start; margin-left: 24px; border-radius: 0; background: none; border: 2px solid #111; color: #111; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; font-weight: 800; }
@@ -219,7 +217,6 @@ html[data-theme=terminal] .card .a { color: #fff3da; text-shadow: 0 0 10px rgba(
 html[data-theme=terminal] .card b, html[data-theme=terminal] .card strong { color: var(--accent); }
 html[data-theme=terminal] .card code, html[data-theme=terminal] #exCard code, html[data-theme=terminal] #exBody code { background: #262633; color: #dfe3ff; border-radius: 0; font-size: .92em; }
 html[data-theme=terminal] .card pre.code, html[data-theme=terminal] #exBody pre { border-radius: 0; font-family: inherit; }
-html[data-theme=terminal] .gl, html[data-theme=terminal] [data-note] { color: var(--accent); text-decoration: underline 1px dotted; text-underline-offset: 3px; }
 html[data-theme=terminal] .card .foot { font-size: 12px; }
 html[data-theme=terminal] .card .foot .tag { background: none; padding: 0; border-radius: 0; }
 html[data-theme=terminal] .card .foot .tag::before { content: "#"; color: var(--accent); }
@@ -262,7 +259,6 @@ html[data-theme=graphite] .card .a::before { width: 18px; background: var(--acce
 html[data-theme=graphite] .card b, html[data-theme=graphite] .card strong { color: #fff; font-weight: 600; }
 html[data-theme=graphite] .card .foot .tag { background: none; padding: 0; }
 html[data-theme=graphite] .card .exb { border-radius: 8px; background: var(--card2); border: 0; color: var(--text); font-weight: 500; }
-html[data-theme=graphite] .gl, html[data-theme=graphite] [data-note] { color: inherit; text-decoration: underline 2px rgba(240,120,88,.7); text-underline-offset: 4px; }
 html[data-theme=graphite] #toast { border-radius: 8px; border: 0; }
 html[data-theme=graphite] #sheet .panel, html[data-theme=graphite] #ex .panel, html[data-theme=graphite] #topics .panel, html[data-theme=graphite] #report .panel, html[data-theme=graphite] #stPanel { border: 0; border-radius: 16px 16px 0 0; }
 html[data-theme=graphite] .primary { background: var(--accent); color: #1a0d08; border-radius: 10px; }
@@ -308,7 +304,7 @@ html[data-theme=chalk] #bar { left: 0; right: 0; bottom: -3px; height: 3px; back
 html[data-theme=chalk] #bar b { background: var(--accent); }
 html[data-theme=chalk] .pill { font-weight: 400; color: #f3e6d3; }
 html[data-theme=chalk] .pill.ok i { box-shadow: none; }
-html[data-theme=chalk] .icon { color: #f3e6d3; }
+html[data-theme=chalk] { --top-ink: #f3e6d3; }
 html[data-theme=chalk] .tbtn { background: rgba(0,0,0,.18); border: 0; border-radius: 6px; color: #f3e6d3; font-weight: 400; }
 html[data-theme=chalk] .tbtn svg { color: #f3e6d3; }
 html[data-theme=chalk] #demoExit { background: #f4d77a; color: #3e2a1a; border-radius: 6px; font-weight: 400; }
@@ -320,7 +316,6 @@ html[data-theme=chalk] .card.revealed .q { color: var(--dim); }
 html[data-theme=chalk] .card .a::before { width: 90px; height: 3px; border-radius: 3px; background: rgba(236,235,228,.5); transform: rotate(-3deg); }
 html[data-theme=chalk] .card b, html[data-theme=chalk] .card strong { color: var(--accent); }
 html[data-theme=chalk] .card code { font-family: "IBM Plex Mono", ui-monospace, monospace; border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); background: none; }
-html[data-theme=chalk] .gl, html[data-theme=chalk] [data-note] { color: inherit; text-decoration: underline 2px wavy rgba(244,215,122,.85); text-underline-offset: 5px; }
 html[data-theme=chalk] .card .foot .tag { background: none; padding: 0; color: #f49ab0; }
 html[data-theme=chalk] .card .exb { background: none; border: 2px solid var(--accent); border-radius: 10px 14px 10px 14px; }
 html[data-theme=chalk] #toast { background: #5a3d26; border: 0; color: #f3e6d3; border-radius: 6px; }
@@ -361,7 +356,6 @@ html[data-theme=blueprint] .card .a::before { width: 100%; height: 10px; margin:
   linear-gradient(#fff, #fff) 0 50% / 100% 1px no-repeat, linear-gradient(#fff, #fff) 0 0 / 1px 100% no-repeat, linear-gradient(#fff, #fff) 100% 0 / 1px 100% no-repeat; opacity: .6; }
 html[data-theme=blueprint] .card b, html[data-theme=blueprint] .card strong { color: var(--accent); }
 html[data-theme=blueprint] .card code { border-radius: 0; background: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
-html[data-theme=blueprint] .gl, html[data-theme=blueprint] [data-note] { color: var(--accent); }
 html[data-theme=blueprint] .card .foot { border-top: 1.5px solid #fff; margin: 0 0 0; padding: 8px 14px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
 html[data-theme=blueprint] .card .foot .tag { background: none; padding: 0; color: #fff; }
 html[data-theme=blueprint] .card .foot .tag::before { content: "SHEET · "; color: var(--dim); }
@@ -403,7 +397,6 @@ html[data-theme=riso] .card.revealed .q { color: var(--dim); font-weight: 600; }
 html[data-theme=riso] .card .a::before { width: 52px; height: 8px; border-radius: 99px; background: var(--accent); mix-blend-mode: multiply; }
 html[data-theme=riso] .card b, html[data-theme=riso] .card strong { color: var(--accent); }
 html[data-theme=riso] .card code { font-family: "IBM Plex Mono", monospace; border-radius: 4px; }
-html[data-theme=riso] .gl, html[data-theme=riso] [data-note] { color: inherit; background: rgba(255,72,176,.28); border-radius: 3px; }
 html[data-theme=riso] .card .foot .tag { background: rgba(0,120,191,.14); color: var(--text); font-weight: 700; }
 html[data-theme=riso] .card .exb { background: var(--accent); color: #fff; border: 0; box-shadow: 2px 2px 0 #0078bf; }
 html[data-theme=riso] #toast { background: #0078bf; color: #fff; border: 0; box-shadow: 3px 3px 0 var(--accent); }
@@ -444,7 +437,6 @@ html[data-theme=letterpress] .card.revealed .q { color: var(--dim); font-style: 
 html[data-theme=letterpress] .card .a::before { content: "❦"; width: auto; height: auto; background: none; color: var(--accent); font-size: 20px; margin: 14px auto; }
 html[data-theme=letterpress] .card b, html[data-theme=letterpress] .card strong { color: var(--accent); font-weight: 700; }
 html[data-theme=letterpress] .card code { font-family: "IBM Plex Mono", monospace; border-radius: 3px; box-shadow: inset 0 1px 2px rgba(0,0,0,.12); text-shadow: none; }
-html[data-theme=letterpress] .gl, html[data-theme=letterpress] [data-note] { color: var(--accent); text-decoration: underline 1px; text-underline-offset: 4px; }
 html[data-theme=letterpress] .card .foot { padding: 0 30px 26px; font-variant: small-caps; letter-spacing: .06em; font-size: 14px; }
 html[data-theme=letterpress] .card .foot .tag { background: none; padding: 0; color: var(--accent); }
 html[data-theme=letterpress] .card .exb { background: var(--card2); border: 0; color: var(--accent); box-shadow: inset 0 1px 2px rgba(0,0,0,.15), 0 1px 0 #fff; }
@@ -523,7 +515,6 @@ html[data-theme=status] .card.revealed .q { color: var(--dim); }
 html[data-theme=status] .card .a::before { width: 100%; height: 1px; margin: 18px 0; background: linear-gradient(90deg, transparent, var(--accent), transparent); box-shadow: var(--glow); }
 html[data-theme=status] .card b, html[data-theme=status] .card strong { color: #fff; text-shadow: var(--glow); }
 html[data-theme=status] .card code { border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(94,194,255,.4); text-shadow: none; }
-html[data-theme=status] .gl, html[data-theme=status] [data-note] { color: var(--hard); text-shadow: 0 0 8px rgba(255,200,94,.6); }
 html[data-theme=status] .card .foot { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
 html[data-theme=status] .card .foot .tag { background: none; padding: 0; color: var(--accent); }
 html[data-theme=status] .card .foot .tag::before { content: "[ "; } html[data-theme=status] .card .foot .tag::after { content: " ]"; }
@@ -539,7 +530,7 @@ html[data-theme=lcd] {
   --accent: #1e3412; --good: #1e3412; --easy: #1e3412; --hard: #1e3412; --again: #1e3412;
   --accent-rgb: 30,52,18; --easy-rgb: 30,52,18; --again-rgb: 30,52,18; --good-rgb: 30,52,18;
   --prac: #1e3412; --prac-rgb: 30,52,18; --accent2: #48652a; --accent-soft: #2f4a1a;
-  --strong: #0c1a06; --icon: #c9cdbf; --track: #7f962c; --code-bg: rgba(30,52,18,.18); --code-fg: #0c1a06;
+  --strong: #0c1a06; --icon: #1e3412; --top-ink: #c9cdbf; --track: #7f962c; --code-bg: rgba(30,52,18,.18); --code-fg: #0c1a06;
   --px: 4px;
 }
 html[data-theme=lcd] body { font-family: "Pixelify Sans", monospace; background: #2c2f2a; }
@@ -566,7 +557,6 @@ html[data-theme=lcd] .card.revealed .q { color: var(--dim); }
 html[data-theme=lcd] .card .q::before { content: "▶ "; }
 html[data-theme=lcd] .card .a::before { width: auto; height: 4px; margin: 18px 10%; border-radius: 0; background: repeating-linear-gradient(90deg, #1e3412 0 4px, transparent 4px 8px); }
 html[data-theme=lcd] .card b, html[data-theme=lcd] .card strong { color: var(--strong); background: rgba(30,52,18,.15); }
-html[data-theme=lcd] .gl, html[data-theme=lcd] [data-note] { color: inherit; text-decoration: underline 3px; text-underline-offset: 4px; }
 html[data-theme=lcd] .card .foot { font-family: "Silkscreen", monospace; font-size: 11px; color: var(--dim); }
 html[data-theme=lcd] .card .foot .tag { background: none; padding: 0; }
 html[data-theme=lcd] .card .exb { font-family: "Silkscreen", monospace; border-radius: 0; background: var(--text); color: var(--card); border: 0; }
@@ -590,7 +580,7 @@ html[data-theme=cork] #top { background: #6e4a2a; border-bottom: 6px solid #5438
 html[data-theme=cork] #bar { left: 0; right: 0; bottom: -6px; height: 6px; background: none; border-radius: 0; }
 html[data-theme=cork] #bar b { background: #fde98b; }
 html[data-theme=cork] .pill { color: #f6e7cc; font-weight: 700; }
-html[data-theme=cork] .icon { color: #f6e7cc; }
+html[data-theme=cork] { --top-ink: #f6e7cc; }
 html[data-theme=cork] .tbtn { background: #fff; color: #2a2418; border: 0; border-radius: 2px; font-weight: 700; rotate: 1.5deg; box-shadow: 0 2px 3px rgba(0,0,0,.3); }
 html[data-theme=cork] .tbtn svg { color: #2a2418; }
 html[data-theme=cork] #demoExit { background: #ff9eb5; color: #4a1020; border-radius: 2px; font-weight: 700; rotate: -2deg; box-shadow: 0 2px 3px rgba(0,0,0,.3); }
@@ -612,7 +602,6 @@ html[data-theme=cork] .card.revealed .q { color: var(--dim); font-weight: 400; }
 html[data-theme=cork] .card .a::before { width: 80px; height: 3px; border-radius: 3px; background: var(--accent); opacity: .7; transform: rotate(-2deg); }
 html[data-theme=cork] .card b, html[data-theme=cork] .card strong { color: var(--accent); }
 html[data-theme=cork] .card code { font-family: "IBM Plex Mono", monospace; border-radius: 2px; font-size: .76em; }
-html[data-theme=cork] .gl, html[data-theme=cork] [data-note] { color: inherit; background: linear-gradient(transparent 55%, rgba(255,120,170,.55) 55% 90%, transparent 90%); }
 html[data-theme=cork] .card .foot .tag { background: none; padding: 0; color: var(--dim); }
 html[data-theme=cork] .card .exb { background: #fff; border: 0; color: #2a2418; border-radius: 2px; rotate: -1deg; box-shadow: 0 2px 3px rgba(0,0,0,.25); }
 html[data-theme=cork] #toast { background: #fff; color: #2a2418; border: 0; border-radius: 2px; box-shadow: 0 3px 6px rgba(0,0,0,.3); }
@@ -729,3 +718,72 @@ html[data-theme=print] #combo.legend, html[data-theme=riso] #combo.legend { colo
 html[data-theme=lcd] :is(.card code, #exCard code, #exBody code, #gloss code, .card pre.code, #exBody pre) { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .84em; }
 html[data-theme=lcd] :is(#exBody pre, .card pre.code) { font-size: 13px; }
 html[data-theme=status] .primary { letter-spacing: .06em; }
+
+/* ---------- note words: one quiet style everywhere (colour only, like Classic) ---------- */
+html[data-theme=riso] { --note: #c8157f; }
+html[data-theme=chalk] { --note: #f4d77a; }
+html[data-theme=lcd] .gl, html[data-theme=lcd] [data-note] { color: #a7c04a; background: #1e3412; padding: 0 3px; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+html[data-theme=lcd] .gl.gl-on, html[data-theme=lcd] [data-note].gl-on { background: #0c1a06; box-shadow: 0 0 0 2px #0c1a06; }
+
+/* ---------- sizes: keep header text and card text close to Classic's footprint ---------- */
+html[data-theme=paper] .pill { font-size: 13px; }
+html[data-theme=paper] .tbtn, html[data-theme=paper] #demoExit { font-size: 12.5px; }
+html[data-theme=print] .pill { font-size: 13px; font-stretch: 100%; }
+html[data-theme=print] .tbtn { font-size: 13px; }
+html[data-theme=terminal] .pill { font-size: 12.5px; }
+html[data-theme=terminal] .tbtn, html[data-theme=terminal] #demoExit { font-size: 12.5px; }
+html[data-theme=blueprint] .pill { font-size: 12px; letter-spacing: .04em; }
+html[data-theme=blueprint] .tbtn, html[data-theme=blueprint] #demoExit { font-size: 11.5px; letter-spacing: .04em; }
+html[data-theme=status] .pill { font-size: 13px; letter-spacing: .03em; }
+html[data-theme=status] .tbtn, html[data-theme=status] #demoExit { font-size: 12.5px; }
+html[data-theme=lcd] .pill, html[data-theme=lcd] .tbtn, html[data-theme=lcd] #demoExit { font-size: 11px; }
+html[data-theme=letterpress] .pill { font-size: 15px; }
+html[data-theme=cork] .card .body { font-size: 23px; }
+
+/* ---------- theme picker: looks the same whichever theme is on, so each swatch shows its own theme truthfully ---------- */
+html .themes button {
+  font: 500 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif !important;
+  letter-spacing: 0 !important; text-transform: none !important; font-variant: normal !important; text-shadow: none !important;
+  background: none !important; border: 0 !important; box-shadow: none !important; clip-path: none !important; border-radius: 0 !important;
+  color: var(--dim); min-height: 0; height: auto; padding: 0 !important;
+}
+html .themes .sw { border-radius: 10px !important; box-shadow: 0 0 0 1px rgba(128,128,128,.4) !important; transform: none; }
+html .themes button[aria-checked=true] { color: var(--text); font-weight: 700 !important; }
+html .themes button[aria-checked=true] .sw { box-shadow: 0 0 0 2px var(--text), 0 0 0 4px rgba(128,128,128,.35) !important; }
+html .themes button[aria-checked=true] .sw::after {
+  content: ""; position: absolute; right: 5px; top: 5px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.6L12 5.6' fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.35);
+}
+html .themes button:active .sw { transform: scale(.95); }
+html[data-theme=chalk] .themes button { font-weight: 500 !important; }
+
+/* ---------- card images: Anki diagrams are mostly black on white, so seat them in each theme ---------- */
+/* light themes: print the picture onto the card (white turns into the card's own paper) */
+:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) :is(.card img, #exBody img, #exCard img) { mix-blend-mode: multiply; }
+html[data-theme=paper] :is(.card img, #exBody img, #exCard img) { border-radius: 1px; }
+html[data-theme=print] :is(.card img, #exBody img, #exCard img) { border-radius: 0; outline: 2px solid #111; outline-offset: 0; }
+html[data-theme=riso] :is(.card img, #exBody img, #exCard img) { border-radius: 6px; filter: contrast(1.04) saturate(1.1); }
+html[data-theme=letterpress] :is(.card img, #exBody img, #exCard img) { border-radius: 2px; filter: sepia(.12); }
+html[data-theme=cork] :is(.card img, #exBody img, #exCard img) { border-radius: 1px; }
+/* the LCD shows it in its own two tones */
+html[data-theme=lcd] :is(.card img, #exBody img, #exCard img) { border-radius: 0; mix-blend-mode: multiply; filter: grayscale(1) contrast(1.15); }
+/* dark themes: photos get a mount that matches the card; line drawings on white (marked .ink by app.js)
+   are turned into light lines on the card itself, like a dark-mode reader does, keeping their hues */
+:root:not([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork], [data-theme=lcd]) :is(.card img, #exBody img, #exCard img).ink {
+  filter: invert(1) hue-rotate(180deg) brightness(1.05); box-shadow: none; background: none; border-radius: 0;
+}
+html[data-theme=terminal] :is(.card img, #exBody img, #exCard img) { border-radius: 0; box-shadow: 0 0 0 1px var(--line); }
+html[data-theme=terminal] :is(.card img, #exBody img, #exCard img).ink { filter: invert(1) hue-rotate(180deg) sepia(.35) brightness(1.05); }
+html[data-theme=graphite] :is(.card img, #exBody img, #exCard img) { border-radius: 8px; }
+html[data-theme=chalk] :is(.card img, #exBody img, #exCard img):not(.ink) { border-radius: 2px; box-shadow: 0 0 0 5px #efe9dc, 0 4px 10px rgba(0,0,0,.45); }
+html[data-theme=chalk] .card .a img:not(.ink) { margin-top: 26px; margin-bottom: 10px; }
+html[data-theme=chalk] :is(.card img, #exBody img, #exCard img).ink { filter: invert(1) hue-rotate(180deg) saturate(.7) brightness(.95); opacity: .92; }
+html[data-theme=blueprint] :is(.card img, #exBody img, #exCard img) { border-radius: 0; box-shadow: 0 0 0 1.5px #fff; }
+html[data-theme=blueprint] :is(.card img, #exBody img, #exCard img).ink { box-shadow: none; }
+html[data-theme=status] :is(.card img, #exBody img, #exCard img) { border-radius: 2px; box-shadow: 0 0 0 1px var(--accent), 0 0 14px rgba(94,194,255,.45); }
+html[data-theme=status] :is(.card img, #exBody img, #exCard img).ink { box-shadow: none; filter: invert(1) hue-rotate(180deg) brightness(1.05) drop-shadow(0 0 4px rgba(94,194,255,.55)); }
+html .zbox img.ink { background: #fff; }   /* zoomed, a drawing goes back to black on white */
+:is(.card img, #exBody img, #exCard img).ink { border-radius: 0; box-shadow: none; outline: 0; }
+html[data-theme=print] :is(.card img, #exBody img, #exCard img).ink { outline: 0; }
+html[data-theme=lcd] :is(.card img, #exBody img, #exCard img):not(.ink) { filter: grayscale(1) contrast(.85) brightness(1.2); }

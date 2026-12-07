@@ -168,6 +168,39 @@ function splitAnswer(question, answer) {
   return a.startsWith(qq) ? a.slice(qq.length).trim() : a;
 }
 
+// A picture that is mostly white or see-through is a drawing (a diagram, a plot, handwriting). Its white is
+// turned see-through once (cached), so each theme's own card shows behind the lines, and dark themes redraw
+// the lines light (.ink in themes.css). Photos and screenshots are left as they are.
+const inkCache = new Map();
+function markInk(img) {
+  if (img.dataset.ink) return;
+  const src = img.currentSrc || img.src, hit = inkCache.get(src);
+  if (hit !== undefined) { img.dataset.ink = hit ? 1 : 0; img.classList.toggle('ink', !!hit); if (hit && hit !== src) img.src = hit; return; }
+  img.dataset.ink = 0;
+  try {
+    const n = 40, c = document.createElement('canvas'); c.width = c.height = n;
+    let x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, n, n);
+    let d = x.getImageData(0, 0, n, n).data, light = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 40 || (d[i] > 232 && d[i + 1] > 232 && d[i + 2] > 232)) light++;
+    if (light / (n * n) <= 0.55) { inkCache.set(src, null); return; }
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = c.width = Math.max(1, Math.round(img.naturalWidth * k)), h = c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+    const id = x.getImageData(0, 0, w, h); d = id.data;
+    for (let i = 0; i < d.length; i += 4) {   // white becomes see-through, keeping each line's own colour
+      const a = Math.max(255 - d[i], 255 - d[i + 1], 255 - d[i + 2]) / 255;
+      if (a <= 0) { d[i + 3] = 0; continue; }
+      for (let j = 0; j < 3; j++) d[i + j] = 255 - (255 - d[i + j]) / a;
+      d[i + 3] = Math.round(d[i + 3] * a);
+    }
+    x.putImageData(id, 0, 0);
+    const out = c.toDataURL('image/png');
+    inkCache.set(src, out); inkCache.set(out, out);
+    img.dataset.ink = 1; img.classList.add('ink'); img.src = out;
+  } catch { inkCache.set(src, null); }   // a picture from another site can't be read: leave it as it is
+}
+document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.card, #exBody, #exCard')) markInk(e.target); }, true);
+
 async function inlineMedia(cards) {
   const names = new Set();
   const re = /<img[^>]+src=["']?([^"' >]+)/gi;
@@ -543,7 +576,7 @@ function makeCard(c, isNext) {
 function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
-  let fs = 24;
+  let fs = parseFloat(getComputedStyle(body).fontSize) || 24;   // start from the theme's own size, so every theme shrinks the same way
   while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; }
   if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
   // a diagram that hasn't loaded yet has no height, so measure again once it has
@@ -1492,8 +1525,11 @@ function updateUndo() {
 let refitT;
 addEventListener('resize', () => {
   fitHeader();
-  clearTimeout(refitT); refitT = setTimeout(() => { if (curEl) fit(curEl); }, 150);   // a rotation changes the card's room, so size its text again
+  refit(150);   // a rotation changes the card's room, so size its text again
 });
+function refit(ms) { clearTimeout(refitT); refitT = setTimeout(() => { fitHeader(); if (curEl && curEl.isConnected) fit(curEl); }, ms); }
+// a theme's font arriving late changes how much room the text takes, so measure again
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => refit(50));
 setInterval(updateUndo, 1000);
 setInterval(() => { if (!cur && view().length && $('#sheet').hidden) render(true); }, 30000);
 // past 4am with the app open: bring in the new day's downloaded cards
@@ -2448,6 +2484,7 @@ function applyTheme(t) {
   $('meta[name=theme-color]').content = THEMES[t];
   $('meta[name=apple-mobile-web-app-status-bar-style]').content = LIGHT_THEMES.has(t) ? 'default' : 'black';
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
+  if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.pick(true); haptic(1); };
