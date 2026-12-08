@@ -809,3 +809,6 @@ html[data-theme=letterpress] { --dg-gold: #94661a; --dg-green: #4f6b3a; --dg-red
 html[data-theme=status] { --dg-gold: #ffc85e; --dg-green: #6cf2c2; --dg-red: #ff5e7e; --dg-blue: #5ec2ff; }
 html[data-theme=lcd] { --dg-gold: #1e3412; --dg-green: #1e3412; --dg-red: #1e3412; --dg-blue: #1e3412; }
 html[data-theme=cork] { --dg-gold: #9a5212; --dg-green: #2a6b3c; --dg-red: #b8321f; --dg-blue: #24508f; }
+
+/* Cork: a code block is a lighter patch of whichever note it's on, not a fixed cream box */
+html[data-theme=cork] :is(.card pre.code, #exCard pre.code) { background: rgba(255,255,255,.45); border-color: rgba(42,36,24,.22); border-radius: 3px; }
