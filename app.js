@@ -49,11 +49,13 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, exams: {}, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
+// streak milestone effects, the card's heat border and the streak-lost effects (Settings → Streak effects)
+const streakFx = () => cfg.streakFx !== false;
 // demo is never saved, so reopening the app always starts on your own deck
 cfg.demo = false;
 // where the cards come from: 'anki' (AnkiConnect on a computer) or 'phone' (decks imported on this phone).
@@ -1431,9 +1433,9 @@ function answer(ease, dir, px, py) {
   // feedback
   if (ease === 1) {
     haptic(2);
-    if (broke < 10) SFX.again();   // a big lost streak has its own, heavier sound
+    if (broke < 10 || !streakFx()) SFX.again();   // a big lost streak has its own, heavier sound
   } else reward(ease);
-  if (broke) comboBreak(broke);
+  if (broke && streakFx()) comboBreak(broke);
   showCombo();
 
   // fly out, in the theme's own style (answer.js): the card's exit, a mark on it and its particles
@@ -1547,7 +1549,7 @@ function reward(ease) {   // the burst itself is the theme's (answer.js)
   SFX.good(ease, c);
   haptic(c >= 5 ? 2 : 1);
   const t = tierOf(c);
-  if (t) setTimeout(() => showTier(t, c), 110);
+  if (t && streakFx()) setTimeout(() => showTier(t, c), 110);
 }
 function showTier(t, c) {
   const W = innerWidth, H = innerHeight, cx = W / 2, cy = H * 0.42, p = t.power;
@@ -1574,16 +1576,18 @@ function showCombo() {
   const el = $('#combo');
   el.textContent = combo >= 2 ? `×${combo}` : '';
   el.classList.toggle('on', combo >= 2);
-  el.dataset.heat = combo >= 50 ? 'legend' : combo >= 25 ? 'hot' : combo >= 10 ? 'warm' : '';   // colours come from the theme
-  el.classList.toggle('legend', combo >= 50);
+  const h = streakFx() ? combo : 0;
+  el.dataset.heat = h >= 50 ? 'legend' : h >= 25 ? 'hot' : h >= 10 ? 'warm' : '';   // colours come from the theme
+  el.classList.toggle('legend', h >= 50);
   el.classList.remove('pop'); void el.offsetWidth; if (combo >= 2) el.classList.add('pop');
   heat();
 }
 function heat() { // the card border warms up as a streak builds
-  document.body.classList.toggle('warm', combo >= 5 && combo < 10);
-  document.body.classList.toggle('hot', combo >= 10 && combo < 25);
-  document.body.classList.toggle('blaze', combo >= 25 && combo < 50);
-  document.body.classList.toggle('legend', combo >= 50);
+  const c = streakFx() ? combo : 0;
+  document.body.classList.toggle('warm', c >= 5 && c < 10);
+  document.body.classList.toggle('hot', c >= 10 && c < 25);
+  document.body.classList.toggle('blaze', c >= 25 && c < 50);
+  document.body.classList.toggle('legend', c >= 50);
 }
 /* Losing a streak hurts more the bigger it was, in step with the milestones it had reached:
    under 5 the combo just drops off the header; from 5 the number cracks in two; from 10 it shatters
@@ -3013,7 +3017,7 @@ function fillDecks(names) {
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
@@ -3031,6 +3035,7 @@ $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
 $('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cfg.sound) SFX.pick(true); };
 $('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); $('#sHapRow').hidden = !cfg.haptics; haptic(1); SFX.pick(e.target.checked); };
+$('#sStreak').onchange = (e) => { cfg.streakFx = e.target.checked; saveCfg(); showCombo(); SFX.pick(e.target.checked); };
 $('#sHapLv').onchange = (e) => { cfg.hapLevel = e.target.value; saveCfg(); haptic(2); SFX.pick(); };
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
