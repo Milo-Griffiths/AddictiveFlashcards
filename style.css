@@ -111,10 +111,14 @@ body.demo #statsBtn { display: none; }
 }
 .card .body {
   flex: 1; overflow: hidden; padding: 56px 26px 24px;
-  display: flex; flex-direction: column; justify-content: center; text-align: center;
+  display: flex; flex-direction: column; text-align: center;
   font-size: 24px; line-height: 1.35; word-wrap: break-word; overflow-wrap: anywhere;
 }
-.card .body.long { justify-content: flex-start;   /* too tall even at the smallest text: scrolls, and fades at the edge to show there's more */
+/* centred with auto margins, not justify-content: center, which lets tall text spill up past the top
+   padding (under a theme's header) where scrollHeight can't see it, so fit() thought it fitted */
+.card .body > .q { margin-top: auto; }
+.card .body > .a, .card:not(.revealed) .body > .q { margin-bottom: auto; }
+.card .body.long {   /* too tall even at the smallest text: scrolls, and fades at the edge to show there's more */
   -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
 .card .q { transition: font-size .3s, color .3s, opacity .3s; }
 .card.revealed .q { font-size: .62em; color: var(--dim); }

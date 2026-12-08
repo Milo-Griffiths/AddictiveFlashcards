@@ -660,7 +660,8 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; }
   if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
   // a diagram that hasn't loaded yet has no height, so measure again once it has
-  for (const img of body.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', () => fit(el), { once: true });
+  // (also when a loaded image swaps its src later, as themeSvgImg does for diagrams)
+  for (const img of body.querySelectorAll('img')) if (!img.fitL) { img.fitL = true; img.addEventListener('load', () => fit(el)); }
 }
 
 // `arrive`: a card was just graded, so spring the next one forward
