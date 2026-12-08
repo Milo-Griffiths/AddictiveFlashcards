@@ -172,23 +172,47 @@ const AnswerFX = (() => {
     if (c.ease === 4) ring(c.x, c.y, c.col, 110, 0.6, 1, 0.08, 0.5);
   };
 
-  // Chalk: a chalk stroke on the board and a puff of dust; Again is wiped off with the eraser
-  const ROUGH = '<defs><filter id="af-rough" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="3.5"/></filter></defs>';
+  // Chalk: a big chalk stroke on the board, grainy like real chalk, dust falling off it as it's drawn;
+  // Again is wiped off with the board eraser, leaving a pale smear
+  const CHALK = '<defs><filter id="af-rough" x="-10%" y="-10%" width="120%" height="120%" filterUnits="userSpaceOnUse">'
+    + '<feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="7" result="n"/>'
+    + '<feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -2.4 1.75" result="m"/>'
+    + '<feComposite in="SourceGraphic" in2="m" operator="in" result="g"/><feDisplacementMap in="g" in2="n" scale="3"/></filter></defs>';
   const dust = (x, y, n, sp = [0.3, 2.2], o = {}) => spray(x, y, n, () => ({ c: `rgba(240,240,230,${rnd(0.35, 0.75).toFixed(2)})`, s: rnd(1, 2.6), g: 0.035, drag: 0.95, decay: rnd(0.008, 0.016), ...o }), sp);
+  // dust that falls off the stroke where the chalk is, as it's drawn: pts are the stroke's corners in the mark's 0–100 box
+  const dustAlong = (c, pts, size, dur) => {
+    const map = ([x, y]) => [c.cx + (x - 50) * size / 100, c.cy + (y - 50) * size / 100], steps = 8;
+    for (let s = 0; s < pts.length - 1; s++) for (let i = 0; i < steps; i++) {
+      const k = i / steps, [x, y] = map([pts[s][0] + (pts[s + 1][0] - pts[s][0]) * k, pts[s][1] + (pts[s + 1][1] - pts[s][1]) * k]);
+      setTimeout(() => P({ x: x + rnd(-3, 3), y: y + rnd(-2, 4), vx: rnd(-0.3, 0.3), vy: rnd(0, 0.6), c: `rgba(240,240,230,${rnd(0.4, 0.8).toFixed(2)})`, s: rnd(0.8, 2), g: 0.06, drag: 0.97, decay: rnd(0.012, 0.022) }),
+        ((s + k) / (pts.length - 1)) * dur);
+    }
+  };
   T.chalk = (c) => {
-    const [ox, oy] = out(c), M = { w: 7, filter: ROUGH, op: 0.92 };
+    const [ox, oy] = out(c), size = 190, M = { w: 9, filter: CHALK, size, op: 0.95 };
     if (c.ease === 1) {
-      fly(c, [[0], [0.25, c.d[0] * 14 || -14, 0, 0, 1, 1, 0.8], [1, c.d[0] ? ox : -innerWidth * 1.2, 0, 0, 1, 1, 0]], 320, 'cubic-bezier(.45,0,.75,.45)');
-      // the eraser's wide smear of dust across the card
-      for (let i = 0; i < 6; i++) dust(c.rect.left + (c.rect.width * i) / 5, c.cy + rnd(-60, 60), 7, [0.2, 1.4], { c: 'rgba(230,230,220,.45)', s: rnd(2, 4) });
+      // the eraser sweeps across in the swipe's direction (left by default), the writing smears away under it, then the card drops
+      const { left, right, top, height, width } = c.rect, dir = c.d[0] > 0 ? 1 : -1, x0 = dir > 0 ? left - 40 : right + 40, span = width + 80, band = 64;
+      FX.effect(0.42, (k) => {
+        const cx = FX.ctx, e = Math.min(1, k / 0.55), x = x0 + dir * span * e, a = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
+        cx.globalAlpha = 0.16 * a; cx.fillStyle = '#e8e8de';   // the smear left behind
+        cx.fillRect(Math.min(x0, x), top, Math.abs(x - x0), height);
+        if (k < 0.6) { const g = cx.createLinearGradient(x - band, 0, x + band, 0);   // the felt pad itself, a soft pale band
+          g.addColorStop(0, 'rgba(232,232,222,0)'); g.addColorStop(0.5, 'rgba(232,232,222,.32)'); g.addColorStop(1, 'rgba(232,232,222,0)');
+          cx.globalAlpha = a; cx.fillStyle = g; cx.fillRect(x - band, top, band * 2, height); }
+      });
+      for (let i = 0; i < 7; i++) setTimeout(() => { const x = x0 + dir * span * (i / 6);
+        dust(x, top + height * rnd(0.2, 0.85), 6, [0.2, 1.2], { c: 'rgba(230,230,220,.5)', s: rnd(1.5, 3.5), g: 0.05 }); }, (i / 6) * 230);
+      fly(c, [[0], [0.55, dir * 6, 0, 0, 1, 1, 0.3], [1, dir * 10, innerHeight * 0.35, 0, 0.98, 0.98, 0]], 420, 'cubic-bezier(.45,0,.75,.45)');
       return;
     }
-    const tick = 'M22 56 L42 76 L82 22';
-    if (c.ease === 2) mark(c, ['M14 56 C24 44 34 44 40 56 S56 68 62 56 S78 44 86 56'], { ...M, w: 6, dur: 150 });
-    else if (c.ease === 3) mark(c, [tick], { ...M, dur: 120 });
-    else mark(c, [tick, 'M14 90 C40 86 62 86 88 88'], { ...M, dur: 170 });
-    fly(c, [[0], [0.3, c.d[0] * 6, c.d[1] * 6], [1, ox, oy, c.d[0] * 12, 1, 1, 0.2]], c.ease === 2 ? 360 : 320, 'cubic-bezier(.45,0,.75,.45)');
-    setTimeout(() => dust(c.cx + 30, c.cy - 34, c.ease === 2 ? 8 : c.ease === 4 ? 26 : 16), 100);
+    const tick = [[18, 56], [40, 80], [84, 18]], toD = (p) => 'M' + p.map((q) => q.join(' ')).join(' L');
+    if (c.ease === 2) { const w = [[12, 56], [26, 42], [40, 58], [54, 42], [68, 58], [82, 44], [90, 52]];
+      mark(c, ['M12 56 C20 40 32 40 40 56 S60 72 68 56 S84 42 90 50'], { ...M, w: 8, dur: 170 }); dustAlong(c, w, size, 170); }
+    else if (c.ease === 3) { mark(c, [toD(tick)], { ...M, dur: 140 }); dustAlong(c, tick, size, 140); }
+    else { mark(c, [toD(tick), 'M10 92 C38 88 64 88 92 90', 'M16 99 C40 96 62 96 86 98'], { ...M, dur: 210 }); dustAlong(c, tick, size, 110); }
+    const hold = c.ease === 2 ? 0.45 : c.ease === 4 ? 0.5 : 0.4;
+    fly(c, [[0], [hold, c.d[0] * 4, c.d[1] * 4], [1, ox, oy, c.d[0] * 8, 1, 1, 0.2]], c.ease === 4 ? 400 : 370, 'cubic-bezier(.45,0,.75,.45)');
   };
 
   // Blueprint: drafted — construction lines through the point, a compass circle, and a dead-straight exit
@@ -239,63 +263,75 @@ const AnswerFX = (() => {
     else fly(c, [[0], [0.2, 0, 2, 0, c.ease === 2 ? 0.975 : 0.96], [0.38, c.d[0] * 4, c.d[1] * 4, 0, 1], [1, ox, oy, c.d[0] * 6, 1, 1, 0.6]], c.ease === 4 ? 330 : 360, 'cubic-bezier(.5,0,.8,.5)');
   };
 
-  // Status: the panel locks on (corner brackets snap out), a scan sweeps it, and it shoots away;
-  // Again glitches red and collapses
+  // Status: the system window closes. It glows in the answer's colour, folds down to a bright line,
+  // and the line zips off in the swipe's direction shedding diamond sparks. Again glitches red and the line dies in place.
+  const tintTo = (c, col, frames, dur) => { const t = c.el.querySelector('.tint'); if (!t) return; t.style.background = col; t.animate(frames.map((o) => ({ opacity: o })), { duration: dur, fill: 'forwards' }); };
   T.status = (c) => {
-    const [ox, oy] = out(c), { left, top, right, bottom, width, height } = c.rect;
-    const brackets = (col, grow, dur = 0.35) => FX.effect(dur, (k) => {
-      const cx = FX.ctx, e = 1 - Math.pow(1 - k, 3), g = grow * e, L = 26;
-      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = 1 - k; cx.strokeStyle = col; cx.lineWidth = 2.5; cx.shadowColor = col; cx.shadowBlur = 10;
-      cx.beginPath();
-      for (const [x, y, sx, sy] of [[left - g, top - g, 1, 1], [right + g, top - g, -1, 1], [left - g, bottom + g, 1, -1], [right + g, bottom + g, -1, -1]]) {
-        cx.moveTo(x, y + sy * L); cx.lineTo(x, y); cx.lineTo(x + sx * L, y);
-      }
-      cx.stroke();
-    });
+    const { left, width, height } = c.rect, [ox, oy] = out(c), white = '#e3f3ff';
+    const line = (at, len, col, a0 = 1) => FX.effect(len, (k) => {   // the glow of the folded line, where it folds
+      const cx = FX.ctx; cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = (1 - k) * a0; cx.fillStyle = col; cx.shadowColor = col; cx.shadowBlur = 18;
+      cx.fillRect(left, c.cy - 2, width, 4);
+    }, at);
+    const sparks = (n, sp, rise) => spray(0, 0, n, () => ({ x: left + rnd(0, width), y: c.cy + rnd(-3, 3), kind: 'sq', c: pick([c.col, c.col, white]), s: rnd(3, 6), rot: 0.785, vr: rnd(-0.1, 0.1),
+      g: rise, drag: 0.93, decay: rnd(0.025, 0.04), glow: true }), sp);
     if (c.ease === 1) {
-      fly(c, [[0], [0.12, -10, 0, 0, 1, 1, 0.6], [0.24, 8, 0, 0, 1, 1, 1], [0.36, -4, 0, 0, 1, 1, 0.5], [0.55, 0, 0, 0, 1, 0.02, 1], [1, 0, 0, 0, 0, 0.02, 0]], 360, 'linear', '50% 50%');
-      FX.effect(0.3, (k) => { // red slices tearing across the panel
+      tintTo(c, c.col, [0, 0.3, 0.05, 0.35, 0.1, 0.4], 200);
+      const st = { easing: 'steps(1, end)' };
+      fly(c, [[0, 0, 0, 0, 1, 1, 1, st], [0.1, -10, 0, 0, 1, 1, 1, st], [0.2, 8, 0, 0, 1, 1, 1, st], [0.3, -5, 0, 0, 1, 1, 1, st],
+        [0.45, 0, 0, 0, 1, 1, 1, { easing: 'cubic-bezier(.6,0,.9,.4)' }], [0.75, 0, 0, 0, 1, 0.012, 1], [1, 0, 0, 0, 0.4, 0.012, 0]], 420, 'linear', '50% 50%');
+      FX.effect(0.22, (k) => { // red slices tearing across the panel
         const cx = FX.ctx; cx.globalCompositeOperation = 'lighter'; cx.fillStyle = c.col;
-        for (let i = 0; i < 5; i++) { cx.globalAlpha = (1 - k) * rnd(0.15, 0.4); cx.fillRect(left + rnd(-20, 20), top + rnd(0, height), width, rnd(2, 10)); }
+        for (let i = 0; i < 5; i++) { cx.globalAlpha = (1 - k) * rnd(0.15, 0.4); cx.fillRect(left + rnd(-20, 20), c.rect.top + rnd(0, height), width, rnd(2, 10)); }
       });
-      brackets(c.col, -10, 0.3);
+      line(0.3, 0.2, c.col, 0.8);
       return;
     }
-    brackets(c.col, c.ease === 2 ? 6 : c.ease === 4 ? 28 : 16);
-    FX.effect(0.2, (k) => { // the scan line sweeping down the panel
-      const cx = FX.ctx, y = top + height * k, g = cx.createLinearGradient(0, y - 40, 0, y + 4);
-      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, c.col);
-      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = 0.5 * (1 - k * 0.5); cx.fillStyle = g; cx.fillRect(left, y - 40, width, 44);
-    });
-    fly(c, [[0], [0.28, 0, 0, 0, 1.02, 1.02], [1, ox, oy, 0, 0.7, 0.7, 0]], c.ease === 4 ? 300 : c.ease === 2 ? 340 : 320, 'cubic-bezier(.6,0,.4,1)');
-    const n = c.ease === 2 ? 6 : c.ease === 4 ? 26 + c.combo : 14 + c.combo;
-    spray(c.x, c.y, n, () => ({ kind: 'sq', c: pick([c.col, c.col, '#e3f3ff']), s: rnd(3, 6), rot: 0.785, vr: rnd(-0.1, 0.1), g: c.ease === 4 ? -0.08 : 0, drag: 0.93, decay: rnd(0.02, 0.035), glow: true }), [1.5, c.ease === 4 ? 7 : 5]);
+    const fold = c.ease === 2 ? 0.5 : 0.4, dur = c.ease === 4 ? 360 : c.ease === 2 ? 400 : 380;
+    tintTo(c, c.col, [0, c.ease === 2 ? 0.3 : 0.55, 0.8], dur * fold);
+    fly(c, [[0, 0, 0, 0, 1, 1, 1, { easing: 'cubic-bezier(.6,0,.4,1)' }], [fold, 0, 0, 0, 1.01, 0.012], [1, ox, oy, 0, c.d[1] ? 0.4 : 1, 0.012, c.ease === 2 ? 0 : 1]], dur, 'cubic-bezier(.55,0,.9,.6)', '50% 50%');
+    const at = (dur * fold) / 1000;
+    line(at - 0.04, 0.22, c.col, c.ease === 2 ? 0.5 : 1);
+    setTimeout(() => {
+      if (c.ease === 2) { sparks(5, [0.5, 1.5], 0); return; }
+      sparks(c.ease === 4 ? 26 + c.combo : 14 + c.combo, [1, c.ease === 4 ? 5 : 3.5], c.ease === 4 ? -0.06 : 0);
+      if (c.ease === 4) ring(c.cx, c.cy, c.col, 120, 0.4, 2);
+    }, dur * fold - 20);
   };
 
-  // LCD: everything moves in chunky steps; a pixel icon pops up on the screen and breaks apart
+  // LCD: a pixel screen doesn't tilt. The card snaps straight, a pixel icon blinks up on it, and it steps
+  // off in a few chunky jumps; Again's cross blinks and the screen goes blank. Nothing is left over the next card.
   const ICONS = {
-    1: ['X...X', '.X.X.', '..X..', '.X.X.', 'X...X'],
-    2: ['.....', '.....', 'XXXXX', '.....', '.....'],
-    3: ['....X', '...X.', 'X.X..', '.X...', '.....'],
-    4: ['..X..', '.XXX.', 'XXXXX', '.XXX.', '..X..'],
+    1: ['X.....X', '.X...X.', '..X.X..', '...X...', '..X.X..', '.X...X.', 'X.....X'],
+    2: ['.......', '.......', '.......', 'XXXXXXX', '.......', '.......', '.......'],
+    3: ['.......', '......X', '.....X.', 'X...X..', '.X.X...', '..X....', '.......'],
+    4: ['...X...', '..XXX..', 'XXXXXXX', '.XXXXX.', '..XXX..', '.XX.XX.', 'X.....X'],
   };
   T.lcd = (c) => {
-    const [ox, oy] = out(c), q = 8, ink = cssVar('--text') || '#1e3412', rows = ICONS[c.ease];
-    const st = { easing: 'steps(1, end)' };   // blinks off and on twice, then it's gone
-    if (c.ease === 1) fly(c, [[0, 0, 0, 0, 1, 1, 1, st], [0.2, 0, 0, 0, 1, 1, 0, st], [0.4, 0, 0, 0, 1, 1, 1, st], [0.6, 0, 0, 0, 1, 1, 0, st], [0.8, 0, 0, 0, 1, 1, 1, st], [1, 0, 0, 0, 1, 1, 0]], 360, 'linear');
-    else fly(c, [[0], [1, ox, oy, 0, 1, 1, 1]], c.ease === 4 ? 260 : c.ease === 2 ? 320 : 280, 'steps(5, end)');
-    const x0 = Math.round((c.cx - 2.5 * q * 2) / q) * q, y0 = Math.round((c.cy - 2.5 * q * 2) / q) * q;
-    rows.forEach((row, j) => [...row].forEach((ch, i) => {
-      if (ch !== 'X') return;
-      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {   // each icon pixel is 2×2 screen pixels
-        const hold = 8 + j, dx = i - 2, dy = j - 2;
-        P({ kind: 'sq', snap: q, s: q - 1, flat: true, c: ink, x: x0 + (i * 2 + a) * q, y: y0 + (j * 2 + b) * q, g: 0, drag: 1, decay: 1 / 32,
-          step: (p) => { if (p.f === hold) { p.vx = dx * 1.6 + rnd(-1, 1); p.vy = c.ease === 4 ? dy * 1.6 - 3 : dy * 1.2 - 1; p.g = c.ease === 4 ? 0.05 : 0.35; p.drag = 0.97; } } });
-      }
-    }));
+    const ink = cssVar('--text') || '#1e3412', q = 13, rows = ICONS[c.ease], n = rows.length;
+    const svg = document.createElementNS(SVGNS, 'svg');
+    // on a little framed panel in the screen's own colour, so it reads clearly over the card's text
+    const bg = getComputedStyle(c.el).backgroundColor || '#9bb43a';
+    svg.setAttribute('class', 'amark lcd'); svg.setAttribute('viewBox', `-1.6 -1.6 ${n + 3.2} ${n + 3.2}`); svg.style.width = svg.style.height = (n + 3.2) * q + 'px';
+    svg.innerHTML = `<rect x="-1.2" y="-1.2" width="${n + 2.4}" height="${n + 2.4}" fill="${bg}" stroke="${ink}" stroke-width=".4"/>` + rows.map((r, j) => [...r].map((ch, i) => (ch === 'X' ? `<rect x="${i}" y="${j}" width=".9" height=".9" fill="${ink}"/>` : '')).join('')).join('');
+    c.el.appendChild(svg);
+    const st = { easing: 'steps(1, end)' };
+    svg.animate([{ opacity: 0, ...st }, { opacity: 1, offset: 0.25, ...st }, { opacity: c.ease === 1 ? 0 : 1, offset: 0.5, ...st }, { opacity: 1, offset: 0.75 }, { opacity: 1 }], { duration: 160, fill: 'forwards' });
+    c.base = '';   // snaps straight
+    if (c.ease === 1) {
+      fly(c, [[0, 0, 0, 0, 1, 1, 1, st], [0.45, 0, 0, 0, 1, 1, 0, st], [0.6, 0, 0, 0, 1, 1, 1, st], [0.8, 0, 0, 0, 1, 1, 0, st], [1, 0, 0, 0, 1, 1, 0]], 380, 'linear');
+      return;
+    }
+    // straight, then off in 4 jumps
+    const [ox, oy] = out(c), hold = c.ease === 2 ? 0.48 : 0.42;
+    fly(c, [[0, 0, 0, 0, 1, 1, 1, st], [hold, 0, 0, 0, 1, 1, 1, { easing: 'steps(4, end)' }], [1, ox, oy]], c.ease === 4 ? 320 : 360, 'steps(4, end)');
+    if (c.ease === 2) return;
+    // a few pixels spark off the icon's corners, in steps, and are gone at once
+    const x0 = c.cx, y0 = c.cy, k = c.ease === 4 ? 10 : 6;
+    setTimeout(() => { for (let i = 0; i < k; i++) { const a = (i / k) * 6.283 + 0.4;
+      P({ kind: 'sq', snap: 6, s: 5, flat: true, c: ink, x: x0 + Math.cos(a) * 80, y: y0 + Math.sin(a) * 80, vx: Math.cos(a) * 3, vy: Math.sin(a) * 3, g: 0, drag: 1, decay: 1 / 14 }); } }, 90);
   };
 
-  // Cork: the sticky note is unpinned and flutters off the board; Again screws it up into a ball
+  // Cork: the sticky note is unpinned and flutters off the board; Again comes loose at one corner, swings and drops
   T.cork = (c) => {
     const [ox, oy] = out(c), { top } = c.rect;
     c.el.classList.add('unpin');
@@ -306,7 +342,9 @@ const AnswerFX = (() => {
       P({ kind: 'dot', c: cols[0] || '#ff9a8a', s: 4, x: c.cx - 3, y: pinY - 3, vx, vy, g: 0.6, drag: 0.99, decay: 0.02 });
     };
     if (c.ease === 1) {
-      fly(c, [[0], [0.4, 0, 30, -40, 0.42, 0.42, 1, { borderRadius: '42%' }], [1, c.d[0] * innerWidth * 0.4, innerHeight, -180, 0.22, 0.22, 1, { borderRadius: '50%' }]], 420, 'cubic-bezier(.4,0,.9,.5)', '50% 50%');
+      // the pin comes out and the note, still stuck at one top corner, swings down from it and then drops off the board
+      const side = c.d[0] > 0 ? -1 : 1;   // swiped left: it hangs from its top-right corner
+      fly(c, [[0, 0, 0, 0, 1, 1, 1, { easing: 'cubic-bezier(.3,0,.5,1)' }], [0.42, 0, 0, -side * 28], [0.55, 0, 0, -side * 22, 1, 1, 1, { easing: 'cubic-bezier(.5,0,.9,.6)' }], [1, side * -30, innerHeight * 1.05, -side * 38]], 460, 'linear', side > 0 ? '100% 0' : '0 0');
       pin(rnd(-2, 2), -6);
       return;
     }
@@ -330,8 +368,8 @@ const AnswerFX = (() => {
         d: DIR[dir] || [0, -1], ease, col: cssVar('--' + NAME[ease]), combo: Math.min(combo, 40), heat: Math.min(combo, 30) / 30 };
       if (reduced.matches) { el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }); if (ease === 1) flash('again'); }
       else (T[theme] || T.classic)(c);
-      // gone in well under half a second whatever happens (a theme's exit is at most ~420 ms)
-      setTimeout(() => el.remove(), 460);
+      // gone in well under half a second whatever happens (a theme's exit is at most ~460 ms)
+      setTimeout(() => el.remove(), 500);
     },
     themes: Object.keys(T),
   };
