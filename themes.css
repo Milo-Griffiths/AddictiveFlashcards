@@ -269,21 +269,17 @@ html[data-theme=graphite] .repopt, html[data-theme=graphite] .hrow, html[data-th
 
 /* --------------------------------------------------------------------------
    Light themes: streak milestones and losses sit on a pale halo instead of a
-   dark one, the bright tier lettering gets an inked edge, and the caption is
-   in ink so it reads on paper. The fireworks themselves are unchanged.
+   dark one (the lettering itself is in streak.css).
    -------------------------------------------------------------------------- */
 :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #mile::before, :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost::before {
   background: radial-gradient(closest-side, color-mix(in srgb, var(--card) 92%, transparent), color-mix(in srgb, var(--card) 55%, transparent) 60%, transparent);
 }
-:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #mile b { filter: brightness(.7) saturate(1.8) drop-shadow(0 1px 0 rgba(20,20,30,.55)); }
-:root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #mile small { color: var(--text); text-shadow: none; }
 :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost .num b { color: var(--text); text-shadow: 0 2px 10px rgba(var(--again-rgb),.35); }
 :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost small { color: var(--again); }
 :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost.l-glass .num b, :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost.l-fallen .num b { color: #2a3a5a; }
 :root:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) #lost.l-implode .num b { color: #3a2a6a; }
-html[data-theme=paper] #mile b { font-family: "Newsreader", Georgia, serif; font-style: italic; }
-html[data-theme=paper] #mile small, html[data-theme=paper] #lost small { font-family: "Courier Prime", monospace; }
-html[data-theme=print] #mile b, html[data-theme=print] #lost .num b { font-stretch: 112%; font-weight: 900; }
+html[data-theme=paper] #lost small { font-family: "Courier Prime", monospace; }
+html[data-theme=print] #lost .num b { font-stretch: 112%; font-weight: 900; }
 @font-face { font-family: "Patrick Hand"; font-weight: 400; font-display: swap; src: url(fonts/patrick-hand-400.woff2) format("woff2"); }
 @font-face { font-family: "Shantell Sans"; font-weight: 400 700; font-display: swap; src: url(fonts/shantell-sans-400-700.woff2) format("woff2"); }
 @font-face { font-family: "Fraunces"; font-weight: 400 800; font-display: swap; src: url(fonts/fraunces-400-800.woff2) format("woff2"); }
