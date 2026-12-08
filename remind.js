@@ -168,7 +168,7 @@ $('#rCopy').onclick = async () => {
 $('#rPreview').onclick = async () => {
   const msg = reminderText(snapshot());
   const reg = await navigator.serviceWorker.ready;
-  reg.showNotification(msg.title, { body: msg.body, tag: 'flow-remind', icon: 'icons/icon-192.png' }).catch(() => {});
+  reg.showNotification(msg.title, { body: msg.body, tag: 'flow-remind', icon: 'icons/card-192.png' }).catch(() => {});
   toast(`${msg.title} · ${msg.body}`);
 };
 const openSheetBase = openSheet;
