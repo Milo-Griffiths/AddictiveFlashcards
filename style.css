@@ -907,3 +907,12 @@ svg .if { transition: opacity .18s; }
 /* the strip under the iPhone status bar (black-translucent): the header's own colour, or --bar-bg where the
    header is light, since iOS always draws the clock and battery in white there */
 #top::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--safe-t); background: var(--bar-bg, transparent); pointer-events: none; }
+
+/* answer animations (answer.js): marks drawn on the leaving card */
+.amark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; overflow: visible;
+  fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.astamp { position: absolute; left: 50%; top: 50%; z-index: 6; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--r)); opacity: 0;
+  padding: 4px 14px 2px; border: 5px solid currentColor; border-radius: 4px; mix-blend-mode: multiply;
+  font: 900 46px/1 "Archivo", "Helvetica Neue", sans-serif; font-stretch: 112%; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+  -webkit-mask-image: radial-gradient(circle at 30% 40%, #000 55%, rgba(0,0,0,.75) 75%, #000 90%); }
+html[data-theme=cork] .card.unpin::before { visibility: hidden; }

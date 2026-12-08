@@ -243,6 +243,8 @@ html[data-theme=graphite] {
 }
 html[data-theme=graphite] #combo[data-heat=warm] { color: #f5a07f; }
 html[data-theme=graphite] #combo[data-heat=hot] { color: #ff8fb0; }
+html[data-theme=graphite] #flash.again { background: radial-gradient(ellipse at center, transparent 55%, rgba(232,106,106,.18) 100%); }
+html[data-theme=graphite] body:has(#flash.again) #stage { animation: none; }   /* the quiet theme: no shake on a miss */
 html[data-theme=graphite] body { font-family: "IBM Plex Sans", -apple-system, system-ui, sans-serif; }
 html[data-theme=graphite] .pill { font-weight: 500; }
 html[data-theme=graphite] .pill.ok i { box-shadow: none; }
