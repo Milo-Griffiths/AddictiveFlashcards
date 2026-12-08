@@ -1360,27 +1360,18 @@ function answer(ease, dir, px, py) {
   persist();
 
   // feedback
-  const W = innerWidth, H = innerHeight;
-  const x = px ?? W / 2, y = py ?? H / 2;
   if (ease === 1) {
-    FX.shatter(x, y); flash('again'); haptic(2);
+    haptic(2);
     if (broke < 10) SFX.again();   // a big lost streak has its own, heavier sound
-    if (broke) comboBreak(broke);
-  } else {
-    reward(ease, x, y);
-    if (broke) comboBreak(broke);
-  }
+  } else reward(ease);
+  if (broke) comboBreak(broke);
   showCombo();
 
-  // fly out
-  el.classList.remove('arrive');   // graded before it finished arriving: let the fly-out take over
-  const off = OFF(dir);
-  el.style.transition = 'transform .28s cubic-bezier(.4,0,.6,1), opacity .28s';
-  el.style.transform = `translate(${off[0]}px, ${off[1]}px) rotate(${off[2]}deg)`;
-  el.style.opacity = '0';
+  // fly out, in the theme's own style (answer.js): the card's exit, a mark on it and its particles
+  el.classList.remove('arrive', 'flip');   // graded before it finished arriving: let the fly-out take over
   $('#fly').appendChild(el);   // keeps flying while the stage is rebuilt underneath it
+  AnswerFX.play(el, ease, dir, px, py, combo);
   cur = null; curEl = null; nextEl = null;
-  setTimeout(() => el.remove(), 320);
   render(true, true);
 
   // Missed it? Show the explanation straight away (Settings → Show explanation automatically).
@@ -1482,12 +1473,8 @@ function tierOf(c) {
   const [kind, name] = TIERS[c - lap * 50];
   return { kind, name: lap ? `${name} ${'+'.repeat(Math.min(lap, 3))}` : name, power: 1 + lap, rank: (c - lap * 50) / 5 };
 }
-function reward(ease, x, y) {
+function reward(ease) {   // the burst itself is the theme's (answer.js)
   const c = combo;
-  const power = 1 + Math.min(c, 40) / 18;
-  const n = 24 + Math.min(c, 40) * 4;
-  FX.burst(x, y, n, COLOR[ease], power, c >= 3 ? 0.25 + Math.min(c, 20) / 40 : 0);
-  if (c >= 3) FX.wave(x, y, '#ffd75e', 60 + c * 4, 0.35);
   SFX.good(ease, c);
   haptic(c >= 5 ? 2 : 1);
   const t = tierOf(c);
@@ -2563,8 +2550,8 @@ const FX = (() => {
       }
       p.rot += p.vr;
       if (p.step && p.step(p) === false) { P.splice(i, 1); continue; }
-      cx.globalCompositeOperation = p.glow ? 'lighter' : 'source-over';
-      cx.globalAlpha = Math.min(1, p.life * 1.4) * (p.alpha || 1);
+      cx.globalCompositeOperation = p.blend || (p.glow ? 'lighter' : 'source-over');
+      cx.globalAlpha = p.flat ? 1 : Math.min(1, p.life * 1.4) * (p.alpha || 1);
       const col = p.cs ? p.cs[Math.min(p.cs.length - 1, ((1 - p.life) * p.cs.length) | 0)] : p.c;
       cx.fillStyle = col;
       if (p.trail) { // a streak behind it, for comets, meteors and rockets
@@ -2581,6 +2568,11 @@ const FX = (() => {
         if (p.kind === 'shard') { cx.beginPath(); cx.moveTo(-p.s, -p.s * 0.6); cx.lineTo(p.s, -p.s * 0.2); cx.lineTo(-p.s * 0.2, p.s); cx.closePath(); cx.fill(); }
         else cx.fillRect(-p.s, -p.s * 0.45, p.s * 2, p.s * 0.9);
         cx.restore();
+      } else if (p.kind === 'sq') { // a square: a pixel snapped to the screen's grid (LCD), or a spinning diamond
+        if (p.snap) { const q = p.snap; cx.fillRect(Math.round(p.x / q) * q, Math.round(p.y / q) * q, p.s, p.s); }
+        else { cx.save(); cx.translate(p.x, p.y); cx.rotate(p.rot); const r = p.s * (0.5 + p.life * 0.5); cx.fillRect(-r / 2, -r / 2, r, r); cx.restore(); }
+      } else if (p.kind === 'txt') { // a character (terminal glyphs)
+        cx.font = p.font; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(p.t, p.x, p.y);
       } else if (p.kind === 'star') {
         const r = p.s * (0.5 + p.life * 0.5) * (0.7 + 0.3 * Math.sin(p.rot * 4));
         cx.fillRect(p.x - r * 2, p.y - 0.6, r * 4, 1.2); cx.fillRect(p.x - 0.6, p.y - r * 2, 1.2, r * 4);
@@ -2594,6 +2586,7 @@ const FX = (() => {
     if (!raf) cx.clearRect(0, 0, W, H);
   }
   return {
+    add, effect, ctx: cx,   // for the per-theme answer animations (answer.js)
     // celebratory burst; `gold` (0..1) mixes in gold glitter as the streak grows
     burst(x, y, n, color, power = 1, gold = 0) {
       for (let i = 0; i < n; i++) {
