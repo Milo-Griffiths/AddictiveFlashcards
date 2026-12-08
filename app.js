@@ -1838,11 +1838,12 @@ const Hap = (() => {
 // for losses) and rings into one shared room reverb, so sounds overlap into each other instead of
 // clashing. Answers climb the scale one step per card in a row.
 const SFX = (() => {
-  let ac, out, wet;
+  let ac, out, wet, ret;
+  let kit = {};   // the theme's sound kit (KITS below)
   const PENTA = [0, 2, 4, 7, 9];
-  const C = (k) => 261.63 * Math.pow(2, k / 12);   // semitones above middle C
+  const C = (k) => 261.63 * Math.pow(2, (k + (kit.key || 0)) / 12);   // semitones above middle C (moved into the theme's key)
   // step i of C pentatonic from C4: 0 = C4, 5 = C5, 9 = A5
-  const note = (i) => C(PENTA[i % 5] + 12 * Math.floor(i / 5));
+  const note = (i) => C((kit.scale || PENTA)[i % 5] + 12 * Math.floor(i / 5));
   // iOS stops Web Audio in two ways: 'suspended', and Safari's own 'interrupted' (after a call, Siri,
   // a notification, another app's audio, or locking the phone). Any non-running state is resumed, a
   // context that still won't run is thrown away and rebuilt, and coming back from the background always
@@ -1869,12 +1870,12 @@ const SFX = (() => {
       out = ac.createGain(); out.gain.value = 0.9;
       out.connect(top).connect(comp).connect(ac.destination);
       wet = ac.createGain(); wet.gain.value = 1;
-      const rv = ac.createConvolver(), ret = ac.createGain();
-      rv.buffer = room(ac); ret.gain.value = 0.42;
+      const rv = ac.createConvolver(); ret = ac.createGain();
+      rv.buffer = room(ac); ret.gain.value = kit.wet ?? 0.42;
       wet.connect(rv).connect(ret).connect(out);
     } catch { ac = null; }
   }
-  function drop() { const a = ac; ac = null; out = null; wet = null; if (a) a.close().catch(() => {}); }
+  function drop() { const a = ac; ac = null; out = null; wet = null; ret = null; if (a) a.close().catch(() => {}); }
   function ctx() {
     if (!cfg.sound) return null;
     if (ac && (stale || ac.state === 'closed')) drop();
@@ -1901,40 +1902,51 @@ const SFX = (() => {
     node.connect(out);
     if (send && wet) { const sg = a.createGain(); sg.gain.value = send; node.connect(sg).connect(wet); }
   }
+  // a pulse wave of the given duty cycle (0.125 / 0.25 / 0.5), the chiptune sound; cached per context
+  function pulse(a, d) {
+    a.__pw = a.__pw || {};
+    if (!a.__pw[d]) {
+      const n = 40, re = new Float32Array(n), im = new Float32Array(n);
+      for (let i = 1; i < n; i++) re[i] = (2 / (i * Math.PI)) * Math.sin(i * Math.PI * d);
+      a.__pw[d] = a.createPeriodicWave(re, im);
+    }
+    return a.__pw[d];
+  }
   // a plain oscillator with a clean attack and an exponential tail
   function tone(f, { t = 0, dur = 0.2, type = 'sine', vol = 0.2, to = null, attack = 0.004, filter = null, send = 0, pan = 0 } = {}) {
     const a = ctx(); if (!a) return;
     const s = a.currentTime + t, o = a.createOscillator(), g = a.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, s);
+    if (type.startsWith('pulse')) o.setPeriodicWave(pulse(a, +type.slice(5) / 100)); else o.type = type;
+    o.frequency.setValueAtTime(f, s);
     if (to) o.frequency.exponentialRampToValueAtTime(to, s + dur);
-    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
     let node = o;
     if (filter) { const fl = a.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = filter; node.connect(fl); node = fl; }
     node.connect(g); route(a, g, pan, send); o.start(s); o.stop(s + dur + 0.05);
   }
   // a soft wooden mallet (marimba-ish): a round fundamental, a quick bright overtone and a tiny knock
-  function mallet(f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.18, pan = 0 } = {}) {
+  function malletC(f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.18, pan = 0 } = {}) {
     tone(f, { t, dur, vol, attack: 0.003, send, pan });
     tone(f * 3.93, { t, dur: dur * 0.16, vol: vol * 0.22 * bright, attack: 0.002, send: send * 0.5, pan });
     tone(f * 2, { t, dur: 0.035, type: 'triangle', vol: vol * 0.18 * bright, attack: 0.001, pan });
   }
   // a glassy chime: FM with a bright metallic attack that melts into a pure ringing tone
-  function chime(f, { t = 0, dur = 1.3, vol = 0.08, send = 0.45, pan = 0, ratio = 3.5, depth = 1.1 } = {}) {
+  function chimeC(f, { t = 0, dur = 1.3, vol = 0.08, send = 0.45, pan = 0, ratio = 3.5, depth = 1.1 } = {}) {
     const a = ctx(); if (!a) return;
     const s = a.currentTime + t, o = a.createOscillator(), m = a.createOscillator(), mg = a.createGain(), g = a.createGain();
     o.frequency.value = f; m.frequency.value = f * ratio;
     mg.gain.setValueAtTime(f * depth, s); mg.gain.exponentialRampToValueAtTime(f * 0.01, s + Math.min(0.5, dur * 0.4));
     m.connect(mg).connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
     o.connect(g); route(a, g, pan, send);
     o.start(s); m.start(s); o.stop(s + dur + 0.05); m.stop(s + dur + 0.05);
   }
   // a warm pad chord: two gently detuned triangles per note, swelling in and fading out through a soft filter
-  function pad(ks, { t = 0, dur = 2, vol = 0.04, attack = 0.35, cutoff = 1700, send = 0.55, lift = 0 } = {}) {
+  function padC(ks, { t = 0, dur = 2, vol = 0.04, attack = 0.35, cutoff = 1700, send = 0.55, lift = 0 } = {}) {
     const a = ctx(); if (!a) return;
     const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter();
     fl.type = 'lowpass'; fl.frequency.setValueAtTime(cutoff * 0.5, s); fl.frequency.linearRampToValueAtTime(cutoff, s + attack); fl.Q.value = 0.6;
-    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
     fl.connect(g); route(a, g, 0, send);
     ks.forEach((k, j) => [-5, 5].forEach((cents, side) => {
       const o = a.createOscillator(), p = a.createStereoPanner ? a.createStereoPanner() : null;
@@ -1944,22 +1956,28 @@ const SFX = (() => {
     }));
   }
   // a round low thump that gives weight without a harsh hit
-  function thump({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) {
+  function thumpC({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) {
     tone(f * 2.2, { t, dur, vol, to: f * 0.6, attack: 0.003 });
     noise({ t, dur: 0.05, vol: vol * 0.15, f: 1400 });
   }
+  // the voices everything plays on, swapped by the theme's kit
+  const mallet = (f, o) => (kit.mallet || malletC)(f, o || {});
+  const chime = (f, o) => (kit.chime || chimeC)(f, o || {});
+  const pad = (ks, o) => (kit.pad || padC)(ks, o || {});
+  const thump = (o) => (kit.thump || thumpC)(o || {});
   // filtered noise: the "air" of a whoosh, a rumble, rain or embers. Kept quiet and filtered.
   let nbuf = null;
   function noise({ t = 0, dur = 0.4, vol = 0.05, type = 'lowpass', f = 1200, to = null, q = 0.7, attack = 0.01, send = 0, pan = 0 } = {}) {
     const a = ctx(); if (!a) return;
+    vol *= kit.air ?? 1;
     if (!nbuf || nbuf.sampleRate !== a.sampleRate) {
       nbuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
       const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     }
     const s = a.currentTime + t, src = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain();
-    src.buffer = nbuf; src.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f, s);
+    src.buffer = nbuf; src.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.value = f; fl.frequency.setValueAtTime(f, s);
     if (to) fl.frequency.exponentialRampToValueAtTime(to, s + dur);
-    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
     src.connect(fl).connect(g); route(a, g, pan, send); src.start(s, Math.random()); src.stop(s + dur + 0.05);
   }
   const spread = (j, n) => n > 1 ? (j / (n - 1) - 0.5) * 0.6 : 0;   // an arpeggio drifts left to right
@@ -1974,7 +1992,7 @@ const SFX = (() => {
     const sparkle = [24, 28, 31, 36, 31, 40];
     for (let j = 0; j < Math.min(2 + tier, sparkle.length); j++) chime(C(sparkle[j] + lift), { t: land + 0.08 + j * 0.085, dur: 1.1, vol: 0.04, pan: spread(j, 6) });
   }
-  return {
+  const base = {
     unlock() { ctx(); },
     // a swipe passing the point where it will count: a tiny wooden tick
     tick() { mallet(C(24), { dur: 0.06, vol: 0.08, bright: 0.5, send: 0 }); },
@@ -2099,6 +2117,380 @@ const SFX = (() => {
     // exam date saved: two chimes a fifth apart, like a confirmation
     set() { chime(C(12), { dur: 0.9, vol: 0.07 }); chime(C(19), { t: 0.09, dur: 1.1, vol: 0.07 }); },
   };
+
+  /* ---------- a sound kit per theme ----------
+     Every theme plays the same moments in the same shape (a step up the scale per card in a row, a
+     soft miss, bigger milestones, heavier losses), but on its own instruments. A kit can swap the four
+     voices (mallet, chime, pad, thump), move the key, change how much room reverb there is, scale the
+     noise, and replace particular moments (`over`) with its own sound effects. Classic is the default. */
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  // small sound effects the kits are built from
+  const click = (t = 0, vol = 0.05, f = 5000) => noise({ t, dur: 0.012, vol, type: 'highpass', f, attack: 0.001 });
+  // paper: a page turning, a flutter of air that ends in a soft flap
+  function flip(t = 0, vol = 0.05) {
+    for (let j = 0; j < 5; j++) noise({ t: t + j * 0.028, dur: 0.05, vol: vol * (0.5 + j * 0.12), type: 'bandpass', f: 1400 + j * 350, q: 0.9, attack: 0.008, pan: -0.25 + j * 0.12 });
+    noise({ t: t + 0.15, dur: 0.12, vol: vol * 1.1, f: 900, to: 300, attack: 0.004 });
+  }
+  // pencil: a few quick grainy strokes
+  function scratch(t = 0, n = 3, vol = 0.04, gap = 0.06) {
+    for (let j = 0; j < n; j++) noise({ t: t + j * gap + rnd(0, 0.012), dur: rnd(0.035, 0.06), vol: vol * rnd(0.7, 1), type: 'bandpass', f: rnd(3200, 4600), q: 2.2, attack: 0.006 });
+  }
+  // a pencil tick mark: a short stroke down and a longer one up
+  function check(t = 0, vol = 0.04) {
+    noise({ t, dur: 0.04, vol: vol * 0.8, type: 'bandpass', f: 3000, to: 2400, q: 2, attack: 0.005 });
+    noise({ t: t + 0.05, dur: 0.09, vol, type: 'bandpass', f: 3400, to: 4400, q: 2, attack: 0.008 });
+  }
+  // typewriter: one key striking the platen
+  function clack(t = 0, vol = 0.09, low = 1) {
+    noise({ t, dur: 0.018, vol, type: 'bandpass', f: 3200, q: 1.1, attack: 0.001 });
+    noise({ t: t + 0.004, dur: 0.05, vol: vol * 0.6 * low, type: 'bandpass', f: 900, q: 1.4, attack: 0.002 });
+    tone(150 * low, { t, dur: 0.05, vol: vol * 0.8, to: 90, attack: 0.002 });
+  }
+  // typewriter: the carriage return, a ratchet that speeds up, then the end stop
+  function carriage(t = 0) {
+    noise({ t, dur: 0.38, vol: 0.025, type: 'bandpass', f: 700, to: 1800, q: 1.5, attack: 0.05 });
+    for (let j = 0; j < 9; j++) click(t + 0.36 * Math.sqrt(j / 9), 0.02, 3500);
+    clack(t + 0.4, 0.1, 0.8);
+  }
+  // typewriter: the little bell near the end of a line
+  const ding = (t = 0, f = C(31), vol = 0.06) => { tone(f, { t, dur: 1.1, vol, send: 0.3 }); tone(f * 2.76, { t, dur: 0.25, vol: vol * 0.3, send: 0.3 }); };
+  // chalk: a stick of chalk tapping the board
+  function tap(t = 0, vol = 0.07) {
+    noise({ t, dur: 0.02, vol, type: 'bandpass', f: 2400, q: 2.5, attack: 0.001 });
+    tone(180, { t, dur: 0.06, vol: vol * 0.7, to: 120, attack: 0.002 });
+  }
+  // chalk: a stroke across the board, slightly gritty
+  function stroke(t = 0, dur = 0.18, vol = 0.04) {
+    for (let j = 0; j < Math.round(dur / 0.018); j++) noise({ t: t + j * 0.018, dur: 0.03, vol: vol * rnd(0.5, 1), type: 'bandpass', f: rnd(2600, 3800), q: 3, attack: 0.004 });
+  }
+  // a soft rub (chalk eraser) or a crumple of paper (cork)
+  function rub(t = 0, dur = 0.35, vol = 0.05, f = 700) {
+    for (let j = 0; j < 6; j++) noise({ t: t + j * dur / 6, dur: dur / 4, vol: vol * rnd(0.6, 1), type: 'bandpass', f: f * rnd(0.8, 1.3), q: 1.5, attack: dur / 14 });
+  }
+  function rustle(t = 0, dur = 0.3, vol = 0.035) {
+    for (let j = 0; j < Math.round(dur / 0.022); j++) noise({ t: t + rnd(0, dur), dur: rnd(0.02, 0.05), vol: vol * rnd(0.4, 1), type: 'bandpass', f: rnd(1800, 5200), q: 1.4, attack: 0.004, pan: rnd(-0.3, 0.3) });
+  }
+  // cork: a push pin going into the board
+  function pin(t = 0, vol = 0.07) {
+    click(t, vol * 0.6, 6000);
+    noise({ t: t + 0.004, dur: 0.05, vol: vol * 0.5, type: 'bandpass', f: 1100, q: 2, attack: 0.002 });
+    tone(240, { t: t + 0.004, dur: 0.06, vol: vol * 0.6, to: 130, attack: 0.002 });
+  }
+  // cork: a sticky note peeling off
+  function peel(t = 0, vol = 0.04) {
+    noise({ t, dur: 0.22, vol, type: 'bandpass', f: 900, to: 3600, q: 1.2, attack: 0.03 });
+    for (let j = 0; j < 6; j++) click(t + 0.03 + j * 0.03 + rnd(0, 0.01), vol * 0.35, 4000);
+  }
+  // letterpress: the press coming down on the card
+  function press(t = 0, vol = 0.14) {
+    thumpC({ t, f: 34, vol, dur: 0.35 });
+    noise({ t, dur: 0.1, vol: vol * 0.35, f: 700, to: 200, attack: 0.002 });
+    noise({ t: t + 0.12, dur: 0.12, vol: vol * 0.15, type: 'bandpass', f: 1600, q: 1, attack: 0.03 });   // the card lifting off
+  }
+  // chiptune: a narrow pulse wave, the sound of an old handheld
+  const blip = (f, o = {}) => tone(f, { dur: 0.09, type: 'pulse25', vol: 0.06, attack: 0.002, ...o });
+  // misregistered print: the same voice twice, a hair apart in time and pitch, like two ink layers
+  const twice = (voice) => (f, o = {}) => { voice(f, o); voice(f * 1.008, { ...o, t: (o.t || 0) + 0.014, vol: (o.vol || 0.2) * 0.45, pan: -(o.pan || 0) - 0.3 }); };
+
+  // status window: a dark synth pad (detuned saws under a soft filter, with a sub an octave down)
+  function synthPad(ks, { t = 0, dur = 2, vol = 0.04, attack = 0.35, cutoff = 1300, send = 0.5, lift = 0 } = {}) {
+    const a = ctx(); if (!a) return;
+    const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter();
+    fl.type = 'lowpass'; fl.Q.value = 0.8; fl.frequency.setValueAtTime(cutoff * 0.4, s); fl.frequency.linearRampToValueAtTime(cutoff, s + attack + 0.2);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol * 0.7, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    fl.connect(g); route(a, g, 0, send);
+    ks.forEach((k, j) => [-9, 9].forEach((cents, side) => {
+      const o = a.createOscillator(), p = a.createStereoPanner ? a.createStereoPanner() : null;
+      o.type = 'sawtooth'; o.frequency.value = C(k + lift); o.detune.value = cents;
+      if (p) { p.pan.value = side ? 0.4 : -0.4; o.connect(p).connect(fl); } else o.connect(fl);
+      o.start(s); o.stop(s + dur + 0.05);
+    }));
+    tone(C(ks[0] + lift) / 2, { t, dur, vol: vol * 1.4, attack });
+  }
+  // status window: the system notification, two bright pings a fourth apart
+  const sysDing = (t = 0, v = 1) => { chimeC(C(27), { t, dur: 0.7, vol: 0.05 * v, ratio: 2, depth: 0.6, send: 0.5 }); chimeC(C(32), { t: t + 0.09, dur: 1.1, vol: 0.06 * v, ratio: 2, depth: 0.6, send: 0.55 }); };
+  // status window: a holographic panel sweeping open (dir 1) or shut (dir -1)
+  function holo(t = 0, dir = 1, v = 1) {
+    noise({ t, dur: 0.2, vol: 0.035 * v, type: 'bandpass', f: dir > 0 ? 900 : 5000, to: dir > 0 ? 5000 : 900, q: 1.4, attack: 0.06 });
+    tone(dir > 0 ? C(7) : C(31), { t, dur: 0.14, vol: 0.035 * v, to: dir > 0 ? C(31) : C(7), attack: 0.01, send: 0.3 });
+    click(t + 0.12, 0.03 * v, 7000);
+  }
+  // status window: a few rapid random digital blips
+  const glitch = (t = 0, n = 4, vol = 0.03) => { for (let j = 0; j < n; j++) tone(rnd(1200, 4000), { t: t + j * 0.022 + rnd(0, 0.01), dur: 0.015, type: 'square', vol, attack: 0.001, filter: 6000, pan: rnd(-0.4, 0.4) }); };
+  // status window: a rising swell that builds to the hit
+  function riser(t = 0, dur = 0.4, v = 0.5) {
+    noise({ t, dur: dur + 0.05, vol: 0.05 * v, type: 'bandpass', f: 300, to: 5000, q: 1.2, attack: dur * 0.9 });
+    tone(C(-12), { t, dur: dur + 0.05, type: 'sawtooth', vol: 0.05 * v, to: C(12), attack: dur * 0.9, filter: 1800 });
+  }
+  // status window: a heavy cinematic hit: stacked saws opening up and closing, over a deep boom
+  function hit(t = 0, k = -12, v = 1, minor = false) {
+    const a = ctx(); if (!a) return;
+    const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter(), dur = 1.6 * v + 0.4;
+    fl.type = 'lowpass'; fl.Q.value = 1.5; fl.frequency.setValueAtTime(250, s); fl.frequency.exponentialRampToValueAtTime(2400, s + 0.06); fl.frequency.exponentialRampToValueAtTime(350, s + dur);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.05 * v, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    fl.connect(g); route(a, g, 0, 0.45);
+    [0, 7, 12, minor ? 15 : 16].forEach((d, j) => [-7, 7].forEach((c) => {
+      const o = a.createOscillator(); o.type = 'sawtooth'; o.frequency.value = C(k + d); o.detune.value = c + j;
+      o.connect(fl); o.start(s); o.stop(s + dur + 0.05);
+    }));
+    thumpC({ t, f: C(k) / 4, vol: 0.2 * v, dur: 0.9 });
+    noise({ t, dur: 0.5, vol: 0.05 * v, f: 2400, to: 150, send: 0.4 });
+  }
+  const ORDER = ['comet', 'fireworks', 'lightning', 'supernova', 'galaxy', 'aurora', 'inferno', 'storm', 'meteors', 'legend'];
+
+  const KITS = {
+    classic: {},
+    // an index card on cream paper: felt piano and a music box, page turns and pencil marks
+    paper: {
+      key: -3, wet: 0.36,
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.2, pan = 0 } = {}) => {
+        tone(f, { t, dur, vol, attack: 0.006, send, pan, filter: 1800 });
+        tone(f * 2, { t, dur: dur * 0.5, vol: vol * 0.22 * bright, attack: 0.006, send, pan, filter: 1800 });
+        tone(f * 3, { t, dur: dur * 0.25, vol: vol * 0.08 * bright, attack: 0.006, pan, filter: 1800 });
+      },
+      chime: (f, { t = 0, dur = 1.1, vol = 0.08, send = 0.45, pan = 0 } = {}) => {   // a music box tine
+        tone(f, { t, dur, vol, attack: 0.002, send, pan });
+        tone(f * 4.2, { t, dur: 0.08, vol: vol * 0.25, attack: 0.001, pan });
+      },
+      pad: (ks, o = {}) => padC(ks, { ...o, cutoff: 1000 }),
+      over: {
+        tick: () => scratch(0, 1, 0.15),
+        reveal: () => { flip(0, 0.05); mallet(C(7), { t: 0.14, dur: 0.4, vol: 0.08, bright: 0.6 }); },
+        open: () => flip(0, 0.14),
+        close: () => noise({ dur: 0.12, vol: 0.3, f: 900, to: 300, attack: 0.004 }),
+        pick: (on = true) => { scratch(0, 1, 0.03); base.pick(on); },
+        good: (ease, c) => { check(0, 0.035); base.good(ease, c); },
+        again: () => { scratch(0, 5, 0.04, 0.045); mallet(C(-9), { t: 0.1, dur: 0.35, vol: 0.13, bright: 0.5 }); mallet(C(-12), { t: 0.2, dur: 0.55, vol: 0.14, bright: 0.4 }); },
+        undo: () => { rub(0, 0.25, 0.04, 2500); base.undo(); },
+        lose: (kind) => {
+          if (kind === 'crack') { click(0, 0.09, 3000); base.lose(kind); }   // the pencil lead snaps
+          else if (kind === 'glass') { rustle(0, 0.5, 0.06); base.lose(kind); }   // the page tears
+          else base.lose(kind);
+        },
+      },
+    },
+    // a printed timetable: a typewriter's keys, carriage and bell over an electric piano
+    print: {
+      key: 2, wet: 0.3,
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.18, pan = 0 } = {}) => {   // a soft electric piano (FM)
+        const a = ctx(); if (!a) return;
+        const s = a.currentTime + t, o = a.createOscillator(), m = a.createOscillator(), mg = a.createGain(), g = a.createGain();
+        o.frequency.value = f; m.frequency.value = f;
+        mg.gain.setValueAtTime(f * 1.4 * bright, s); mg.gain.exponentialRampToValueAtTime(f * 0.05, s + dur * 0.6);
+        m.connect(mg).connect(o.frequency);
+        g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol * 0.85, s + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, s + dur * 1.2);
+        o.connect(g); route(a, g, pan, send); o.start(s); m.start(s); o.stop(s + dur * 1.2 + 0.05); m.stop(s + dur * 1.2 + 0.05);
+      },
+      chime: (f, o = {}) => ding(o.t || 0, f, (o.vol || 0.08) * 0.9),
+      over: {
+        tick: () => clack(0, 0.08),
+        reveal: () => { clack(0, 0.09); clack(0.07, 0.07); },
+        open: () => { clack(0, 0.07); noise({ t: 0.03, dur: 0.15, vol: 0.02, type: 'bandpass', f: 900, to: 1800, attack: 0.03 }); },
+        close: () => clack(0, 0.08, 0.8),
+        pick: () => clack(0, 0.07),
+        good: (ease, c) => { clack(0, 0.07); base.good(ease, c); },
+        again: () => { clack(0, 0.09, 0.7); clack(0.03, 0.08, 0.6); mallet(C(-9), { t: 0.08, dur: 0.4, vol: 0.13 }); mallet(C(-12), { t: 0.18, dur: 0.6, vol: 0.14 }); },
+        undo: () => { clack(0, 0.06); clack(0.06, 0.05); },
+        suspend: () => { clack(0, 0.08); base.suspend(); },
+        streak: (c) => { ding(0, C(31), 0.07); base.streak(c); },
+        tier: (kind, p) => { carriage(0); ding(0.42, C(31), 0.06); base.tier(kind, p); },
+        lose: (kind) => { clack(0, 0.1, 0.6); clack(0.025, 0.09, 0.5); base.lose(kind); },   // the keys jam
+      },
+    },
+    // an amber monitor: PC-speaker square beeps and keyboard clicks, no room at all
+    terminal: {
+      key: -3, wet: 0.1, air: 0.7,
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, pan = 0 } = {}) => tone(f, { t, dur: Math.min(dur, 0.22), type: 'square', vol: vol * 0.6, attack: 0.002, filter: 3200, pan, send: 0.05 }),
+      chime: (f, { t = 0, dur = 1, vol = 0.08, pan = 0 } = {}) => tone(f, { t, dur: Math.min(dur, 0.3), type: 'square', vol: vol * 0.6, attack: 0.002, filter: 4200, pan, send: 0.1 }),
+      pad: (ks, { t = 0, dur = 2, vol = 0.04, lift = 0 } = {}) => {   // a held chord played as a fast arpeggio
+        for (let j = 0, n = Math.min(40, Math.floor(dur / 0.05)); j < n; j++) tone(C(ks[j % ks.length] + lift + 12), { t: t + j * 0.05, dur: 0.05, type: 'square', vol: vol * 0.7 * (1 - j / n), attack: 0.002, filter: 2400 });
+      },
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => tone(f * 2, { t, dur: dur * 0.6, type: 'triangle', vol: vol * 0.9, to: f * 0.7, attack: 0.002 }),
+      over: {
+        tick: () => click(0, 0.04, 4000),
+        reveal: () => { tone(C(12), { dur: 0.05, type: 'square', vol: 0.05, filter: 3200 }); tone(C(19), { t: 0.055, dur: 0.07, type: 'square', vol: 0.05, filter: 3200 }); },
+        open: () => { click(0, 0.04, 4000); tone(C(12), { t: 0.01, dur: 0.05, type: 'square', vol: 0.04, filter: 3000 }); tone(C(24), { t: 0.06, dur: 0.05, type: 'square', vol: 0.035, filter: 3000 }); },
+        close: () => { click(0, 0.04, 4000); tone(C(24), { t: 0.01, dur: 0.05, type: 'square', vol: 0.035, filter: 3000 }); tone(C(12), { t: 0.06, dur: 0.06, type: 'square', vol: 0.04, filter: 3000 }); },
+        pick: (on = true) => { click(0, 0.035, 4000); tone(on ? C(19) : C(12), { t: 0.005, dur: 0.05, type: 'square', vol: 0.045, filter: 3000 }); },
+        again: () => { tone(C(-12), { dur: 0.12, type: 'square', vol: 0.06, filter: 1400 }); tone(C(-12), { t: 0.17, dur: 0.2, type: 'square', vol: 0.06, filter: 1400 }); },   // the error beep, twice
+      },
+    },
+    // the quiet dark: plain soft sine tones, little reverb, almost no noise
+    graphite: {
+      key: 0, wet: 0.24, air: 0.45,
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, send = 0.12, pan = 0 } = {}) => { tone(f, { t, dur: dur * 0.7, vol: vol * 0.85, attack: 0.008, send, pan }); tone(f * 2, { t, dur: dur * 0.2, vol: vol * 0.08, attack: 0.008, pan }); },
+      chime: (f, { t = 0, dur = 1, vol = 0.08, send = 0.3, pan = 0 } = {}) => tone(f, { t, dur, vol: vol * 0.8, attack: 0.01, send, pan }),
+      pad: (ks, o = {}) => padC(ks, { ...o, cutoff: 900, vol: (o.vol || 0.04) * 0.8 }),
+      thump: (o = {}) => thumpC({ ...o, vol: (o.vol || 0.24) * 0.7 }),
+      over: { tick: () => tone(C(24), { dur: 0.03, vol: 0.03 }), reveal: () => mallet(C(7), { dur: 0.35, vol: 0.09 }) },
+    },
+    // a school blackboard: chalk taps and strokes, a glockenspiel, an eraser for a miss
+    chalk: {
+      key: 5, wet: 0.4,
+      mallet: (f, o = {}) => { tap(o.t || 0, (o.vol || 0.2) * 0.25); malletC(f, { ...o, bright: (o.bright ?? 1) * 0.5, vol: (o.vol || 0.2) * 0.9 }); },
+      chime: (f, { t = 0, dur = 1, vol = 0.08, send = 0.4, pan = 0 } = {}) => {   // glockenspiel
+        tone(f, { t, dur, vol, attack: 0.002, send, pan });
+        tone(f * 2.76, { t, dur: dur * 0.3, vol: vol * 0.3, attack: 0.002, send, pan });
+        tone(f * 5.4, { t, dur: dur * 0.1, vol: vol * 0.12, attack: 0.001, pan });
+      },
+      over: {
+        tick: () => tap(0, 0.1),
+        reveal: () => { stroke(0, 0.18, 0.04); mallet(C(7), { t: 0.16, dur: 0.35, vol: 0.08 }); },
+        pick: (on = true) => { tap(0, 0.06); base.pick(on); },
+        again: () => { rub(0, 0.4, 0.05, 650); mallet(C(-9), { t: 0.12, dur: 0.35, vol: 0.12 }); mallet(C(-12), { t: 0.22, dur: 0.55, vol: 0.13 }); },
+        undo: () => rub(0, 0.25, 0.2, 700),
+        lose: (kind) => { if (kind === 'crack') { click(0, 0.1, 2500); tap(0.01, 0.08); } base.lose(kind); },   // the chalk snaps
+      },
+    },
+    // a technical drawing: clean sine tones, exact fifths, the click of a mechanical pencil
+    blueprint: {
+      key: 5, wet: 0.32,
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.15, pan = 0 } = {}) => {
+        click(t, vol * 0.12 * bright, 7000);
+        tone(f, { t, dur, vol: vol * 0.95, attack: 0.002, send, pan });
+        tone(f * 2, { t, dur: 0.05, type: 'triangle', vol: vol * 0.12 * bright, attack: 0.001, pan });
+      },
+      chime: (f, { t = 0, dur = 1.1, vol = 0.08, send = 0.4, pan = 0 } = {}) => { tone(f, { t, dur, vol, attack: 0.003, send, pan }); tone(f * 1.5, { t, dur: dur * 0.6, vol: vol * 0.3, attack: 0.003, send, pan }); },
+      pad: (ks, o = {}) => padC(ks, { ...o, cutoff: 2200 }),
+      over: {
+        tick: () => click(0, 0.05, 6000),
+        reveal: () => { click(0, 0.05, 6000); click(0.06, 0.05, 6000); noise({ t: 0.08, dur: 0.18, vol: 0.02, type: 'bandpass', f: 1500, q: 2, attack: 0.05 }); mallet(C(7), { t: 0.1, dur: 0.35, vol: 0.08 }); },
+        pick: (on = true) => { click(0, 0.04, 6000); base.pick(on); },
+      },
+    },
+    // a two-colour risograph: bubbly pops and a toy xylophone, printed twice slightly out of register
+    riso: {
+      key: 7, wet: 0.3,
+      mallet: twice((f, { t = 0, dur = 0.5, vol = 0.2, send = 0.15, pan = 0 } = {}) => {   // a bubble pop: a quick drop onto the note
+        const a = ctx(); if (!a) return;
+        const s = a.currentTime + t, o = a.createOscillator(), g = a.createGain();
+        o.frequency.setValueAtTime(f * 1.6, s); o.frequency.exponentialRampToValueAtTime(f, s + 0.03);
+        g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, s + dur * 0.6);
+        o.connect(g); route(a, g, pan, send); o.start(s); o.stop(s + dur + 0.05);
+      }),
+      chime: twice((f, { t = 0, dur = 0.8, vol = 0.08, send = 0.35, pan = 0 } = {}) => { tone(f, { t, dur: dur * 0.6, type: 'triangle', vol, attack: 0.002, send, pan }); tone(f * 4, { t, dur: 0.06, vol: vol * 0.25, attack: 0.001, pan }); }),
+      over: {
+        reveal: () => { noise({ dur: 0.09, vol: 0.04, type: 'bandpass', f: 800, to: 3500, attack: 0.02 }); mallet(C(7), { t: 0.06, dur: 0.35, vol: 0.1 }); },
+        again: () => { tone(C(0), { dur: 0.3, vol: 0.13, to: C(-14), attack: 0.004, send: 0.15 }); tone(C(0) * 1.01, { t: 0.014, dur: 0.3, vol: 0.06, to: C(-14), pan: -0.3 }); },   // a rubbery bwomp
+      },
+    },
+    // cotton card stock pressed in a press: low wooden knocks and the thud of the platen
+    letterpress: {
+      key: -2, wet: 0.3,
+      mallet: (f, { t = 0, dur = 0.5, vol = 0.2, bright = 1, send = 0.15, pan = 0 } = {}) => {   // a wood block
+        noise({ t, dur: 0.02, vol: vol * 0.2 * bright, type: 'bandpass', f: f * 3, q: 3, attack: 0.001 });
+        tone(f, { t, dur: dur * 0.5, type: 'triangle', vol, attack: 0.002, filter: 1300, send, pan });
+        tone(f * 2.4, { t, dur: 0.05, vol: vol * 0.2 * bright, attack: 0.001, pan });
+      },
+      chime: (f, o = {}) => chimeC(f * 0.5, { ...o, ratio: 1.4, depth: 0.6 }),   // a warm, low tubular bell
+      pad: (ks, o = {}) => padC(ks, { ...o, cutoff: 1200 }),
+      over: {
+        tick: () => noise({ dur: 0.02, vol: 0.25, type: 'bandpass', f: 1200, q: 2, attack: 0.001 }),
+        reveal: () => { press(0, 0.11); mallet(C(7), { t: 0.12, dur: 0.35, vol: 0.08 }); },
+        close: () => press(0, 0.14),
+        again: () => { press(0, 0.12); mallet(C(-9), { t: 0.08, dur: 0.4, vol: 0.12 }); mallet(C(-12), { t: 0.2, dur: 0.6, vol: 0.13 }); },
+        suspend: () => { press(0.1, 0.12); base.suspend(); },
+      },
+    },
+    // a game's system window: crisp notification pings in a dark minor key, holographic panel sweeps,
+    // ominous low synth swells under everything, and a riser into a big "level up" hit for milestones
+    status: {
+      key: -3, wet: 0.5, scale: [0, 3, 5, 7, 10],   // minor pentatonic: mysterious rather than cheerful
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.3, pan = 0 } = {}) => {   // a system ping
+        click(t, vol * 0.08 * bright, 8000);
+        tone(f, { t, dur: dur * 0.8, vol: vol * 0.75, attack: 0.002, send, pan });
+        tone(f * 2, { t, dur: dur * 0.45, vol: vol * 0.3 * bright, attack: 0.002, send, pan });
+        chimeC(f * 3, { t, dur: dur * 0.3, vol: vol * 0.06 * bright, send, pan, ratio: 1.5, depth: 0.8 });
+      },
+      chime: (f, o = {}) => chimeC(f, { ...o, ratio: 3.01, depth: 1.4, send: 0.55 }),
+      pad: (ks, o = {}) => synthPad(ks, o),
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 1.6, { t, dur: dur * 1.6, vol, to: f * 0.5, attack: 0.003 }); noise({ t, dur: 0.08, vol: vol * 0.2, f: 900, attack: 0.002 }); },
+      over: {
+        tick: () => { click(0, 0.03, 8000); tone(2000, { dur: 0.025, vol: 0.025 }); },
+        reveal: () => { holo(0, 1, 0.8); sysDing(0.1, 0.5); },
+        open: () => { holo(0, 1, 0.7); sysDing(0.06, 0.8); },   // a new system window
+        close: () => { holo(0, -1, 1.3); },
+        pick: (on = true) => { click(0, 0.03, 8000); mallet(on ? C(24) : C(19), { dur: 0.25, vol: 0.09 }); },
+        good: (ease, c) => { base.good(ease, c); if (ease === 4) chime(note(Math.min(c, 9)) * 4, { t: 0.08, dur: 0.6, vol: 0.025 }); },
+        again: () => {   // access denied
+          [C(-5), C(-10)].forEach((f, j) => tone(f, { t: j * 0.1, dur: 0.09, type: 'sawtooth', vol: 0.07, filter: 1100, attack: 0.003 }));
+          thump({ t: 0.1, f: 40, vol: 0.12 }); glitch(0.02, 3, 0.02);
+        },
+        undo: () => holo(0, -1, 1.2),
+        streak: (c) => { sysDing(0, 1); [12, 15, 19, 24].forEach((k, j) => chime(C(k), { t: 0.25 + j * 0.07, dur: 1.1, vol: 0.05, pan: spread(j, 4) })); synthPad([-12, 0, 4, 7], { t: 0.25, dur: 1.6, vol: 0.03, attack: 0.08 }); },
+        // milestones: an ominous riser, the system chime, then a heavy hit and a climbing run of pings
+        tier: (kind, p = 1) => {
+          const r = Math.max(0, ORDER.indexOf(kind)), lift = Math.min(7, r) + Math.min(5, (p - 1) * 2), at = 0.35 + r * 0.03;
+          riser(0, at, 0.5 + r * 0.05);
+          sysDing(at - 0.02, 1);
+          hit(at, lift - 12, 0.7 + r * 0.03);
+          const run = [0, 3, 7, 12, 15, 19, 24, 27].slice(0, 4 + Math.ceil(r / 2));
+          run.forEach((k, j) => mallet(C(k + lift), { t: at + 0.12 + j * 0.065, dur: 0.7, vol: 0.13, pan: spread(j, run.length) }));
+          const top = at + 0.12 + run.length * 0.065;
+          [24, 31, 36].forEach((k, j) => chime(C(k + lift), { t: top + j * 0.08, dur: 1.4, vol: 0.04, pan: spread(j, 3) }));
+          synthPad([-12, 0, 4, 7, 11], { t: top, dur: 2 + r * 0.1, vol: 0.035 + r * 0.002, attack: 0.1, lift });   // it resolves to major: you levelled up
+          if (kind === 'legend') { sysDing(top + 0.5, 1); hit(top + 0.6, lift - 7, 1); }
+        },
+        // losing a streak: a glitch, the power draining away, and a dark low swell
+        lose: (kind) => {
+          const big = { crack: 0, glass: 1, implode: 2, ash: 3, fallen: 4 }[kind] || 0;
+          glitch(0, 4 + big * 2, 0.03);
+          tone(C(7), { t: 0.05, dur: 0.6 + big * 0.25, type: 'sawtooth', vol: 0.06, to: C(-24), filter: 1400, send: 0.3 });   // powering down
+          [3, 0, -2, -5].slice(0, 2 + Math.min(2, big)).forEach((k, j) => mallet(C(k - (big > 2 ? 12 : 0)), { t: 0.2 + j * 0.2, dur: 0.6, vol: 0.12, bright: 0.5 }));
+          synthPad(big > 2 ? [-24, -12, -9, -5] : [-12, -9, -5], { t: 0.3, dur: 1.4 + big * 0.4, vol: 0.03 + big * 0.006, attack: 0.25, cutoff: 900 });
+          if (big >= 1) hit(0.3, -15, 0.5 + big * 0.12, true);
+          thump({ t: 0.3, f: 32, vol: 0.14 + big * 0.03, dur: 0.6 });
+        },
+      },
+    },
+    // an old handheld's green screen: narrow pulse waves, pitch slides and a chip echo
+    lcd: {
+      key: 2, wet: 0.08, air: 0.6,
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, pan = 0 } = {}) => {
+        const d = Math.min(dur, 0.18);
+        blip(f, { t, dur: d, vol: vol * 0.7, pan, type: 'pulse12' });
+        blip(f, { t: t + 0.11, dur: d, vol: vol * 0.22, pan: -pan, type: 'pulse12' });   // the echo
+      },
+      chime: (f, { t = 0, dur = 1, vol = 0.08, pan = 0 } = {}) => { blip(f, { t, dur: Math.min(dur, 0.22), vol: vol * 0.8, pan }); blip(f, { t: t + 0.13, dur: 0.15, vol: vol * 0.25, pan }); },
+      pad: (ks, { t = 0, dur = 2, vol = 0.04, lift = 0 } = {}) => {
+        for (let j = 0, n = Math.min(48, Math.floor(dur / 0.04)); j < n; j++) blip(C(ks[j % ks.length] + lift + 12), { t: t + j * 0.04, dur: 0.04, vol: vol * 0.8 * (1 - j / n), type: 'pulse12' });
+      },
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 2, { t, dur: dur * 0.5, type: 'triangle', vol: vol * 0.8, to: f * 0.6, attack: 0.002 }); noise({ t, dur: 0.06, vol: vol * 0.2, f: 2000, attack: 0.001 }); },
+      over: {
+        tick: () => blip(C(31), { dur: 0.025, vol: 0.03, type: 'pulse12' }),
+        reveal: () => { blip(C(12), { dur: 0.05, vol: 0.05 }); blip(C(17), { t: 0.05, dur: 0.08, vol: 0.05 }); },
+        open: () => blip(C(12), { dur: 0.1, vol: 0.05, to: C(24) }),
+        close: () => blip(C(24), { dur: 0.1, vol: 0.045, to: C(12) }),
+        pick: (on = true) => blip(on ? C(24) : C(19), { dur: 0.05, vol: 0.05, type: 'pulse12' }),
+        again: () => { blip(C(4), { dur: 0.35, vol: 0.11, to: C(-14) }); },   // a little damage slide
+        undo: () => { blip(C(19), { dur: 0.05, vol: 0.045 }); blip(C(12), { t: 0.06, dur: 0.07, vol: 0.045 }); },
+      },
+    },
+    // a sticky note on a cork board: push pins, paper rustles, a soft marimba
+    cork: {
+      key: -5, wet: 0.28,
+      mallet: (f, o = {}) => malletC(f, { ...o, bright: (o.bright ?? 1) * 0.45 }),
+      over: {
+        tick: () => pin(0, 0.1),
+        reveal: () => { peel(0, 0.04); mallet(C(7), { t: 0.18, dur: 0.35, vol: 0.08 }); },
+        open: () => rustle(0, 0.22, 0.12),
+        close: () => { rustle(0, 0.12, 0.03); pin(0.12, 0.06); },
+        pick: (on = true) => { pin(0, 0.06); if (on) mallet(C(16), { t: 0.02, dur: 0.2, vol: 0.07 }); },
+        again: () => { rustle(0, 0.35, 0.05); mallet(C(-9), { t: 0.1, dur: 0.35, vol: 0.12 }); mallet(C(-12), { t: 0.2, dur: 0.55, vol: 0.13 }); },   // a crumpled note
+        suspend: () => { peel(0, 0.04); pin(0.25, 0.07); },
+        streak: (c) => { pin(0, 0.06); base.streak(c); },
+        lose: (kind) => { if (kind === 'crack' || kind === 'glass') { pin(0, 0.08); rustle(0.03, 0.4, 0.05); } base.lose(kind); },   // the pin pops out, the note falls
+      },
+    },
+  };
+  const api = {
+    // switch kits; the room's reverb level follows the theme
+    theme(t) { kit = KITS[t] || KITS.classic; if (ret) ret.gain.value = kit.wet ?? 0.42; },
+    // a short taste of the theme, played when it's picked
+    sample() { api.reveal(); setTimeout(() => { api.good(3, 2); setTimeout(() => api.good(4, 3), 160); }, 260); },
+  };
+  for (const k of Object.keys(base)) api[k] = (...a) => { const o = kit.over && kit.over[k]; return o ? o(...a) : base[k](...a); };
+  return api;
 })();
 
 /* ---------- particles ---------- */
@@ -2564,12 +2956,13 @@ function applyTheme(t) {
   const root = document.documentElement;
   if (t === 'classic') root.removeAttribute('data-theme'); else root.dataset.theme = t;
   $('meta[name=theme-color]').content = THEMES[t];
+  SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
 }
 applyTheme(cfg.theme);
-for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.pick(true); haptic(1); };
+for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 $('#sSave').onclick = async () => {
