@@ -893,12 +893,19 @@ $('#exBad').onclick = () => {
 // Cards keep code as <code>line<br>line</code>; explanations use <pre> and <code>.
 // Multi-line <code> becomes a left-aligned block, `backticks` in card text become inline code,
 // and C / Haskell get light syntax colouring (other topics just get the monospace look).
-const langOf = (c) => ({ C: 'c', Haskell: 'hs' }[c && c.topic] || null);
+// Software Tools mixes shell, C (unit tests, make targets) and the odd Haskell, so each code snippet there is guessed on its own
+const langOf = (c) => ({ C: 'c', Haskell: 'hs', SoftwareTools: 'auto' }[c && c.topic] || null);
+function guessLang(text) {
+  if (/#include|\b(?:int|void|char|float|double|struct|unsigned)\b[\s*]+\w+\s*\(|;\s*(?:\}|$)|printf\s*\(/m.test(text)) return 'c';
+  if (/^\s*\w+\s*::|\bwhere\b|\s->\s.*=/m.test(text)) return 'hs';
+  return 'sh';
+}
 const HL = (() => {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const words = (s) => new Set(s.split(' '));
   const C_KW = words('auto break case continue default do else for goto if return sizeof switch while typedef struct union enum static extern register const volatile inline restrict _Bool _Static_assert NULL true false EOF');
   const C_TY = words('int char short long float double void unsigned signed bool size_t ssize_t FILE ptrdiff_t intptr_t uintptr_t');
+  const SH_KW = words('if then else elif fi for while until do done case esac in function return export local select time');
   const HS_KW = words('module import qualified as hiding where let in case of if then else do data type newtype class instance deriving infixl infixr infix forall');
   const OPCH = '-!#$%&*+./<=>?@\\\\^|~:';
   const RE = {
@@ -908,6 +915,15 @@ const HL = (() => {
       String.raw`(?<str>"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)`,
       String.raw`(?<num>(?<![\w.])(?:0[xX][\da-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)[uUlLfF]*)`,
       String.raw`(?<id>[A-Za-z_]\w*)`,
+    ].join('|'), 'gm'),
+    sh: new RegExp([
+      String.raw`(?<com>(?:^|(?<=\s))#[^\n]*)`,
+      String.raw`(?<str>"(?:[^"\\\n]|\\.)*"?|'[^'\n]*'?)`,
+      String.raw`(?<pre>\$(?:\{[^}\n]*\}|\w+|[@#?*!$-]|\(\(?)?)`,
+      String.raw`(?<op>\d?>&\d|\|\||&&|[|;]|>>?|<)`,
+      String.raw`(?<flag>(?<![\w-])--?[A-Za-z][\w-]*)`,
+      String.raw`(?<num>(?<![\w.-])\d+(?![\w]))`,
+      String.raw`(?<id>[A-Za-z_][\w.+-]*)`,
     ].join('|'), 'gm'),
     hs: new RegExp([
       String.raw`(?<com>(?<![${OPCH}])--+(?![${OPCH}])[^\n]*|\{-[\s\S]*?(?:-\}|$))`,
@@ -923,18 +939,26 @@ const HL = (() => {
       if (C_TY.has(id) || /_t$/.test(id)) return 't';
       return /^\s*\(/.test(text.slice(end)) ? 'f' : '';
     }
+    if (lang === 'sh') {
+      if (SH_KW.has(id)) return 'k';
+      // a command: first word on a line, or after a pipe, && / ||, ; or $( (a leading "$ " prompt or sudo is skipped)
+      if (text[end] === '=') return '';   // NAME=value is an assignment, not a command
+      const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
+      return /(?:^|[|;&(]|\$\(|\bsudo|\bthen|\bdo|\belse)\s*(?:\$\s+)?$/.test(before) ? 'f' : '';
+    }
     if (HS_KW.has(id)) return 'k';
     if (/^[A-Z]/.test(id)) return 't';
     const line = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
     return /^\s*$/.test(line) ? 'f' : '';     // a name at the start of a line is (usually) being defined
   }
   return function hl(text, lang) {
+    if (lang === 'auto') lang = guessLang(text);
     const re = RE[lang]; if (!re) return esc(text);
     re.lastIndex = 0; let out = '', last = 0, m;
     while ((m = re.exec(text))) {
       if (!m[0]) { re.lastIndex++; continue; }
       const g = m.groups;
-      const cls = g.com ? 'c' : g.pre ? 'p' : g.str ? 's' : g.num ? 'n' : g.op ? 'o' : g.id ? kind(lang, g.id, text, re.lastIndex, m.index) : '';
+      const cls = g.com ? 'c' : g.pre ? 'p' : g.str ? 's' : g.num ? 'n' : g.flag ? 't' : g.op ? 'o' : g.id ? kind(lang, g.id, text, re.lastIndex, m.index) : '';
       out += esc(text.slice(last, m.index)) + (cls ? `<span class="hl-${cls}">${esc(m[0])}</span>` : esc(m[0]));
       last = re.lastIndex;
     }
@@ -2955,7 +2979,12 @@ function applyTheme(t) {
   if (!THEMES[t]) t = 'classic';
   const root = document.documentElement;
   if (t === 'classic') root.removeAttribute('data-theme'); else root.dataset.theme = t;
-  $('meta[name=theme-color]').content = THEMES[t];
+  // iOS Home Screen apps ignore a change to the existing tag's colour, so put in a fresh tag; that it does repaint
+  const old = $('meta[name=theme-color]');
+  if (!old || old.content !== THEMES[t]) {
+    const m = document.createElement('meta'); m.name = 'theme-color'; m.content = THEMES[t];
+    if (old) old.remove(); document.head.appendChild(m);
+  }
   SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
