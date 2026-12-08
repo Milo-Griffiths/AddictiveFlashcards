@@ -1,0 +1,15 @@
+// The reminder server for Flow Cards. Deploy it with the "Deploy to Cloudflare" button in the README:
+// Cloudflare makes the KV namespace and sets the hourly schedule from this file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flow-reminders",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "kv_namespaces": [{ "binding": "SUBS" }],
+  "triggers": { "crons": ["0 * * * *"] },
+  "vars": {
+    // the sites allowed to sign phones up (where Flow is served), comma-separated
+    "ALLOWED_ORIGINS": "https://milo-griffiths.github.io",
+    "MAX_PHONES": "20"
+  }
+}

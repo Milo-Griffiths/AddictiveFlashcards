@@ -153,22 +153,21 @@ Installed, it opens full-screen and keeps working offline.
 
 ## Daily reminders
 
-A notification at the time you choose, written on the phone from what it knows about today: how many cards are due, roughly how long they'll take, your day streak, and the nearest exam. If you've already hit the goal it says so instead. Once reminders are on, the Home Screen icon also shows how many cards are left today.
+A notification at the time you choose, written on the phone from what it knows about today: how many cards are due, roughly how long they'll take, your day streak, and the nearest exam. Once today's goal is done, that day's reminders are skipped. The Home Screen icon also shows how many cards are left today.
 
-On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. A static site can't send notifications on its own, so a scheduled GitHub Action in this repo (`.github/workflows/reminders.yml`) sends them. Set it up once:
+On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. Then **Settings → Daily goal & reminders → Turn on reminders**, and allow notifications. **Send a test** checks it works. That's all a phone needs, so it works the same for anyone using your copy of Flow.
 
-1. In Flow, open **Settings → Daily goal & reminders** and tap **Turn on reminders**. Allow notifications.
-2. Tap **Copy code**, then **Open GitHub**. That opens this repo's **Settings → Secrets and variables → Actions → New repository secret**.
-3. Name it `FLOW_REMINDER`, paste the code as the value, and tap **Add secret**.
+### The reminder server (once, for whoever hosts Flow)
 
-To try it straight away: **Actions → Study reminders → Run workflow**. If you change the reminder times, copy the code again and update the secret.
+A static site can't send notifications, so a small free server in `worker/` sends them. It runs on Cloudflare's free plan and keeps only each phone's push address, reminder times, time zone and whether today's goal is done. No card data.
 
-Good to know:
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Milo-Griffiths/AddictiveFlashcards/tree/main/worker)
 
-- GitHub can start scheduled runs late when it's busy, so a reminder may come up to half an hour or so after its time.
-- GitHub pauses scheduled workflows in a repo with no commits for 60 days. The Actions page then has a button to turn it back on.
-- If the phone stops accepting reminders (for example after removing Flow from the Home Screen), the next run fails and GitHub emails you. Turn reminders on again and replace the secret.
-- The code holds the key for sending to your phone. It only lives in the encrypted secret and in the app.
+1. Tap the button, and sign up or sign in to Cloudflare (free). Connect GitHub when it asks: it copies the server into a new repo of yours.
+2. Keep the defaults and tap **Create and deploy**. It makes the storage and the hourly schedule by itself.
+3. Copy the address it gives you (`https://flow-reminders.<you>.workers.dev`) and put it in `REMIND_SERVER` at the top of `remind.js`.
+
+If you host Flow somewhere other than `milo-griffiths.github.io`, set `ALLOWED_ORIGINS` in the Worker's settings to your site. `MAX_PHONES` (default 20) caps how many phones it sends to.
 
 ## A week offline
 
@@ -392,8 +391,8 @@ Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_f
 
 ## Privacy
 
-There's no server, account or analytics (daily reminders, if you turn them on, are sent by a GitHub Action in your own repo and carry no card data). The page is static files. Your cards and answers travel only between your browser and your own AnkiConnect, and they're cached in the browser's local storage on your device. Decks imported on the phone are read on the phone and never leave it.
+There's no server, account or analytics (daily reminders, if you turn them on, come from a small server of your own on Cloudflare and carry no card data). The page is static files. Your cards and answers travel only between your browser and your own AnkiConnect, and they're cached in the browser's local storage on your device. Decks imported on the phone are read on the phone and never leave it.
 
 ## Files
 
-`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `.github/` (the reminder sender), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `worker/` (the reminder server), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.

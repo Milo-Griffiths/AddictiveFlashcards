@@ -37,21 +37,22 @@ function reminderText(snap, now = Date.now()) {
 
   if (met) {
     return { title: "Today's goal is done ✓",
-      body: join(flame, due ? `${plural(due, 'more card')} due if you fancy it` : 'Nothing else due. Nice work.'), due };
+      body: join(flame, due ? `${plural(due, 'more card')} due if you fancy it` : 'Nothing else due. Nice work.'), due, met };
   }
   if (done) {
     const left = goal === 'all' || !goal ? due : Math.max(0, goal - done);
     return { title: goal === 'all' || !goal ? `${plural(left, 'card')} left for today` : `${left} more to hit today's goal of ${goal}`,
-      body: join(`About ${mins(left)} min`, flame, examBit), due };
+      body: join(`About ${mins(left)} min`, flame, examBit), due, met };
   }
   if (!due) {
     return { title: streak ? `Keep your ${streak}-day streak going` : 'Nothing due right now',
-      body: join('Open Flow to check for new cards', examBit), due };
+      body: join('Open Flow to check for new cards', examBit), due, met };
   }
   const todo = goal && goal !== 'all' ? Math.min(goal, due) : due;
   return {
     title: streak ? `Keep your ${streak}-day streak going 🔥` : lost ? 'Start a new streak today' : 'Time for today\'s cards',
     body: join(`${plural(due, 'card')} due`, `about ${mins(todo)} min`, examBit),
     due,
+    met,
   };
 }
