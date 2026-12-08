@@ -415,7 +415,7 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 #exBody li { margin: 4px 0; }
 #exBody b { color: var(--strong); }
 #exBody code { font: 13.5px/1.6 ui-monospace, Menlo, monospace; background: var(--code-bg); color: var(--code-fg); border-radius: 6px; padding: 1px 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: break-word; }
-#exBody pre { font: 13px/1.45 ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-x: auto; white-space: pre; }
+#exBody pre { font: 13px/1.45 ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-x: auto; white-space: pre; tab-size: 4; }
 #exBody table { border-collapse: collapse; margin: 8px 0; }
 #exBody td, #exBody th { border: 1px solid var(--line); padding: 4px 12px; text-align: center; }
 /* tables sit in their own sideways-scrolling box, so a wide one never drags the whole sheet (and its pinned title) left */
@@ -447,7 +447,7 @@ code .nb { white-space: nowrap; }
 .card pre.code, #exCard pre.code {
   display: block; width: fit-content; max-width: 100%; margin: .3em auto; text-align: left;
   font: .66em/1.5 ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--line);
-  border-radius: 12px; padding: .7em .9em; white-space: pre-wrap; overflow-wrap: anywhere;
+  border-radius: 12px; padding: .7em .9em; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
 }
 #exBody pre code { border: 0; background: none; padding: 0; font: inherit; }
 .hl-k { color: #ff7ad9; }              /* keywords */
@@ -456,6 +456,7 @@ code .nb { white-space: nowrap; }
 .hl-s { color: #57e39b; }              /* strings, chars */
 .hl-n { color: #ffa64d; }              /* numbers */
 .hl-c { color: var(--dim); font-style: italic; }   /* comments */
+.hl-d { color: var(--dim); }   /* the $ of a shell prompt */
 .hl-p { color: #c49cff; }              /* #include, #define */
 .hl-o { color: #ff9bb0; }              /* :: -> => <- = | \ */
 
