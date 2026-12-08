@@ -39,7 +39,7 @@ function snapshot() {
     day: today, at: Date.now(), goal: cfg.rGoal, done: doneToday(),
     left: (practice ? practice.saved.deck : deck).length, byDay, studied: studyDays(),
     msPer: n >= 20 ? Math.round(ms / n) : 9000,
-    exams: activeExams().map(([t, d]) => [topicName(t), d]),
+    learnBy: activeGoals().map(([t, d]) => [topicName(t), d]),
   };
 }
 let snapT = 0;

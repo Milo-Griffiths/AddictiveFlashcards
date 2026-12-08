@@ -50,7 +50,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, exams: {}, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -305,78 +305,61 @@ async function inlineMedia(cards) {
   for (const c of cards) { c.q = sub(c.q); c.a = sub(c.a); }
 }
 
-/* ---------- exam dates ---------- */
-// Topics with an exam get enough new cards each day for every card to have been seen EXAM_BUFFER days
-// before it (so there's time left to review). Those cards come first and may go over the daily new limit.
-const EXAM_BUFFER = 5;
-const EXAM_MAX = 80;                                           // never more new cards than this per topic per day
+/* ---------- learn-by dates ---------- */
+// A topic with a learn-by date (Stats → Topics) gets an even share of its new cards each day, so every one
+// has been seen by that date: its unseen cards spread over the days left, today included and the date itself
+// not (on the day you're only reviewing). They come first each day, in the order they were added (course
+// order), and count towards the daily new-card limit; if the goals add up to more than the limit, they still
+// get their share and the Topics page says so, with the earliest dates that would fit.
 const daysUntil = (iso) => Math.round((new Date(iso + 'T12:00') - new Date(new Date().toLocaleDateString('en-CA') + 'T12:00')) / 864e5);
-function examPace(unseen, introducedToday, days) {
+const lbDays = (iso) => Math.max(1, daysUntil(iso));           // days left to see new cards in, today included
+function learnPace(unseen, introducedToday, days) {
   if (days < 0 || !(unseen + introducedToday)) return 0;
-  const left = Math.max(1, days - EXAM_BUFFER);
-  return Math.min(EXAM_MAX, Math.max(0, Math.ceil((unseen + introducedToday) / left) - introducedToday));
+  return Math.max(0, Math.ceil((unseen + introducedToday) / Math.max(1, days)) - introducedToday);
 }
-const activeExams = () => Object.entries(cfg.exams || {}).filter(([, d]) => d && daysUntil(d) >= 0).sort((a, b) => a[1].localeCompare(b[1]));
+const activeGoals = () => Object.entries(cfg.learnBy || {}).filter(([, d]) => d && daysUntil(d) >= 0).sort((a, b) => a[1].localeCompare(b[1]));
+// Exam dates from before learn-by dates become learn-by dates on the same day (in both sources' settings).
+function migrateExams() {
+  const move = (o) => {
+    if (!o || !o.exams) return false;
+    if (Object.keys(o.exams).length) o.learnBy = { ...o.exams, ...(o.learnBy || {}) };
+    delete o.exams; return true;
+  };
+  let moved = move(cfg);
+  for (const s of Object.values(cfg.bySrc || {})) moved = move(s) || moved;
+  if (moved) { saveCfg(); try { localStorage.removeItem('fc.exOrder'); localStorage.removeItem('fc.phone.exOrder'); } catch {} }
+}
+migrateExams();
 const resIds = (r) => { const v = r && r.result !== undefined ? r.result : r; return Array.isArray(v) ? v : []; };   // one result of a `multi`
 
 // Today's new cards. Anki hands them out in the order they were added, so a deck imported topic by topic
 // gives you a whole day of one topic. With "Mix topics" on, deal them round-robin across Topic:: tags
 // instead (each topic still in its own added order), so the day's quota is spread over every topic.
-// Topics with an exam date (Stats → Topics) go first: enough of their new cards to see them all before the exam,
-// even if that goes over the daily limit, starting with the lecture you know least (see weakestFirst). The rest of the day's quota is then filled as usual.
+// Topics with a learn-by date go first, each with its share for the day (see learnPace), and the rest of
+// the day's quota is then filled as usual.
 async function pickNew(scope, cap, days = 1) {
   const base = `${scope} is:new -is:suspended -is:buried`;
-  const exam = await examNew(scope, base, days);
-  const rest = await pickNewRest(base, cap - exam.length, new Set(exam));
-  return [...exam, ...rest];
+  const goal = await goalNew(scope, base, days);
+  const rest = await pickNewRest(base, cap - goal.length, new Set(goal));
+  return [...goal, ...rest];
 }
-async function examNew(scope, base, days = 1) {
-  const ex = activeExams();
-  if (!ex.length) return [];
+async function goalNew(scope, base, days = 1) {
+  const goals = activeGoals();
+  if (!goals.length) return [];
   try {
-    const res = await anki('multi', { actions: ex.flatMap(([t]) => [
+    const res = await anki('multi', { actions: goals.flatMap(([t]) => [
       { action: 'findCards', params: { query: `${base} tag:${q('Topic::' + t)}` } },
       { action: 'findCards', params: { query: `${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1` } },
     ]) }, 15000);
-    const out = [], order = {};
-    for (const [i, [t, date]] of ex.entries()) {
-      const intro = resIds(res[i * 2 + 1]);
-      let fresh = resIds(res[i * 2]);
-      try { const w = await weakestFirst(scope, base, t, fresh); fresh = w.ids; order[t] = w.lecs; } catch {}
-      out.push(...fresh.slice(0, examPace(fresh.length, intro.length, daysUntil(date)) * days));
-    }
-    LS.set('exOrder', order);                                  // shown on the stats page under each exam
+    const groups = goals.map(([, date], i) => {
+      const fresh = resIds(res[i * 2]), intro = resIds(res[i * 2 + 1]);
+      return fresh.slice(0, learnPace(fresh.length, intro.length, lbDays(date)) * days);
+    });
+    if (!cfg.mixNew) return [...new Set(groups.flat())];
+    const out = [], seen = new Set();                          // deal the topics round-robin, like the rest
+    for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length && !seen.has(g[i])) { seen.add(g[i]); out.push(g[i]); }
     return out;
   } catch { return []; }
-}
-// An exam topic's new cards, weakest lecture first. Each lecture's mastery is roughly the average chance you'd
-// recall one of its cards today (Anki's FSRS retrievability, read in bands with prop:r queries), with unseen
-// cards counting as 0. So a lecture you've barely started comes before one you mostly know, and lectures you
-// haven't touched at all go in course order. Cards keep their added order within a lecture; cards with no
-// Lecture:: tag go last. Returns the reordered ids and the lectures in that order (only ones with new cards).
-async function weakestFirst(scope, base, topic, fresh) {
-  if (fresh.length < 2) return { ids: fresh, lecs: [] };
-  const tags = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${topic}::`));
-  if (!tags.length) return { ids: fresh, lecs: [] };
-  const live = `${scope} -is:suspended`;
-  const res = (await anki('multi', { actions: tags.flatMap((t) => {
-    const lq = `${live} tag:${q(t)}`;
-    return [lq, `${base} tag:${q(t)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]
-      .map((query) => ({ action: 'findCards', params: { query } }));
-  }) }, 15000)).map(resIds);
-  const want = new Set(fresh), taken = new Set(), lecs = [];
-  tags.forEach((t, i) => {
-    const [all, nw, r5, r7, r9] = res.slice(i * 5, i * 5 + 5).map((r) => r.length);
-    const ids = res[i * 5 + 1].filter((id) => want.has(id) && !taken.has(id));
-    if (!all || !ids.length) return;
-    ids.forEach((id) => taken.add(id));
-    const studied = all - nw;   // each band counts at a typical recall for it; studied cards under 50% count 0.3
-    const recall = 0.95 * r9 + 0.8 * (r7 - r9) + 0.6 * (r5 - r7) + 0.3 * Math.max(0, studied - r5);
-    lecs.push({ k: t.slice(9), m: recall / all, ids });
-  });
-  lecs.sort((a, b) => a.m - b.m || byLec(a.k, b.k));
-  const ids = [...lecs.flatMap((l) => l.ids), ...fresh.filter((id) => !taken.has(id))];
-  return { ids, lecs: lecs.map(({ k, m }) => ({ k, m: Math.round(m * 100) })) };
 }
 async function pickNewRest(base, cap, skip) {
   if (cap <= 0) return [];
@@ -2199,7 +2182,7 @@ const SFX = (() => {
     chart() { [0, 4, 7, 11, 14, 19].forEach((k, j) => chime(C(k + 12), { t: j * 0.05, dur: 0.7, vol: 0.025, pan: spread(j, 6) })); },
     // tapping a day: a tiny mallet note, higher the busier the day was (level 0..4)
     cell(l = 0) { mallet(C([7, 12, 16, 19, 24][l] || 12), { dur: 0.18, vol: 0.07, send: 0.08 }); },
-    // exam date saved: two chimes a fifth apart, like a confirmation
+    // learn-by date saved: two chimes a fifth apart, like a confirmation
     set() { chime(C(12), { dur: 0.9, vol: 0.07 }); chime(C(19), { t: 0.09, dur: 1.1, vol: 0.07 }); },
   };
 
@@ -3098,9 +3081,9 @@ $('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());
 
 /* ---------- where the cards come from: Anki on a computer, or decks on this phone ---------- */
 // Switching reloads the app, so nothing from one leaks into the other. Each keeps its own deck choice,
-// topic and exam dates (cfg.bySrc), and its own cards, answers and stats (see nsKey).
-const SRC_CFG = ['deck', 'topic', 'lecture', 'exams', 'pTopics', 'pLectures'];
-const SRC_BLANK = { deck: '', topic: '', lecture: '', exams: {}, pTopics: [], pLectures: [] };
+// topic and learn-by dates (cfg.bySrc), and its own cards, answers and stats (see nsKey).
+const SRC_CFG = ['deck', 'topic', 'lecture', 'learnBy', 'pTopics', 'pLectures'];
+const SRC_BLANK = { deck: '', topic: '', lecture: '', learnBy: {}, pTopics: [], pLectures: [] };
 function syncSourceUI() {
   const phone = onPhone();
   for (const b of $('#sSrc').children) { const on = b.dataset.src === cfg.source; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }

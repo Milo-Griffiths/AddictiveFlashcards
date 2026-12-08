@@ -29,9 +29,10 @@ function reminderText(snap, now = Date.now()) {
   const goal = snap.goal === 'all' ? 'all' : +snap.goal || 0;
   const met = goal === 'all' ? done > 0 && due === 0 : goal ? done >= goal : false;
   const mins = (n) => Math.max(1, Math.round((n * (snap.msPer || 9000)) / 60000));
-  const exam = (snap.exams || []).map(([t, d]) => [t, Math.round((new Date(d + 'T12:00') - new Date(today + 'T12:00')) / 864e5)])
+  // the nearest learn-by date in the next three weeks (older phones still send exam dates)
+  const goal1 = (snap.learnBy || snap.exams || []).map(([t, d]) => [t, Math.round((new Date(d + 'T12:00') - new Date(today + 'T12:00')) / 864e5)])
     .filter(([, n]) => n >= 0 && n <= 21).sort((a, b) => a[1] - b[1])[0];
-  const examBit = exam ? (exam[1] === 0 ? `${exam[0]} exam today` : `${exam[0]} exam in ${plural(exam[1], 'day')}`) : '';
+  const goalBit = goal1 ? (goal1[1] === 0 ? `learn ${goal1[0]} by today` : `${plural(goal1[1], 'day')} to learn ${goal1[0]}`) : '';
   const flame = streak ? `🔥 ${streak}-day streak` : '';
   const join = (...xs) => xs.filter(Boolean).join(' · ');
 
@@ -42,16 +43,16 @@ function reminderText(snap, now = Date.now()) {
   if (done) {
     const left = goal === 'all' || !goal ? due : Math.max(0, goal - done);
     return { title: goal === 'all' || !goal ? `${plural(left, 'card')} left for today` : `${left} more to hit today's goal of ${goal}`,
-      body: join(`About ${mins(left)} min`, flame, examBit), due };
+      body: join(`About ${mins(left)} min`, flame, goalBit), due };
   }
   if (!due) {
     return { title: streak ? `Keep your ${streak}-day streak going` : 'Nothing due right now',
-      body: join('Open Flow to check for new cards', examBit), due };
+      body: join('Open Flow to check for new cards', goalBit), due };
   }
   const todo = goal && goal !== 'all' ? Math.min(goal, due) : due;
   return {
     title: streak ? `Keep your ${streak}-day streak going 🔥` : lost ? 'Start a new streak today' : 'Time for today\'s cards',
-    body: join(`${plural(due, 'card')} due`, `about ${mins(todo)} min`, examBit),
+    body: join(`${plural(due, 'card')} due`, `about ${mins(todo)} min`, goalBit),
     due,
   };
 }

@@ -1,5 +1,5 @@
 'use strict';
-/* Stats page and exam dates. Loaded after app.js and uses its helpers (anki, cfg, SFX, LS, haptic…).
+/* Stats page and learn-by dates. Loaded after app.js and uses its helpers (anki, cfg, SFX, LS, haptic…).
    Everything comes from Anki's own review log, so reviews done in Anki itself count too.
    The last result is kept on the phone, so the page opens instantly and still works offline. */
 
@@ -138,7 +138,7 @@ const BADGES = {
 };
 
 /* ---------- page ---------- */
-let S = null, stOpen = false, examChanged = false, stLoading = false, stFailed = false;
+let S = null, stOpen = false, goalChanged = false, stLoading = false, stFailed = false;
 const stPanel = $('#stPanel'), stBody = $('#stBody');
 
 function openStats() {
@@ -152,9 +152,9 @@ function openStats() {
 function closeStats() {
   if ($('#stats').hidden) return;
   $('#stats').hidden = true; stOpen = false; haptic(1); SFX.close();
-  if (examChanged) {
-    examChanged = false;
-    if (!cfg.demo && !practice) { toast("Today's new cards updated for your exam dates"); sync(true); }
+  if (goalChanged) {
+    goalChanged = false;
+    if (!cfg.demo && !practice) { toast("Today's new cards updated for your learn-by dates"); sync(true); }
   }
 }
 async function refreshStats(first) {
@@ -261,46 +261,59 @@ function secActivity(today, todayN, todayMs) {
     </div>`);
 }
 
-function examLine(r) {
-  const d = (cfg.exams || {})[r.t];
+const fmtDay = (iso) => new Date(iso + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const lbPace = (r, d) => learnPace(r.unseen, r.intro, lbDays(d)) + r.intro;      // today's share, counting ones already started
+function lbLine(r) {
+  const d = (cfg.learnBy || {})[r.t];
   if (!d) return '';
   const days = daysUntil(d);
-  if (days < 0) return '<p class="ex-line past">Exam date has passed · tap to change it</p>';
-  if (!r.unseen) return `<p class="ex-line ok">Every card seen · keep reviewing until the exam</p>`;
-  const pace = examPace(r.unseen, r.intro, days) + r.intro;
-  const by = days > EXAM_BUFFER ? `${EXAM_BUFFER} days before the exam` : 'before the exam';
-  return `<p class="ex-line">About <b>${pace}</b> new card${pace === 1 ? '' : 's'} a day, so you'll have seen all ${fmtN(r.unseen + r.intro)} remaining ${by}${pace >= EXAM_MAX ? ' (capped — you may need a few long days)' : ''}</p>${examOrder(r.t)}`;
+  if (days < 0) return '<p class="lb-line past">Learn-by date has passed · tap to change it</p>';
+  if (!r.unseen) return `<p class="lb-line ok">Every card seen · from here it's just reviews</p>`;
+  const pace = lbPace(r, d);
+  return `<p class="lb-line">About <b>${pace}</b> new card${pace === 1 ? '' : 's'} a day to see all ${fmtN(r.unseen + r.intro)} left by ${days ? fmtDay(d) : 'tonight'}</p>`;
 }
-// the lectures this exam's new cards come from, weakest first (saved by the last sync)
-function examOrder(t) {
-  const lecs = (LS.get('exOrder', {}) || {})[t] || [];
-  if (!lecs.length) return '';
-  const name = (l) => `${lecNum(l.k) < 999 ? 'L' + lecNum(l.k) + ' ' : ''}${esc(lecTitle(l.k))}`;
-  const [first, ...next] = lecs;
-  return `<p class="ex-line ex-order">Weakest first: <b>${name(first)}</b> (${first.m}% known)${next.length ? `, then ${next.slice(0, 2).map(name).join(', ')}${next.length > 2 ? ` and ${next.length - 2} more` : ''}` : ''}</p>`;
+// under the date box: how long this topic takes at your usual daily limit, to help pick a date
+function lbHint(r) {
+  if (!r.unseen) return '';
+  const lim = cfg.newLimit || 20, n = Math.ceil((r.unseen + r.intro) / lim);
+  return `At ${lim} new cards a day, all ${fmtN(r.unseen + r.intro)} left would take ${n} day${n === 1 ? '' : 's'} (learned by ${fmtDay(addDays(new Date().toLocaleDateString('en-CA'), n))}).`;
 }
-function examChip(r) {
-  const d = (cfg.exams || {})[r.t], days = d ? daysUntil(d) : null;
-  return d ? `<span class="exam-chip${days < 0 ? ' past' : days <= 14 ? ' soon' : ''}">${days < 0 ? 'Exam passed' : days === 0 ? 'Exam today' : `Exam in ${days} day${days === 1 ? '' : 's'}`}</span>`
-    : '<span class="exam-chip add">+ Exam date</span>';
+function lbChip(r) {
+  const d = (cfg.learnBy || {})[r.t], days = d ? daysUntil(d) : null;
+  if (!d) return '<span class="lb-chip add">+ Learn by</span>';
+  if (days >= 0 && !r.unseen) return '<span class="lb-chip done">Learned ✓</span>';
+  return `<span class="lb-chip${days < 0 ? ' past' : days <= 3 ? ' soon' : ''}">${days < 0 ? 'Date passed' : days === 0 ? 'Learn today' : `Learn by ${fmtDay(d).replace(/^\w+ /, '')}`}</span>`;
+}
+// all the goals together: how many new cards a day they ask for, against the daily new-card limit
+function lbTotal() {
+  const goals = S.topics.map((r) => [r, (cfg.learnBy || {})[r.t]]).filter(([r, d]) => d && daysUntil(d) >= 0 && r.unseen);
+  if (!goals.length) return '';
+  const pace = goals.reduce((s, [r, d]) => s + lbPace(r, d), 0), lim = cfg.newLimit || 0, many = goals.length > 1;
+  if (pace <= lim) return `<p class="lb-total">${many ? 'Your learn-by dates need' : 'Your learn-by date needs'} about <b>${pace}</b> new cards a day, within your daily limit of ${lim}.</p>`;
+  const left = goals.reduce((s, [r]) => s + r.unseen + r.intro, 0), n = Math.ceil(left / Math.max(1, lim));
+  return `<p class="lb-total warn">${many ? 'Your learn-by dates need' : 'Your learn-by date needs'} about <b>${pace}</b> new cards a day, more than your daily limit of ${lim}, so days will run long.
+    ${lim ? `To stay at ${lim} a day, move ${many ? 'them' : 'it'} later: ${many ? 'together they' : 'it'} would be learned by ${fmtDay(addDays(new Date().toLocaleDateString('en-CA'), n))}.` : ''}</p>`;
 }
 function secTopics() {
   if (!S.topics.length) return sec('Topics', '<p class="muted">Topics appear once your cards have Topic:: tags.</p>');
   const rows = S.topics.map((r) => {
-    const learning = r.total - r.unseen - r.known, d = (cfg.exams || {})[r.t];
+    const learning = r.total - r.unseen - r.known, d = (cfg.learnBy || {})[r.t];
     return `<div class="trow" data-topic="${esc(r.t)}">
-      <div class="top"><b>${esc(topicName(r.t))}</b>${examChip(r)}</div>
+      <div class="top"><b>${esc(topicName(r.t))}</b>${lbChip(r)}</div>
       <div class="stack"><i class="k" style="--w:${r.known / r.total}"></i><i class="y" style="--w:${learning / r.total}"></i><i class="u" style="--w:${r.unseen / r.total}"></i></div>
       <p class="sub">${pct(r.total - r.unseen, r.total)}% seen · ${fmtN(r.known)} known · ${fmtN(learning)} learning · ${fmtN(r.unseen)} new${r.rev >= 5 ? ` · <span class="${r.ok / r.rev < 0.8 ? 'warn' : ''}">${pct(r.ok, r.rev)}% recalled</span>` : ''}</p>
-      <div class="ex-slot">${examLine(r)}</div>
-      <div class="exam-edit">
-        <label>Exam date <input type="date" data-exam="${esc(r.t)}" value="${d || ''}" min="${new Date().toLocaleDateString('en-CA')}"></label>
-        <button type="button" class="ghost" data-clear="${esc(r.t)}"${d ? '' : ' hidden'}>Remove</button>
+      <div class="lb-slot">${lbLine(r)}</div>
+      <div class="lb-edit">
+        <div class="lb-fields">
+          <label>Learn every card by <input type="date" data-learn="${esc(r.t)}" value="${d || ''}" min="${new Date().toLocaleDateString('en-CA')}"></label>
+          <button type="button" class="ghost" data-clear="${esc(r.t)}"${d ? '' : ' hidden'}>Remove</button>
+        </div>
+        <p class="lb-hint">${lbHint(r)}</p>
       </div>
     </div>`;
   }).join('');
-  return sec('Topics', `<div class="key"><span><i class="k"></i>Known</span><span><i class="y"></i>Learning</span><span><i class="u"></i>New</span></div>${rows}
-    <p class="muted fine">Known: you'll next see it in 3+ weeks. Recalled: reviews you got right in the last 30 days.</p>`, ' id="stTopics"');
+  return sec('Topics', `<div class="key"><span><i class="k"></i>Known</span><span><i class="y"></i>Learning</span><span><i class="u"></i>New</span></div><div class="lb-tslot">${lbTotal()}</div>${rows}
+    <p class="muted fine">Tap a topic to set a learn-by date: its new cards are spread evenly so you've seen them all by then. Known: you'll next see it in 3+ weeks. Recalled: reviews you got right in the last 30 days.</p>`, ' id="stTopics"');
 }
 
 // Lectures: how well you know each one, grouped by topic. The weakest few are called out at the top, and
@@ -432,8 +445,8 @@ stBody.addEventListener('click', async (e) => {
     return;
   }
   const clear = t.closest('[data-clear]');
-  if (clear) { setExam(clear.dataset.clear, ''); return; }
-  if (t.closest('.exam-edit')) return;
+  if (clear) { setGoal(clear.dataset.clear, ''); return; }
+  if (t.closest('.lb-edit')) return;
   const row = t.closest('.trow');
   if (row) {
     const open = !row.classList.contains('open');
@@ -471,33 +484,34 @@ async function practiseLecture(k) {
 // only the row's badge, pacing line and Remove button update in place. The confirmation sound waits until
 // the picker closes, and closing it on today's date after starting from an empty box counts as cancelled.
 stBody.addEventListener('focusin', (e) => {
-  const inp = e.target.closest('[data-exam]');
-  if (inp) inp.dataset.was = (cfg.exams || {})[inp.dataset.exam] || '';
+  const inp = e.target.closest('[data-learn]');
+  if (inp) inp.dataset.was = (cfg.learnBy || {})[inp.dataset.learn] || '';
 });
 stBody.addEventListener('change', (e) => {
-  const inp = e.target.closest('[data-exam]');
-  if (inp) setExam(inp.dataset.exam, inp.value, true);
+  const inp = e.target.closest('[data-learn]');
+  if (inp) setGoal(inp.dataset.learn, inp.value, true);
 });
 stBody.addEventListener('focusout', (e) => {
-  const inp = e.target.closest('[data-exam]');
+  const inp = e.target.closest('[data-learn]');
   if (!inp || inp.dataset.was === undefined) return;
   const was = inp.dataset.was; delete inp.dataset.was;
   const today = new Date().toLocaleDateString('en-CA');
-  if (!was && inp.value === today) { inp.value = ''; setExam(inp.dataset.exam, '', true); return; }   // just opened and closed
-  if (inp.value !== was) { SFX[inp.value ? 'set' : 'pick'](false); haptic(inp.value ? 2 : 1); flashRow(inp.dataset.exam); }
+  if (!was && inp.value === today) { inp.value = ''; setGoal(inp.dataset.learn, '', true); return; }   // just opened and closed
+  if (inp.value !== was) { SFX[inp.value ? 'set' : 'pick'](false); haptic(inp.value ? 2 : 1); flashRow(inp.dataset.learn); }
 });
 const rowOf = (topic) => [...stBody.querySelectorAll('.trow')].find((r) => r.dataset.topic === topic);
 function flashRow(topic) { const row = rowOf(topic); if (row) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); } }
-function setExam(topic, date, quiet) {
-  cfg.exams = { ...(cfg.exams || {}) };
-  if (date) cfg.exams[topic] = date; else delete cfg.exams[topic];
-  saveCfg(); examChanged = true;
+function setGoal(topic, date, quiet) {
+  cfg.learnBy = { ...(cfg.learnBy || {}) };
+  if (date) cfg.learnBy[topic] = date; else delete cfg.learnBy[topic];
+  saveCfg(); goalChanged = true;
   const row = rowOf(topic), r = S.topics.find((x) => x.t === topic);
   if (row && r) {
-    row.querySelector('.exam-chip').outerHTML = examChip(r);
-    row.querySelector('.ex-slot').innerHTML = examLine(r);
+    row.querySelector('.lb-chip').outerHTML = lbChip(r);
+    row.querySelector('.lb-slot').innerHTML = lbLine(r);
     row.querySelector('[data-clear]').hidden = !date;
-    if (!date) row.querySelector('[data-exam]').value = '';
+    if (!date) row.querySelector('[data-learn]').value = '';
+    const tot = stBody.querySelector('.lb-tslot'); if (tot) tot.innerHTML = lbTotal();
   }
   if (!quiet) { flashRow(topic); if (date) { SFX.set(); haptic(2); } else { SFX.pick(false); haptic(1); } }
 }
