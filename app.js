@@ -1554,6 +1554,7 @@ function showTier(t, c) {
   milestone(`×${c}`, t.name, t.kind, ms);
   SFX.tier(t.kind, p);
   haptic(t.rank >= 5 ? 3 : 2);
+  if (typeof StreakFX !== 'undefined' && StreakFX.play(t.kind, p, cx, cy)) return;   // the theme's own version (streak.js)
   ({
     comet: () => { for (let i = 0; i < p; i++) setTimeout(() => FX.comet(i % 2), i * 260); flash('gold'); },
     fireworks: () => { FX.fireworks(3 + p); setTimeout(() => flash('gold'), 650); },
