@@ -812,3 +812,9 @@ html[data-theme=cork] { --dg-gold: #9a5212; --dg-green: #2a6b3c; --dg-red: #b832
 
 /* Cork: a code block is a lighter patch of whichever note it's on, not a fixed cream box */
 html[data-theme=cork] :is(.card pre.code, #exCard pre.code) { background: rgba(255,255,255,.45); border-color: rgba(42,36,24,.22); border-radius: 3px; }
+
+/* light headers: a dark band behind the white status bar text */
+html[data-theme=paper] { --bar-bg: #1d2740; }
+html[data-theme=print] { --bar-bg: #111; }
+html[data-theme=riso] { --bar-bg: #0a4a9e; }
+html[data-theme=letterpress] { --bar-bg: #2e2a2b; }

@@ -8,9 +8,9 @@
 <meta name="theme-color" content="#0a0a0d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<!-- "default": the page starts below the status bar, and iOS paints the bar in the theme-color below, which
-     the app changes with the theme (with "black" the bar stays black whatever the theme). -->
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<!-- "black-translucent": the page runs up under the status bar, so the app paints that strip itself (#top::before)
+     and it follows the theme at once; iOS ignores live changes to theme-color in Home Screen apps. -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Flow">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
