@@ -649,6 +649,10 @@ html[data-theme=lcd] .hrow, html[data-theme=lcd] .lec, html[data-theme=lcd] .st-
 html[data-theme=lcd] #sheet input:not([type=checkbox]), html[data-theme=lcd] #sheet select { border-radius: 0; border: 2px solid #1e3412; }
 html[data-theme=lcd] .grab { border-radius: 0; background: #1e3412; }
 html[data-theme=cork] { --sheet: #fdf3c4; --field: #fffbe6; }
+/* the explanation sheet is a paler piece of the note it explains (app.js copies the card's data-tone onto #ex) */
+html[data-theme=cork] #ex[data-tone="1"] { --sheet: #ddf2fa; --field: #f3fafd; }
+html[data-theme=cork] #ex[data-tone="2"] { --sheet: #ffe5ec; --field: #fff5f8; }
+html[data-theme=cork] #ex[data-tone="3"] { --sheet: #e8f7dc; --field: #f6fcf1; }
 html[data-theme=cork] #stPanel, html[data-theme=cork] #stats .head { background: #f3e3a0; }
 html[data-theme=cork] #sheet .panel, html[data-theme=cork] #ex .panel, html[data-theme=cork] #topics .panel, html[data-theme=cork] #report .panel, html[data-theme=cork] #stPanel { border: 0; border-radius: 3px 3px 0 0; box-shadow: 0 -8px 24px rgba(40,20,0,.35); }
 html[data-theme=cork] .primary { background: #2a2418; color: #fde98b; border-radius: 3px; }

@@ -122,6 +122,7 @@ let records = LS.get('records', {});
 // Anki logs 0 s for answers sent through AnkiConnect, so time spent here is kept on the phone instead:
 // {ankiDay: [ms, answers]}. Each answer counts the time the card was on screen, capped at 60 s like Anki.
 let tone = -1;   // counts cards shown, for the Cork theme's rotating note colours
+const toneOf = new WeakMap();   // the note colour each card was shown on, so its explanation can match
 let appTime = LS.get('appTime', {}), shownAt = Date.now();   // all-time bests (best combo) and goals already celebrated
 if (stats.day !== today()) stats = { day: today(), reviewed: 0, best: 0, correct: 0 };
 const TOPICS = { Architecture: 'Architecture', Haskell: 'Haskell', C: 'C', SoftwareTools: 'Software Tools', Maths: 'Maths', Psychology: 'Psychology', Geography: 'Geography' };
@@ -679,6 +680,7 @@ function render(force, arrive) {
   curEl = makeCard(cur, false); stage.appendChild(curEl);
   // Cork: each note has its own paper colour, so the one peeking out behind is the one that comes forward
   curEl.dataset.tone = tone % 4; if (nextEl) nextEl.dataset.tone = (tone + 1) % 4;
+  toneOf.set(cur, tone % 4);
   if (arrive) {
     const c = curEl;
     c.classList.add('arrive');
@@ -757,6 +759,7 @@ let exReadId = null;   // card whose explanation you opened yourself while it wa
 function openExplain(c, auto) {
   if (!c || (!c.ex && auto !== 'view')) return;
   exCard = c;
+  $('#ex').dataset.tone = toneOf.get(c) ?? 0;
   if (!auto) exReadId = c.id;   // read by choice: don't pop it up again when this card is graded
   const lang = langOf(c), recap = $('#exCard');
   recap.hidden = !auto;
@@ -893,15 +896,37 @@ $('#exBad').onclick = () => {
 // Cards keep code as <code>line<br>line</code>; explanations use <pre> and <code>.
 // Multi-line <code> becomes a left-aligned block, `backticks` in card text become inline code,
 // and C / Haskell get light syntax colouring (other topics just get the monospace look).
-// Software Tools mixes shell, C (unit tests, make targets) and the odd Haskell, so each code snippet there is guessed on its own
+// Software Tools mixes shell, Makefiles, C (unit tests) and the odd Haskell, and plenty of its code chips aren't code
+// at all (a line of /etc/passwd, a path, a regex, ls -l output), so each snippet there is guessed on its own and
+// anything that isn't a program is left in plain monospace rather than coloured as if it were one
 const langOf = (c) => ({ C: 'c', Haskell: 'hs', SoftwareTools: 'auto' }[c && c.topic] || null);
+// one line that is data, not a command
+function isDataLine(l) {
+  l = l.trim();
+  if (!l) return true;
+  if (/^[-dlcbps][-rwxsStT]{9}[.+@]?(?:\s|$)/.test(l)) return true;                         // -rw-r--r-- (ls -l output)
+  if (/^[^\s:=|;&<>$`'"(){}]*(?::[^:\n|;&<>$`]*){2,}$/.test(l)) return true;                 // colon records: passwd, group, PATH lists, gcc's file:line:col
+  if (/^[\w./-]+:\d+(?::\d+)?:\s/.test(l)) return true;                                        // a compiler message, main.c:3:5: error: …
+  if (/^:/.test(l)) return true;                                                              // a vim command like :wq
+  if (/^(?:Ctrl|Cmd|Alt|Option|Shift|Meta|[CM])[-+]\S/.test(l)) return true;                  // a key, Ctrl-D / C-x
+  if (/^[A-Z][a-z]/.test(l) && !/(?:^|\s)-\w|[|;&<>$]/.test(l)) return true;                  // a message or a name: "No such file or directory", Makefile
+  if (!/\s/.test(l)) return !/^(?:\$|--?[A-Za-z]|[A-Za-z_]\w*=|\d+$)/.test(l);                  // one token: a path, file, regex, glob, word… (but $VAR, -flag, X=1, 42 are shell)
+  return false;
+}
 function guessLang(text) {
-  if (/#include|\b(?:int|void|char|float|double|struct|unsigned)\b[\s*]+\w+\s*\(|;\s*(?:\}|$)|printf\s*\(/m.test(text)) return 'c';
-  if (/^\s*\w+\s*::|\bwhere\b|\s->\s.*=/m.test(text)) return 'hs';
+  const bare = text.replace(/'[^'\n]{2,}'|"(?:[^"\\\n]|\\.)*"/g, '""');   // what's in quotes (an awk program, a message) says nothing
+  if (/#include|\b(?:int|void|char|float|double|struct|unsigned|bool|size_t)\b[\s*]+\w+\s*[(=;,[]|(?<![\\\s]);\s*(?:\}|$)|(?<![$\w])[A-Za-z_]\w*\([^()\n]*\)(?!\s*\{)|->\w|\b(?:NULL|assert|return)\b/m.test(bare)
+    && !/^\s*[\w-]+\s*\(\)\s*\{/m.test(bare)) return 'c';
+  if (/^\s*\w+\s*::|\bwhere\b|\s->\s.*=|^\s*import\s+[A-Z]|\w+\s*<-\s|\\\w+\s*->/m.test(bare)) return 'hs';
+  const lines = text.split('\n');
+  if (/^(?![A-Z][a-z])[\w.%/$()-]+(?:[ \t]+[\w.%/$()-]+)*[ \t]*:(?![=:])(?:[ \t]|$)/m.test(text) && (/\n\t|\n {4}\S|\$[(@<^]/.test(text) || /^[\w.%/-]+[ \t]*:[ \t]*[\w%/-]+\.\w+/.test(text))) return 'make';
+  if (/^[A-Za-z_]\w*[ \t]+(?:[:+?]?=|::=)(?:[ \t]|$)/m.test(text)) return 'make';   // CC = gcc (shell allows no spaces round =)
+  if (lines.every(isDataLine)) return null;
   return 'sh';
 }
 const HL = (() => {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const span = (cls, s) => (cls ? `<span class="hl-${cls}">${esc(s)}</span>` : esc(s));
   const words = (s) => new Set(s.split(' '));
   const C_KW = words('auto break case continue default do else for goto if return sizeof switch while typedef struct union enum static extern register const volatile inline restrict _Bool _Static_assert NULL true false EOF');
   const C_TY = words('int char short long float double void unsigned signed bool size_t ssize_t FILE ptrdiff_t intptr_t uintptr_t');
@@ -916,14 +941,17 @@ const HL = (() => {
       String.raw`(?<num>(?<![\w.])(?:0[xX][\da-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)[uUlLfF]*)`,
       String.raw`(?<id>[A-Za-z_]\w*)`,
     ].join('|'), 'gm'),
+    // shell works in whole words: /usr/local/bin is one word (not the keyword "local"), goblin:1000 is one word (no number in it)
     sh: new RegExp([
-      String.raw`(?<com>(?:^|(?<=\s))#[^\n]*)`,
+      String.raw`(?<prm>^[ \t]*\$(?=[ \t]))`,
+      String.raw`(?<com>(?<!\S)#[^\n]*)`,
       String.raw`(?<str>"(?:[^"\\\n]|\\.)*"?|'[^'\n]*'?)`,
-      String.raw`(?<pre>\$(?:\{[^}\n]*\}|\w+|[@#?*!$-]|\(\(?)?)`,
-      String.raw`(?<op>\d?>&\d|\|\||&&|[|;]|>>?|<)`,
-      String.raw`(?<flag>(?<![\w-])--?[A-Za-z][\w-]*)`,
-      String.raw`(?<num>(?<![\w.-])\d+(?![\w]))`,
-      String.raw`(?<id>[A-Za-z_][\w.+-]*)`,
+      String.raw`(?<pre>\$(?:\{[^}\n]*\}|\w+|[@#?*!$0-9-]|\(\(?)?)`,
+      String.raw`(?<op>(?<!\S)\d?>&\d|(?<!\S)\d>>?|\|\||&&|[|;&]|>>?|<)`,
+      String.raw`(?<flag>(?<!\S)--?[A-Za-z0-9][\w.-]*)`,
+      String.raw`(?<asg>(?<![^\s;&|(])[A-Za-z_]\w*(?==))`,
+      String.raw`(?<num>(?<![^\s(])\d+(?=[\s|;&<>)]|$))`,
+      String.raw`(?<id>(?:[^\s|;&<>()"'\x60$\\]|\\.)+)`,
     ].join('|'), 'gm'),
     hs: new RegExp([
       String.raw`(?<com>(?<![${OPCH}])--+(?![${OPCH}])[^\n]*|\{-[\s\S]*?(?:-\}|$))`,
@@ -933,36 +961,67 @@ const HL = (() => {
       String.raw`(?<op>::|->|=>|<-|\x60[^\x60\n]+\x60|(?<![${OPCH}])[=|\\](?![${OPCH}]))`,
     ].join('|'), 'gm'),
   };
+  // a command: first word on a line, or after a pipe, && / ||, ; ( or $( , or after if/while/then/do/sudo/xargs/…
+  const SH_CMD = /(?:^|[|;&({!]|\$\(|(?:^|\s)(?:sudo|then|do|else|elif|if|while|until|time|exec|xargs|env|nohup|watch|command|builtin)\s)\s*(?:\$\s+)?$/;
   function kind(lang, id, text, end, start) {
+    const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
     if (lang === 'c') {
       if (C_KW.has(id)) return 'k';
       if (C_TY.has(id) || /_t$/.test(id)) return 't';
       return /^\s*\(/.test(text.slice(end)) ? 'f' : '';
     }
     if (lang === 'sh') {
-      if (SH_KW.has(id)) return 'k';
-      // a command: first word on a line, or after a pipe, && / ||, ; or $( (a leading "$ " prompt or sudo is skipped)
-      if (text[end] === '=') return '';   // NAME=value is an assignment, not a command
-      const before = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
-      return /(?:^|[|;&(]|\$\(|\bsudo|\bthen|\bdo|\belse)\s*(?:\$\s+)?$/.test(before) ? 'f' : '';
+      const cmd = SH_CMD.test(before);
+      if (SH_KW.has(id) && (cmd || (id === 'in' && /\b(?:for|select|case)\s+\S+\s+$/.test(before)))) return 'k';
+      return cmd && !/^[\[\]{}!]$/.test(id) ? 'f' : '';
     }
     if (HS_KW.has(id)) return 'k';
     if (/^[A-Z]/.test(id)) return 't';
-    const line = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
-    return /^\s*$/.test(line) ? 'f' : '';     // a name at the start of a line is (usually) being defined
+    return /^\s*$/.test(before) ? 'f' : '';     // a name at the start of a line is (usually) being defined
   }
-  return function hl(text, lang) {
-    if (lang === 'auto') lang = guessLang(text);
-    const re = RE[lang]; if (!re) return esc(text);
+  function lex(text, lang) {
+    const re = RE[lang];
     re.lastIndex = 0; let out = '', last = 0, m;
     while ((m = re.exec(text))) {
       if (!m[0]) { re.lastIndex++; continue; }
       const g = m.groups;
-      const cls = g.com ? 'c' : g.pre ? 'p' : g.str ? 's' : g.num ? 'n' : g.flag ? 't' : g.op ? 'o' : g.id ? kind(lang, g.id, text, re.lastIndex, m.index) : '';
-      out += esc(text.slice(last, m.index)) + (cls ? `<span class="hl-${cls}">${esc(m[0])}</span>` : esc(m[0]));
+      const cls = g.prm ? 'd' : g.com ? 'c' : g.pre || g.asg ? 'p' : g.str ? 's' : g.num ? 'n' : g.flag ? 't' : g.op ? 'o' : g.id ? kind(lang, g.id, text, re.lastIndex, m.index) : '';
+      out += esc(text.slice(last, m.index)) + span(cls, m[0]);
       last = re.lastIndex;
     }
     return out + esc(text.slice(last));
+  }
+  // a terminal session: only the lines after a "$ " prompt (and their \ continuations) are commands, the rest is output
+  function shell(text) {
+    if (!/^[ \t]*\$[ \t]/m.test(text) || !text.includes('\n')) return lex(text, 'sh');
+    let cont = false;
+    return text.split('\n').map((l) => {
+      const code = cont || /^[ \t]*\$[ \t]/.test(l); cont = code && /\\$/.test(l);
+      return code ? lex(l, 'sh') : esc(l);
+    }).join('\n');
+  }
+  // Makefile: targets, variables and $(…) / $@ $< $^, with each recipe line coloured as shell
+  const MKVAR = /\$(?:\([^)]*\)|\{[^}]*\}|[@<^?*%+])/g;
+  function make(text) {
+    return text.split('\n').map((l) => {
+      let m;
+      if (/^\t| {4}/.test(l)) {   // a recipe: shell, with make's own $(VAR) / $@ / $< kept whole
+        const ws = l.match(/^\s*/)[0], vs = [];
+        const body = l.slice(ws.length).replace(MKVAR, (v) => `\u0001${vs.push(v) - 1}\u0002`);
+        return esc(ws) + lex(body, 'sh').replace(/\u0001(\d+)\u0002/g, (m, i) => span('p', vs[i]));
+      }
+      if (/^\s*#/.test(l)) return span('c', l);
+      const vars = (s) => esc(s).replace(MKVAR, (v) => span('p', v));
+      if ((m = l.match(/^(\s*)([A-Za-z_][\w.]*)(\s*(?:[:+?!]?=|::=))(.*)$/))) return esc(m[1]) + span('p', m[2]) + span('o', m[3]) + vars(m[4]);
+      if ((m = l.match(/^(\s*)([^:#=\n]+?)(\s*::?)(?!=)(.*)$/))) return esc(m[1]) + `<span class="hl-f">${vars(m[2])}</span>` + span('o', m[3]) + vars(m[4]);
+      return vars(l);
+    }).join('\n');
+  }
+  return function hl(text, lang) {
+    if (lang === 'auto') lang = guessLang(text);
+    if (lang === 'sh') return shell(text);
+    if (lang === 'make') return make(text);
+    return RE[lang] ? lex(text, lang) : esc(text);
   };
 })();
 function codeText(el) {
@@ -1003,6 +1062,15 @@ function formatCode(root, lang, isCard) {
         if (!t.includes('-') || /\s/.test(t) || t.length > 24) return document.createTextNode(t);
         const sp = document.createElement('span'); sp.className = 'nb'; sp.textContent = t; return sp;
       }));
+    }
+    // a long run with no spaces (a passwd line) may only break after a : , ; = & or ?, never mid-word; a path stays whole
+    // unless it is too long for a line by itself, and then it breaks before a /
+    const tw2 = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), ls = [];
+    while (tw2.nextNode()) if (/\S{13,}/.test(tw2.currentNode.data) && !tw2.currentNode.parentElement.closest('.nb')) ls.push(tw2.currentNode);
+    for (const n of ls) {
+      const bits = n.data.replace(/\S{13,}/g, (w) => w.replace(/([:,;=&?])(?=.)/g, '$1\u0000').split('\u0000').map((p) => (p.length > 24 ? p.replace(/(?<=.)(?=\/)/g, '\u0000') : p)).join('\u0000')).split('\u0000');
+      if (bits.length < 2) continue;
+      n.replaceWith(...bits.flatMap((t, i) => (i ? [document.createElement('wbr'), t] : [t])));
     }
   }
 }

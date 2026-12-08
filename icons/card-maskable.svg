@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Flow app icon: ruled index card with an ink tick, in the Paper theme's colours.
+       Maskable version (art inside the 80% safe zone). Source for card-maskable-512.png. -->
+  <defs>
+    <filter id="pg" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="3" seed="2"/>
+      <feColorMatrix values="0 0 0 0 .35  0 0 0 0 .28  0 0 0 0 .18  0 0 0 .10 0"/>
+    </filter>
+    <filter id="psh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#3c2d14" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" fill="#ece5d6"/>
+  <rect width="512" height="512" filter="url(#pg)"/>
+  <g transform="translate(256 256) scale(.84) translate(-256 -256)">
+  <!-- card behind -->
+  <g transform="rotate(-7 256 266)">
+    <rect x="78" y="146" width="356" height="236" rx="6" fill="#f3eee2" filter="url(#psh)"/>
+  </g>
+  <!-- front index card -->
+  <g transform="rotate(4 256 256)" filter="url(#psh)">
+    <rect x="78" y="136" width="356" height="236" rx="6" fill="#fbf8f0"/>
+    <line x1="78" y1="186" x2="434" y2="186" stroke="#c2412d" stroke-width="4" opacity=".7"/>
+    <g stroke="#2f5d9a" stroke-width="2.5" opacity=".28">
+      <line x1="78" y1="226" x2="434" y2="226"/><line x1="78" y1="266" x2="434" y2="266"/>
+      <line x1="78" y1="306" x2="434" y2="306"/><line x1="78" y1="346" x2="434" y2="346"/>
+    </g>
+    <!-- hand-drawn tick in navy ink -->
+    <path d="M196 268 C210 280 222 296 232 314 C254 266 290 222 334 190" fill="none" stroke="#1d2740" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</g>
+</svg>
