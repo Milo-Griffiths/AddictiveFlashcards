@@ -1843,7 +1843,7 @@ const SFX = (() => {
   const PENTA = [0, 2, 4, 7, 9];
   const C = (k) => 261.63 * Math.pow(2, (k + (kit.key || 0)) / 12);   // semitones above middle C (moved into the theme's key)
   // step i of C pentatonic from C4: 0 = C4, 5 = C5, 9 = A5
-  const note = (i) => C(PENTA[i % 5] + 12 * Math.floor(i / 5));
+  const note = (i) => C((kit.scale || PENTA)[i % 5] + 12 * Math.floor(i / 5));
   // iOS stops Web Audio in two ways: 'suspended', and Safari's own 'interrupted' (after a call, Siri,
   // a notification, another app's audio, or locking the phone). Any non-running state is resumed, a
   // context that still won't run is thrown away and rebuilt, and coming back from the background always
@@ -2192,6 +2192,52 @@ const SFX = (() => {
   // misregistered print: the same voice twice, a hair apart in time and pitch, like two ink layers
   const twice = (voice) => (f, o = {}) => { voice(f, o); voice(f * 1.008, { ...o, t: (o.t || 0) + 0.014, vol: (o.vol || 0.2) * 0.45, pan: -(o.pan || 0) - 0.3 }); };
 
+  // status window: a dark synth pad (detuned saws under a soft filter, with a sub an octave down)
+  function synthPad(ks, { t = 0, dur = 2, vol = 0.04, attack = 0.35, cutoff = 1300, send = 0.5, lift = 0 } = {}) {
+    const a = ctx(); if (!a) return;
+    const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter();
+    fl.type = 'lowpass'; fl.Q.value = 0.8; fl.frequency.setValueAtTime(cutoff * 0.4, s); fl.frequency.linearRampToValueAtTime(cutoff, s + attack + 0.2);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol * 0.7, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    fl.connect(g); route(a, g, 0, send);
+    ks.forEach((k, j) => [-9, 9].forEach((cents, side) => {
+      const o = a.createOscillator(), p = a.createStereoPanner ? a.createStereoPanner() : null;
+      o.type = 'sawtooth'; o.frequency.value = C(k + lift); o.detune.value = cents;
+      if (p) { p.pan.value = side ? 0.4 : -0.4; o.connect(p).connect(fl); } else o.connect(fl);
+      o.start(s); o.stop(s + dur + 0.05);
+    }));
+    tone(C(ks[0] + lift) / 2, { t, dur, vol: vol * 1.4, attack });
+  }
+  // status window: the system notification, two bright pings a fourth apart
+  const sysDing = (t = 0, v = 1) => { chimeC(C(27), { t, dur: 0.7, vol: 0.05 * v, ratio: 2, depth: 0.6, send: 0.5 }); chimeC(C(32), { t: t + 0.09, dur: 1.1, vol: 0.06 * v, ratio: 2, depth: 0.6, send: 0.55 }); };
+  // status window: a holographic panel sweeping open (dir 1) or shut (dir -1)
+  function holo(t = 0, dir = 1, v = 1) {
+    noise({ t, dur: 0.2, vol: 0.035 * v, type: 'bandpass', f: dir > 0 ? 900 : 5000, to: dir > 0 ? 5000 : 900, q: 1.4, attack: 0.06 });
+    tone(dir > 0 ? C(7) : C(31), { t, dur: 0.14, vol: 0.035 * v, to: dir > 0 ? C(31) : C(7), attack: 0.01, send: 0.3 });
+    click(t + 0.12, 0.03 * v, 7000);
+  }
+  // status window: a few rapid random digital blips
+  const glitch = (t = 0, n = 4, vol = 0.03) => { for (let j = 0; j < n; j++) tone(rnd(1200, 4000), { t: t + j * 0.022 + rnd(0, 0.01), dur: 0.015, type: 'square', vol, attack: 0.001, filter: 6000, pan: rnd(-0.4, 0.4) }); };
+  // status window: a rising swell that builds to the hit
+  function riser(t = 0, dur = 0.4, v = 0.5) {
+    noise({ t, dur: dur + 0.05, vol: 0.05 * v, type: 'bandpass', f: 300, to: 5000, q: 1.2, attack: dur * 0.9 });
+    tone(C(-12), { t, dur: dur + 0.05, type: 'sawtooth', vol: 0.05 * v, to: C(12), attack: dur * 0.9, filter: 1800 });
+  }
+  // status window: a heavy cinematic hit: stacked saws opening up and closing, over a deep boom
+  function hit(t = 0, k = -12, v = 1, minor = false) {
+    const a = ctx(); if (!a) return;
+    const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter(), dur = 1.6 * v + 0.4;
+    fl.type = 'lowpass'; fl.Q.value = 1.5; fl.frequency.setValueAtTime(250, s); fl.frequency.exponentialRampToValueAtTime(2400, s + 0.06); fl.frequency.exponentialRampToValueAtTime(350, s + dur);
+    g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.05 * v, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    fl.connect(g); route(a, g, 0, 0.45);
+    [0, 7, 12, minor ? 15 : 16].forEach((d, j) => [-7, 7].forEach((c) => {
+      const o = a.createOscillator(); o.type = 'sawtooth'; o.frequency.value = C(k + d); o.detune.value = c + j;
+      o.connect(fl); o.start(s); o.stop(s + dur + 0.05);
+    }));
+    thumpC({ t, f: C(k) / 4, vol: 0.2 * v, dur: 0.9 });
+    noise({ t, dur: 0.5, vol: 0.05 * v, f: 2400, to: 150, send: 0.4 });
+  }
+  const ORDER = ['comet', 'fireworks', 'lightning', 'supernova', 'galaxy', 'aurora', 'inferno', 'storm', 'meteors', 'legend'];
+
   const KITS = {
     classic: {},
     // an index card on cream paper: felt piano and a music box, page turns and pencil marks
@@ -2346,21 +2392,55 @@ const SFX = (() => {
         suspend: () => { press(0.1, 0.12); base.suspend(); },
       },
     },
-    // a game's status window: glassy crystal pings, a bright wide pad and level-up sparkle
+    // a game's system window: crisp notification pings in a dark minor key, holographic panel sweeps,
+    // ominous low synth swells under everything, and a riser into a big "level up" hit for milestones
     status: {
-      key: 4, wet: 0.6,
-      mallet: (f, { t = 0, dur = 0.6, vol = 0.2, bright = 1, send = 0.35, pan = 0 } = {}) => {
-        tone(f, { t, dur, vol: vol * 0.8, attack: 0.003, send, pan });
-        tone(f * 2, { t, dur: dur * 0.8, vol: vol * 0.25 * bright, attack: 0.003, send, pan });
-        chimeC(f * 4, { t, dur: dur * 0.6, vol: vol * 0.06 * bright, send, pan, ratio: 2, depth: 0.5 });
+      key: -3, wet: 0.5, scale: [0, 3, 5, 7, 10],   // minor pentatonic: mysterious rather than cheerful
+      mallet: (f, { t = 0, dur = 0.55, vol = 0.2, bright = 1, send = 0.3, pan = 0 } = {}) => {   // a system ping
+        click(t, vol * 0.08 * bright, 8000);
+        tone(f, { t, dur: dur * 0.8, vol: vol * 0.75, attack: 0.002, send, pan });
+        tone(f * 2, { t, dur: dur * 0.45, vol: vol * 0.3 * bright, attack: 0.002, send, pan });
+        chimeC(f * 3, { t, dur: dur * 0.3, vol: vol * 0.06 * bright, send, pan, ratio: 1.5, depth: 0.8 });
       },
-      chime: (f, o = {}) => chimeC(f, { ...o, ratio: 3.01, depth: 1.6, send: 0.6 }),
-      pad: (ks, o = {}) => { padC(ks, { ...o, cutoff: 2600 }); padC(ks.map((k) => k + 12), { ...o, cutoff: 3200, vol: (o.vol || 0.04) * 0.4 }); },
+      chime: (f, o = {}) => chimeC(f, { ...o, ratio: 3.01, depth: 1.4, send: 0.55 }),
+      pad: (ks, o = {}) => synthPad(ks, o),
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 1.6, { t, dur: dur * 1.6, vol, to: f * 0.5, attack: 0.003 }); noise({ t, dur: 0.08, vol: vol * 0.2, f: 900, attack: 0.002 }); },
       over: {
-        reveal: () => { noise({ dur: 0.22, vol: 0.03, type: 'bandpass', f: 1200, to: 6000, attack: 0.08 }); tone(C(7), { dur: 0.15, vol: 0.04, to: C(19) }); chime(C(19), { t: 0.12, dur: 0.6, vol: 0.04 }); },
-        open: () => { tone(C(12), { dur: 0.12, vol: 0.05, to: C(24), attack: 0.02, send: 0.4 }); chime(C(24), { t: 0.09, dur: 0.6, vol: 0.04 }); },
-        close: () => { tone(C(24), { dur: 0.12, vol: 0.045, to: C(12), attack: 0.01, send: 0.4 }); mallet(C(12), { t: 0.09, dur: 0.3, vol: 0.07 }); },
-        good: (ease, c) => { base.good(ease, c); if (ease === 4) chime(note(Math.min(c, 9)) * 4, { t: 0.1, dur: 0.6, vol: 0.025 }); },
+        tick: () => { click(0, 0.03, 8000); tone(2000, { dur: 0.025, vol: 0.025 }); },
+        reveal: () => { holo(0, 1, 0.8); sysDing(0.1, 0.5); },
+        open: () => { holo(0, 1, 0.7); sysDing(0.06, 0.8); },   // a new system window
+        close: () => { holo(0, -1, 1.3); },
+        pick: (on = true) => { click(0, 0.03, 8000); mallet(on ? C(24) : C(19), { dur: 0.25, vol: 0.09 }); },
+        good: (ease, c) => { base.good(ease, c); if (ease === 4) chime(note(Math.min(c, 9)) * 4, { t: 0.08, dur: 0.6, vol: 0.025 }); },
+        again: () => {   // access denied
+          [C(-5), C(-10)].forEach((f, j) => tone(f, { t: j * 0.1, dur: 0.09, type: 'sawtooth', vol: 0.07, filter: 1100, attack: 0.003 }));
+          thump({ t: 0.1, f: 40, vol: 0.12 }); glitch(0.02, 3, 0.02);
+        },
+        undo: () => holo(0, -1, 1.2),
+        streak: (c) => { sysDing(0, 1); [12, 15, 19, 24].forEach((k, j) => chime(C(k), { t: 0.25 + j * 0.07, dur: 1.1, vol: 0.05, pan: spread(j, 4) })); synthPad([-12, 0, 4, 7], { t: 0.25, dur: 1.6, vol: 0.03, attack: 0.08 }); },
+        // milestones: an ominous riser, the system chime, then a heavy hit and a climbing run of pings
+        tier: (kind, p = 1) => {
+          const r = Math.max(0, ORDER.indexOf(kind)), lift = Math.min(7, r) + Math.min(5, (p - 1) * 2), at = 0.35 + r * 0.03;
+          riser(0, at, 0.5 + r * 0.05);
+          sysDing(at - 0.02, 1);
+          hit(at, lift - 12, 0.7 + r * 0.03);
+          const run = [0, 3, 7, 12, 15, 19, 24, 27].slice(0, 4 + Math.ceil(r / 2));
+          run.forEach((k, j) => mallet(C(k + lift), { t: at + 0.12 + j * 0.065, dur: 0.7, vol: 0.13, pan: spread(j, run.length) }));
+          const top = at + 0.12 + run.length * 0.065;
+          [24, 31, 36].forEach((k, j) => chime(C(k + lift), { t: top + j * 0.08, dur: 1.4, vol: 0.04, pan: spread(j, 3) }));
+          synthPad([-12, 0, 4, 7, 11], { t: top, dur: 2 + r * 0.1, vol: 0.035 + r * 0.002, attack: 0.1, lift });   // it resolves to major: you levelled up
+          if (kind === 'legend') { sysDing(top + 0.5, 1); hit(top + 0.6, lift - 7, 1); }
+        },
+        // losing a streak: a glitch, the power draining away, and a dark low swell
+        lose: (kind) => {
+          const big = { crack: 0, glass: 1, implode: 2, ash: 3, fallen: 4 }[kind] || 0;
+          glitch(0, 4 + big * 2, 0.03);
+          tone(C(7), { t: 0.05, dur: 0.6 + big * 0.25, type: 'sawtooth', vol: 0.06, to: C(-24), filter: 1400, send: 0.3 });   // powering down
+          [3, 0, -2, -5].slice(0, 2 + Math.min(2, big)).forEach((k, j) => mallet(C(k - (big > 2 ? 12 : 0)), { t: 0.2 + j * 0.2, dur: 0.6, vol: 0.12, bright: 0.5 }));
+          synthPad(big > 2 ? [-24, -12, -9, -5] : [-12, -9, -5], { t: 0.3, dur: 1.4 + big * 0.4, vol: 0.03 + big * 0.006, attack: 0.25, cutoff: 900 });
+          if (big >= 1) hit(0.3, -15, 0.5 + big * 0.12, true);
+          thump({ t: 0.3, f: 32, vol: 0.14 + big * 0.03, dur: 0.6 });
+        },
       },
     },
     // an old handheld's green screen: narrow pulse waves, pitch slides and a chip echo
