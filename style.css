@@ -903,3 +903,7 @@ svg .if { transition: opacity .18s; }
 .themes [data-theme=status] { --s-bg: #04070f; --s-card: #102a5c; --s-bd: 1px solid #5ec2ff; --s-r: 1px; --s-ink: #e3f3ff; --s-acc: #5ec2ff; --s-sh: 0 0 8px rgba(94,194,255,.7); }
 .themes [data-theme=lcd] { --s-bg: #2c2f2a; --s-card: #9bb43a; --s-bd: 2px solid #1e3412; --s-r: 0; --s-ink: #1e3412; --s-acc: #1e3412; }
 .themes [data-theme=cork] { --s-bg: #b98a5a; --s-card: #fde98b; --s-bd: 0; --s-r: 1px; --s-ink: #2a2418; --s-acc: #d2452f; --s-sh: 0 2px 4px rgba(40,20,0,.4); }
+
+/* the strip under the iPhone status bar (black-translucent): the header's own colour, or --bar-bg where the
+   header is light, since iOS always draws the clock and battery in white there */
+#top::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--safe-t); background: var(--bar-bg, transparent); pointer-events: none; }
