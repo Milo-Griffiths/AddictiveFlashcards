@@ -1,0 +1,148 @@
+/* Flow Cards — the milestone lettering (the "×10 FIREWORKS" in the middle) in each theme's own type and inks.
+   Classic keeps its glowing gradient lettering (style.css). Every other theme sets solid colours from its own
+   palette per tier (--mc for the number, --cc for the caption), so the words always read on its background,
+   and drops the classic glow and flicker. The shows themselves are in streak.js. */
+html[data-theme] #mile b { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: var(--mc, var(--text)); filter: none; text-shadow: var(--msh, none); }
+html[data-theme] #mile b, html[data-theme] #mile.go b { animation: none; }
+html[data-theme] #mile small { color: var(--cc, var(--text)); text-shadow: var(--csh, none); }
+
+/* Paper: an italic serif number in pen, a typewritten caption */
+html[data-theme=paper] #mile { --mc: #1d2740; --cc: #1d2740; }
+html[data-theme=paper] #mile b { font-family: "Newsreader", Georgia, serif; font-style: italic; font-weight: 700; }
+html[data-theme=paper] #mile small { font-family: "Courier Prime", monospace; font-weight: 700; }
+html[data-theme=paper] #mile:is(.t-fireworks, .t-lightning, .t-inferno, .t-legend) { --mc: #c2412d; }
+html[data-theme=paper] #mile.t-supernova { --mc: #a86f00; }
+html[data-theme=paper] #mile.t-galaxy { --mc: #6a4bb0; }
+html[data-theme=paper] #mile.t-aurora { --mc: #3d7a4f; }
+html[data-theme=paper] #mile.t-storm { --mc: #2f5d9a; }
+
+/* Print: heavy black type with a hard coloured shadow, the caption reversed out of a black bar */
+html[data-theme=print] #mile { --mc: #111; --sh: #e2341d; --msh: 4px 4px 0 var(--sh); --cc: #fff; }
+html[data-theme=print] #mile b { font-stretch: 112%; font-weight: 900; }
+html[data-theme=print] #mile small { background: #111; padding: 3px 9px 2px; font-weight: 800; font-stretch: 110%; }
+html[data-theme=print] #mile:is(.t-lightning, .t-galaxy, .t-storm) { --sh: #1f4fd1; }
+html[data-theme=print] #mile:is(.t-aurora, .t-inferno, .t-meteors) { --sh: #ff7a1a; }
+html[data-theme=print] #mile.t-legend { --mc: #fff; --sh: #111; }
+html[data-theme=print] #mile.t-legend::before { display: none; }   /* it sits on the red badge instead */
+
+/* Terminal: amber phosphor, a prompt and a blinking cursor */
+html[data-theme=terminal] #mile { --mc: #ffb000; --cc: #eadfc8; --msh: 0 0 14px color-mix(in srgb, var(--mc) 70%, transparent); }
+html[data-theme=terminal] #mile b { font-family: "IBM Plex Mono", monospace; font-weight: 700; letter-spacing: -.04em; }
+html[data-theme=terminal] #mile small { font-family: "IBM Plex Mono", monospace; font-weight: 500; letter-spacing: .12em; }
+html[data-theme=terminal] #mile small::before { content: "> "; color: #ffb000; }
+html[data-theme=terminal] #mile small::after { content: "_"; color: #ffb000; animation: tCursor .5s steps(1) infinite; }
+@keyframes tCursor { 50% { opacity: 0; } }
+html[data-theme=terminal] #mile:is(.t-lightning) { --mc: #6cc4d9; }
+html[data-theme=terminal] #mile.t-supernova { --mc: #fff3da; }
+html[data-theme=terminal] #mile:is(.t-galaxy, .t-storm) { --mc: #d9a6ff; }
+html[data-theme=terminal] #mile.t-aurora { --mc: #9bd36a; }
+html[data-theme=terminal] #mile:is(.t-inferno, .t-meteors) { --mc: #ff7a1a; }
+
+/* Graphite: light, quiet type; the caption in the tier's one colour */
+html[data-theme=graphite] #mile { --mc: #fff; --cc: #f07858; }
+html[data-theme=graphite] #mile b { font-family: "IBM Plex Sans", system-ui, sans-serif; font-weight: 300; letter-spacing: -.03em; }
+html[data-theme=graphite] #mile small { font-family: "IBM Plex Sans", system-ui, sans-serif; font-weight: 500; font-size: 13px; letter-spacing: .3em; }
+html[data-theme=graphite] #mile:is(.t-lightning, .t-galaxy, .t-storm) { --cc: #7aa7e8; }
+html[data-theme=graphite] #mile:is(.t-supernova, .t-legend) { --cc: #e3a35a; }
+html[data-theme=graphite] #mile.t-aurora { --cc: #6cc59a; }
+html[data-theme=graphite] #mile.t-meteors { --cc: #b59cf0; }
+
+/* Chalk: handwriting in coloured chalk, a little powdery */
+html[data-theme=chalk] #mile { --mc: #f4d77a; --cc: #eeede6; --msh: 0 0 1px rgba(255,255,255,.5), 1px 1px 0 rgba(255,255,255,.12), -1px 0 2px rgba(255,255,255,.1); }
+html[data-theme=chalk] #mile::before { background: radial-gradient(closest-side, rgba(31,51,41,.82), rgba(31,51,41,.4) 60%, transparent); }
+html[data-theme=chalk] #mile b { font-family: "Patrick Hand", cursive; font-weight: 400; font-size: 58px; letter-spacing: 0; }
+html[data-theme=chalk] #mile small { font-family: "Patrick Hand", cursive; font-weight: 400; font-size: 18px; letter-spacing: .14em; }
+html[data-theme=chalk] #mile.t-legend b { font-size: 70px; }
+html[data-theme=chalk] #mile:is(.t-fireworks, .t-galaxy) { --mc: #f49ab0; }
+html[data-theme=chalk] #mile:is(.t-lightning, .t-storm) { --mc: #9fd3f2; }
+html[data-theme=chalk] #mile.t-supernova { --mc: #fff; }
+html[data-theme=chalk] #mile.t-aurora { --mc: #a8e6a3; }
+html[data-theme=chalk] #mile:is(.t-inferno, .t-meteors) { --mc: #f6b26b; }
+
+/* Blueprint: drafting capitals, the caption between dimension lines */
+html[data-theme=blueprint] #mile { --mc: #fff; --cc: #ffd38a; }
+html[data-theme=blueprint] #mile::before { background: radial-gradient(closest-side, rgba(22,58,107,.9), rgba(22,58,107,.5) 60%, transparent); }
+html[data-theme=blueprint] #mile b { font-family: "Archivo", sans-serif; font-stretch: 80%; font-weight: 600; letter-spacing: .02em; }
+html[data-theme=blueprint] #mile small { font-family: "IBM Plex Mono", monospace; font-weight: 500; font-size: 13px; letter-spacing: .2em; display: flex; align-items: center; gap: 8px; }
+html[data-theme=blueprint] #mile small::before, html[data-theme=blueprint] #mile small::after { content: ""; width: 26px; height: 9px; border: solid currentColor; border-width: 0 1px; background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
+
+/* Riso: fat type in blue, its pink pass printed a little out of register */
+html[data-theme=riso] #mile { --mc: #0a4a9e; --cc: #c8157f; --msh: 3px 2px 0 rgba(255,72,176,.85); }
+html[data-theme=riso] #mile b { font-family: "Archivo", sans-serif; font-weight: 900; font-stretch: 105%; }
+html[data-theme=riso] #mile small { font-family: "Archivo", sans-serif; font-weight: 800; }
+html[data-theme=riso] #mile:is(.t-fireworks, .t-inferno) { --mc: #c8157f; --msh: 3px 2px 0 rgba(0,120,191,.7); --cc: #0a4a9e; }
+
+/* Letterpress: a heavy serif pressed into the paper */
+html[data-theme=letterpress] #mile { --mc: #8c2f39; --cc: #2e2a2b; --msh: 0 1px 0 rgba(255,255,255,.85), 0 -1px 0 rgba(0,0,0,.22); --csh: 0 1px 0 rgba(255,255,255,.8); }
+html[data-theme=letterpress] #mile b { font-family: "Fraunces", Georgia, serif; font-weight: 800; letter-spacing: -.01em; }
+html[data-theme=letterpress] #mile small { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-spacing: .26em; }
+html[data-theme=letterpress] #mile:is(.t-lightning, .t-galaxy, .t-storm) { --mc: #2d4f6e; }
+html[data-theme=letterpress] #mile:is(.t-supernova, .t-meteors) { --mc: #94661a; }
+html[data-theme=letterpress] #mile.t-aurora { --mc: #4f6b3a; }
+
+/* Status: HUD lettering with a cyan glow, the caption in brackets */
+html[data-theme=status] #mile { --mc: #e3f3ff; --cc: #5ec2ff; --msh: 0 0 10px rgba(94,194,255,.9), 0 0 26px rgba(94,194,255,.5); --csh: 0 0 8px rgba(94,194,255,.8); }
+html[data-theme=status] #mile::before { background: radial-gradient(closest-side, rgba(4,7,15,.85), rgba(4,7,15,.45) 60%, transparent); }
+html[data-theme=status] #mile b { font-family: "Chakra Petch", sans-serif; font-weight: 700; font-style: italic; }
+html[data-theme=status] #mile small { font-family: "Chakra Petch", sans-serif; font-weight: 600; }
+html[data-theme=status] #mile small::before { content: "[ "; } html[data-theme=status] #mile small::after { content: " ]"; }
+html[data-theme=status] #mile:is(.t-supernova, .t-inferno, .t-meteors, .t-legend) { --cc: #ffc85e; --csh: 0 0 8px rgba(255,200,94,.8); }
+html[data-theme=status] #mile:is(.t-aurora) { --cc: #6cf2c2; --csh: 0 0 8px rgba(108,242,194,.8); }
+html[data-theme=status] #mile:is(.t-storm, .t-galaxy) { --cc: #b08cff; --csh: 0 0 8px rgba(176,140,255,.8); }
+
+/* LCD: pixel type in the screen's one ink; it blinks on and off, no smooth motion */
+html[data-theme=lcd] #mile { --mc: #1e3412; --cc: #1e3412; }
+html[data-theme=lcd] #mile::before { background: radial-gradient(closest-side, #9bb43a 70%, rgba(155,180,58,0)); }
+html[data-theme=lcd] #mile b { font-family: "Silkscreen", monospace; font-weight: 700; font-size: 44px; letter-spacing: 0; }
+html[data-theme=lcd] #mile.t-legend b { font-size: 52px; }
+html[data-theme=lcd] #mile small { font-family: "Silkscreen", monospace; font-weight: 400; font-size: 13px; letter-spacing: .08em; }
+html[data-theme=lcd] #mile.go, html[data-theme=lcd] #mile.go small { animation: lcdMile var(--ms, 1.3s) steps(1, end) both; }
+@keyframes lcdMile { 0% { opacity: 0; } 4% { opacity: 1; } 9% { opacity: 0; } 13%, 86% { opacity: 1; } 92% { opacity: 0; } 95% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Cork: the words on a scrap of white paper, taped to the board */
+html[data-theme=cork] #mile { --mc: #2a2418; --cc: #d2452f; }
+html[data-theme=cork] #mile::before { width: 250px; height: 116px; background: #fffaf0; border-radius: 2px; rotate: -2deg; box-shadow: 0 2px 2px rgba(0,0,0,.18), 0 10px 16px -8px rgba(50,25,0,.55); }
+html[data-theme=cork] #mile::after { content: ""; position: absolute; left: 50%; top: 50%; width: 76px; height: 22px; translate: -50% -76px; rotate: 3deg; z-index: -1; background: rgba(240,228,190,.78); box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+html[data-theme=cork] #mile.t-legend::before { width: 280px; height: 130px; }
+html[data-theme=cork] #mile b { font-family: "Shantell Sans", sans-serif; font-weight: 700; letter-spacing: -.01em; }
+html[data-theme=cork] #mile small { font-family: "Shantell Sans", sans-serif; font-weight: 700; letter-spacing: .14em; }
+html[data-theme=cork] #mile:is(.t-lightning, .t-galaxy, .t-storm) { --cc: #2a5aa0; }
+html[data-theme=cork] #mile.t-aurora { --cc: #2f7a45; }
+
+/* the classic keyframes ease a blur in across the whole show (they give no filter between the start and the end);
+   the themes' lettering stays sharp until the very end */
+html[data-theme] #mile.t-legend.go { animation-name: legendT; }
+html[data-theme] #mile.t-aurora.go { animation-name: driftT; }
+@keyframes legendT { 0% { opacity: 0; transform: scale(.1) rotate(-20deg); filter: none; } 12% { opacity: 1; transform: scale(1.25) rotate(4deg); } 20% { transform: scale(1); } 50% { transform: scale(1.06); } 86% { opacity: 1; transform: scale(1); filter: none; } 100% { opacity: 0; transform: scale(1.4); filter: blur(6px); } }
+@keyframes driftT { 0% { opacity: 0; transform: translateY(24px); filter: blur(6px); } 25% { opacity: 1; transform: none; filter: none; } 80% { opacity: 1; filter: none; } 100% { opacity: 0; transform: translateY(-20px); filter: blur(4px); } }
+html[data-theme=lcd] #mile.t-legend.go, html[data-theme=lcd] #mile.t-aurora.go { animation-name: lcdMile; }
+html[data-theme=riso] #mile.t-legend::before { display: none; }   /* it sits on the printed starburst */
+
+/* The card's border as a streak builds (warm 5+, hot 10+, blaze 25+, legend 50+). The classic pink pulse and rainbow
+   border don't belong on these themes, so each heats up in its own colours (the light themes and LCD already do). */
+html[data-theme=terminal] body.hot .card:not(.next) { border-color: #ffb000; box-shadow: 0 0 18px -6px rgba(255,176,0,.55); }
+html[data-theme=terminal] body.blaze .card:not(.next) { border-color: #ff7a1a; animation: tBlaze 1.6s steps(2) infinite; }
+html[data-theme=terminal] body.legend .card:not(.next) { animation: tLegend 2.4s steps(1) infinite; }
+@keyframes tBlaze { 0%, 100% { box-shadow: 0 0 22px -6px rgba(255,122,26,.7); } 50% { box-shadow: 0 0 10px -6px rgba(255,122,26,.4); } }
+@keyframes tLegend { 0%, 100% { border-color: #ffb000; box-shadow: 0 0 22px -6px rgba(255,176,0,.7); } 33% { border-color: #9bd36a; box-shadow: 0 0 22px -6px rgba(155,211,106,.7); } 66% { border-color: #6cc4d9; box-shadow: 0 0 22px -6px rgba(108,196,217,.7); } }
+
+html[data-theme=graphite] body.hot .card:not(.next) { border-color: rgba(240,120,88,.55); box-shadow: 0 20px 40px -20px rgba(0,0,0,.7); }
+html[data-theme=graphite] body.blaze .card:not(.next) { border-color: #f07858; animation: none; box-shadow: 0 20px 40px -20px rgba(0,0,0,.7); }
+html[data-theme=graphite] body.legend .card:not(.next) { border-color: #e3a35a; animation: none; box-shadow: 0 0 0 1px rgba(227,163,90,.35), 0 20px 40px -20px rgba(0,0,0,.7); }
+
+html[data-theme=chalk] body.hot .card:not(.next) { border-color: rgba(244,215,122,.6); box-shadow: none; }
+html[data-theme=chalk] body.blaze .card:not(.next) { border-color: #f4d77a; animation: none; box-shadow: none; }
+html[data-theme=chalk] body.legend .card:not(.next) { animation: cLegend 3s steps(1) infinite; box-shadow: none; }
+@keyframes cLegend { 0%, 100% { border-color: #f4d77a; } 25% { border-color: #f49ab0; } 50% { border-color: #9fd3f2; } 75% { border-color: #a8e6a3; } }
+
+html[data-theme=blueprint] body:is(.warm, .hot) .card:not(.next) { border-color: #fff; box-shadow: 0 0 0 4px rgba(255,255,255,.12); }
+html[data-theme=blueprint] body.blaze .card:not(.next) { border-color: #ffd38a; animation: none; box-shadow: 0 0 0 4px rgba(255,211,138,.18); }
+html[data-theme=blueprint] body.legend .card:not(.next) { border-color: #ffd38a; animation: bLegend 1.6s linear infinite; }
+@keyframes bLegend { 0%, 100% { box-shadow: 0 0 0 4px rgba(255,211,138,.25); } 50% { box-shadow: 0 0 0 8px rgba(255,211,138,.1); } }
+
+html[data-theme=status] body.hot .card:not(.next) { border-color: #9fdcff; box-shadow: 0 0 0 1px rgba(94,194,255,.3), 0 0 34px rgba(94,194,255,.7), inset 0 0 60px rgba(94,194,255,.2); }
+html[data-theme=status] body.blaze .card:not(.next) { border-color: #6cf2c2; animation: sBlaze 1.8s ease-in-out infinite; }
+html[data-theme=status] body.legend .card:not(.next) { border-color: #ffc85e; animation: sLegend 1.8s ease-in-out infinite; }
+@keyframes sBlaze { 0%, 100% { box-shadow: 0 0 0 1px rgba(108,242,194,.3), 0 0 30px rgba(108,242,194,.6), inset 0 0 50px rgba(108,242,194,.15); } 50% { box-shadow: 0 0 0 1px rgba(108,242,194,.2), 0 0 14px rgba(108,242,194,.35), inset 0 0 30px rgba(108,242,194,.1); } }
+@keyframes sLegend { 0%, 100% { box-shadow: 0 0 0 1px rgba(255,200,94,.35), 0 0 34px rgba(255,200,94,.65), inset 0 0 50px rgba(255,200,94,.16); } 50% { box-shadow: 0 0 0 1px rgba(255,200,94,.2), 0 0 16px rgba(255,200,94,.4), inset 0 0 30px rgba(255,200,94,.1); } }
+@media (prefers-reduced-motion: reduce) { html[data-theme] body:is(.blaze, .legend) .card:not(.next) { animation: none; } }
