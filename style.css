@@ -921,3 +921,38 @@ svg .if { transition: opacity .18s; }
   font: 900 46px/1 "Archivo", "Helvetica Neue", sans-serif; font-stretch: 112%; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
   -webkit-mask-image: radial-gradient(circle at 30% 40%, #000 55%, rgba(0,0,0,.75) 75%, #000 90%); }
 html[data-theme=cork] .card.unpin::before { visibility: hidden; }
+
+/* ---------- small screens (iPhone SE: 375x667, or 320x568 with Display Zoom) ----------
+   Sheets size to the screen you can actually see (dvh leaves out Safari's toolbars; plain vh
+   counts the space under them, which hid the bottom of a sheet behind the toolbar in portrait),
+   every sheet scrolls, and on short screens the review/practice sheet tightens up and may grow
+   to just under the status bar so it fits without scrolling. */
+@supports (height: 100dvh) {
+  #sheet, #ex, #topics, #stats, #report { inset: 0 0 auto 0; height: 100dvh; }
+  #sheet .panel { max-height: 88dvh; }
+  #ex .panel, #topics .panel { max-height: 82dvh; }
+  #stPanel { height: min(92dvh, calc(100dvh - var(--safe-t) - 8px)); }
+}
+#report .panel { max-height: calc(100vh - var(--safe-t) - 12px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+@supports (height: 100dvh) { #report .panel { max-height: calc(100dvh - var(--safe-t) - 12px); } }
+@media (max-height: 740px) {
+  #sheet .panel, #topics .panel { max-height: calc(100vh - var(--safe-t) - 12px); }
+  @supports (height: 100dvh) { #sheet .panel, #topics .panel { max-height: calc(100dvh - var(--safe-t) - 12px); } }
+  #topics .panel { gap: 10px; padding-top: 8px; padding-bottom: calc(var(--safe-b) + 14px); }
+  #topics .grab { margin-bottom: -2px; }
+  #practicePick, #practiceNow { gap: 8px; }
+  #topicList { gap: 6px; }
+  #topicList .chip { padding: 11px 14px; }
+  #pTopics { gap: 6px; }
+  #pTopics .chip { padding: 9px 12px; }
+  .seg button { padding: 8px 0; }
+  #practicePick .muted { font-size: 13px; line-height: 1.35; }
+  #topics .primary { padding: 11px 18px; }
+}
+@media (max-height: 600px) {
+  #topicList .chip { padding: 9px 12px; font-size: 15px; }
+  #pTopics .chip { padding: 8px 10px; font-size: 14px; }
+}
+/* a long chip label no longer widens the sheet past a 320px screen (its edge was cut off) */
+#topics .panel, #practicePick, #practiceNow { grid-template-columns: minmax(0, 1fr); }
+#pTopics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
