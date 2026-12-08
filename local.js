@@ -500,12 +500,25 @@ const Local = (() => {
         putLogs.push({ ...r, cid: c });
       }
     }
+    // Flow Cards' explanation and note files are keyed by note id: add this deck's entries to the ones already
+    // on the phone (under the ids its notes have here), instead of replacing every other deck's
+    const media = { ...(p.media || {}) };
+    for (const name of ['_flowcards_explanations.json', '_flowcards_glosses.json']) {
+      if (!media[name]) continue;
+      try {
+        const incoming = JSON.parse(await media[name].text());
+        const db = await open(), have = await req(db.transaction('media').objectStore('media').get(name));
+        const mine = have ? JSON.parse(await have.text()) : {};
+        for (const [k, v] of Object.entries(incoming)) mine[nid[k] ?? k] = v;
+        media[name] = new Blob([JSON.stringify(mine)], { type: 'application/json' });
+      } catch (e) { console.warn('could not merge', name, e); }
+    }
     const models = { ...col.models, ...newModels }, decks = { ...col.decks, ...newDecks };
     await write((s) => {
       for (const n of putNotes) s('notes').put(n);
       for (const c of putCards) s('cards').put(c);
       for (const r of putLogs) s('revlog').put(r);
-      for (const [name, blob] of Object.entries(p.media || {})) s('media').put(blob, name);
+      for (const [name, blob] of Object.entries(media)) s('media').put(blob, name);
       s('meta').put(models, 'models'); s('meta').put(decks, 'decks');
     });
     col.models = models; col.decks = decks;
