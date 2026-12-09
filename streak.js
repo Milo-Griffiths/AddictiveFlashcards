@@ -20,6 +20,9 @@ const StreakFX = (() => {
   const later = (ms, f) => setTimeout(f, ms);
   const P = (o) => FX.add(Object.assign({ life: 1, decay: 0.02, s: 2, glow: false, g: 0.1, drag: 0.96, vx: 0, vy: 0 }, o));
   const effect = (dur, draw, delay) => FX.effect(dur, (k, t) => draw(FX.ctx, k, t), delay);
+  /* like effect, but on the clock rather than counted in frames: a phone that can't keep up drops frames instead of playing the
+     show in slow motion, so it stays in step with its sounds and timers (FX drops an effect whose draw returns false) */
+  const timed = (dur, draw, delay) => { let t0 = 0; FX.effect(dur * 4 + 1, (k, t) => { const now = performance.now(); t0 = t0 || now; const tw = (now - t0) / 1000; if (tw >= dur) return false; draw(FX.ctx, tw / dur, tw); }, delay); };
   const sfx = (n, ...a) => { try { SFX[n](...a); } catch (e) { /* sound is optional */ } };
 
   // ---------- shapes, as lists of points ----------
@@ -197,9 +200,171 @@ const StreakFX = (() => {
     }, delay);
   }
 
+  /* ---------- a galaxy: the motion every theme's ×25 shares, each drawing the stars in its own medium ----------
+     Its story, over `dur` seconds: stars fall in from far beyond the screen, swirling, and settle into spiral arms (by
+     `gather`); the disc turns, its inner stars faster than its outer ones as in a real galaxy, while it slowly tips over
+     towards you. With `mate` (seconds), a small companion galaxy dives in from a corner, its pull drawing tidal tails out
+     of the disc, and merges with the core at that moment. From `end` the disc flings itself out past the edges of the
+     screen (or with collapse, falls into its core). The disc is bigger than the screen: it's a galaxy.
+     g.at(t) moves every star to time t: s.x, s.y on screen, s.a its opacity, s.z from 1 (nearest you) to -1;
+     g.pt(r, ang) maps a point of the disc (r from 0 to 1) at that time to the screen; g.arm(i, n) is the middle of arm i. */
+  function galaxy(x, y, o = {}) {
+    const W = innerWidth, H = innerHeight;
+    const { n = 420, arms = 4, R = Math.hypot(W, H) * 0.37, dur = 3, gather = 0.8, end = 2.3, tilt = [0.92, 0.56], roll = [-0.42, -0.16],
+      spin = 1, wind = 2.2, mate = 0, mateN = Math.round(n * 0.22), mateAt = -0.95, collapse = false, fling = 3 } = o;
+    const om = (r) => (spin * 1.1) / (0.3 + r);   // how fast the disc turns at r, in radians a second
+    const twist = (r) => Math.log(1 + r * 7) * wind;   // how far round an arm has wound by r
+    const star = (i, isMate) => {
+      const r = Math.pow(Math.random(), 0.8), arm = i % arms, bulge = r < 0.14 || Math.random() < 0.12;
+      return { i, arm, r, mate: isMate, bulge, a0: bulge ? rnd(0, TAU) : (arm / arms) * TAU + twist(r) + (Math.random() + Math.random() - 1) * 0.5 * (1.2 - r * 0.6),
+        sz: Math.random(), tone: Math.random(), d: rnd(0, 0.3), rs: rnd(1.3, 2.2), sw: rnd(1.4, 3), x: -99, y: -99, a: 0, z: 0, px: -99, py: -99 };
+    };
+    const stars = Array.from({ length: n }, (_, i) => star(i, false)), mates = mate ? Array.from({ length: mateN }, (_, i) => star(i, true)) : [];
+    const g = { x, y, R, dur, end, mate, arms, stars, mates, all: stars.concat(mates), t: 0, tl: tilt[0], phi: roll[0], mr: 9, ma: mateAt, mx: -999, my: -999, near: 0, e: 0, om, twist };
+    // disc coordinates (radius r as a share of R, angle) to the screen, with the tilt and roll of the moment
+    const scr = (rr, ang, cx = x, cy = y, sc = R, tl = g.tl) => { const u = Math.cos(ang) * rr * sc, v = Math.sin(ang) * rr * sc * tl, c = Math.cos(g.phi), s = Math.sin(g.phi); return [cx + u * c - v * s, cy + u * s + v * c]; };
+    // the companion's pull stretches the disc along the line to it (tides), and from `end` the whole disc flies apart
+    const shape = (r, ang) => {
+      let rr = r;
+      if (g.near) rr *= 1 + g.near * 0.55 * r * r * Math.cos(2 * (ang - g.ma));
+      if (g.e) rr = collapse ? rr * (1 - eo(g.e)) : rr * (1 + g.e * g.e * fling * (0.45 + r));
+      return rr;
+    };
+    g.pt = (r, ang) => scr(shape(r, ang), ang);
+    g.arm = (i, m = 40, r0 = 0.03, r1 = 1) => Array.from({ length: m + 1 }, (_, j) => { const r = r0 + (r1 - r0) * (j / m), ang = (i / arms) * TAU + twist(r) + om(r) * g.t + g.e * 0.6; return g.pt(r, ang); });
+    g.at = (t) => {
+      g.t = t; const k = Math.min(1, t / dur);
+      g.tl = tilt[0] + (tilt[1] - tilt[0]) * eo(k); g.phi = roll[0] + (roll[1] - roll[0]) * k;
+      g.e = t > end ? Math.min(1, (t - end) / (dur - end)) : 0;
+      if (mate) {
+        // the companion swings in from far off along a curve and reaches the core at `mate`
+        const q = Math.min(1, Math.max(0, (t - 0.45) / (mate - 0.45))), qq = q * q * (3 - 2 * q);
+        g.mr = 1.6 * (1 - qq); g.ma = mateAt + qq * 2.3;
+        [g.mx, g.my] = scr(g.mr, g.ma);
+        g.near = t < mate ? q * q : Math.max(0.55, 1 - (t - mate) * 0.9);
+      }
+      const fade = 1 - Math.max(0, (t - (dur - 0.45)) / 0.45);
+      for (const s of g.all) {
+        s.px = s.x; s.py = s.y;
+        const f = eo((t - s.d) / gather), a = Math.min(1, Math.max(0, (t - s.d) / 0.2)) * fade;
+        if (!s.mate) {
+          const ang = s.a0 + om(s.r) * t - (1 - f) * s.sw + g.e * 0.6, rr = s.rs + (s.r - s.rs) * f;
+          [s.x, s.y] = scr(shape(rr, ang), ang); s.z = Math.sin(ang); s.a = a;
+        } else {
+          // the companion's own little disc, turning fast; once merged it sinks into the core
+          const sink = t > mate ? Math.max(0.3, 1 - (t - mate) * 1.6) : 1, ang = s.a0 + t * 2.6;
+          const [cx, cy] = t > mate ? [x, y] : [g.mx, g.my];
+          [s.x, s.y] = scr(s.r * 0.2 * sink, ang, cx, cy, R, 0.7); s.z = Math.sin(ang); s.a = (t < 0.45 ? 0 : Math.min(1, (t - 0.45) / 0.3)) * fade;
+        }
+      }
+      return g;
+    };
+    return g;
+  }
+  // a soft round glow, drawn once into a shared sheet and stamped from it (canvas shadows over hundreds of stars are far too slow
+  // on a phone, and a new little canvas for every colour stalls the first frames that use it)
+  const GLOW = new Map();
+  let sheet = null;
+  const glowSpr = (col, core = 0.18) => {
+    const key = col + core; let slot = GLOW.get(key);
+    if (slot === undefined) {
+      if (!sheet) { sheet = document.createElement('canvas'); sheet.width = 64 * 8; sheet.height = 64 * 4; }
+      if (GLOW.size >= 32) GLOW.clear();
+      slot = GLOW.size; GLOW.set(key, slot);
+      const g = sheet.getContext('2d'), ox = (slot % 8) * 64 + 32, oy = ((slot / 8) | 0) * 64 + 32, gr = g.createRadialGradient(ox, oy, 0, ox, oy, 32);
+      gr.addColorStop(0, '#ffffff'); gr.addColorStop(core, col); gr.addColorStop(0.45, col.replace(/rgb\((.*)\)/, 'rgba($1,.35)')); gr.addColorStop(1, col.replace(/rgb\((.*)\)/, 'rgba($1,0)'));
+      g.clearRect(ox - 32, oy - 32, 64, 64); g.fillStyle = gr; g.fillRect(ox - 32, oy - 32, 64, 64);
+    }
+    return slot;
+  };
+  const glowAt = (c, col, px, py, r, core) => { const n = glowSpr(col, core); c.drawImage(sheet, (n % 8) * 64, ((n / 8) | 0) * 64, 64, 64, px - r, py - r, r * 2, r * 2); };
+
+  // many small dots or lines in a few draw calls, one per colour and (rounded) opacity: hundreds of separate fills are slow on a phone.
+  // dotBatch's list holds [x, y, r, colour, opacity] (diamonds with dia: true); lineBatch's holds [x0, y0, x1, y1, width, colour, opacity]
+  const groupBy = (list, key) => { const m = new Map(); for (const d of list) { const k = key(d); if (k === null) continue; let g = m.get(k); if (!g) m.set(k, (g = [])); g.push(d); } return m; };
+  const dotBatch = (c, list, dia = false) => {
+    for (const [k, ds] of groupBy(list, (d) => (d[4] < 0.03 ? null : d[3] + '|' + Math.round(d[4] * 6)))) {
+      c.globalAlpha = +k.split('|')[1] / 6; c.fillStyle = ds[0][3]; c.beginPath();
+      for (const [x, y, r] of ds) { if (dia) { c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); } else { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } }
+      c.fill();
+    }
+  };
+  const lineBatch = (c, list) => {
+    c.lineCap = 'round';
+    for (const [k, ls] of groupBy(list, (l) => (l[6] < 0.03 ? null : l[5] + '|' + Math.round(l[6] * 6) + '|' + Math.round(l[4] * 2)))) {
+      const [, a, w] = k.split('|'); c.globalAlpha = +a / 6; c.lineWidth = +w / 2; c.strokeStyle = ls[0][5]; c.beginPath();
+      for (const [x0, y0, x1, y1] of ls) { c.moveTo(x0, y0); c.lineTo(x1, y1); }
+      c.stroke();
+    }
+  };
+  // a short streak behind a moving star, at most `max` long (so a dropped frame doesn't draw a line across the screen)
+  const tail = (s, f = 1, max = 36) => { const dx = (s.px - s.x) * f, dy = (s.py - s.y) * f, d = Math.hypot(dx, dy), m = d > max ? max / d : 1; return [s.x + dx * m, s.y + dy * m]; };
+  // a band of width w0 at the start of a line to w1 at its end, as a closed shape (paper strips, poster swirls), and a line moved sideways by d
+  const ribbon = (pts, w0, w1) => {
+    const a = [], b = [];
+    pts.forEach(([px, py], i) => { const [ax, ay] = pts[Math.max(0, i - 1)], [bx, by] = pts[Math.min(pts.length - 1, i + 1)], n = Math.atan2(by - ay, bx - ax) + Math.PI / 2, w = (w0 + (w1 - w0) * (i / (pts.length - 1 || 1))) / 2;
+      a.push([px + Math.cos(n) * w, py + Math.sin(n) * w]); b.unshift([px - Math.cos(n) * w, py - Math.sin(n) * w]); });
+    return a.concat(b);
+  };
+  const beside = (pts, d) => ribbon(pts, d * 2, d * 2).slice(0, pts.length);
+
   const S = {};   // S[theme][kind]({ x, y, p }) : x, y is the number's centre, p the lap's power (1 for 5–50)
   const TEAR = {};   // TEAR[theme][kind](cardEl): a theme that takes the answered card itself for a lost streak
   const L = {};   // L[theme][kind]({ x, y, n }) : a streak of n lost (see comboBreak in app.js); L[theme].names can rename the moments
+
+  /* ================= CLASSIC: light in the dark (only the ×25 here; Classic's other shows are FX in app.js) ================= */
+  {
+    const CORE = 'rgb(255,236,200)', GOLD = 'rgb(255,201,77)', PINK = 'rgb(255,122,217)', VIOLET = 'rgb(196,156,255)', BLUE = 'rgb(92,200,255)', WHITE = 'rgb(255,255,255)';
+    S.classic = {
+      // ×25: a jump through hyperspace into deep space, where a galaxy far bigger than the screen gathers out of falling stars. A second
+      // galaxy dives in from the corner, pulling tidal tails out of the first, and the two cores collide in a white flash; then the
+      // merged galaxy flings itself apart in streaks of light.
+      galaxy({ x, y, p }) {
+        const W = innerWidth, H = innerHeight, D = 3, MATE = 1.85;
+        const g = galaxy(x, y, { n: 760 + p * 160, mate: MATE, dur: D, end: 2.3 });
+        const col = new Map(g.all.map((s) => [s, s.mate ? pick([GOLD, WHITE, PINK]) : s.r < 0.2 ? pick([CORE, GOLD, WHITE]) : s.tone < 0.42 ? BLUE : s.tone < 0.72 ? VIOLET : s.tone < 0.9 ? PINK : WHITE]));
+        const neb = g.stars.filter((s) => !s.bulge && s.r > 0.25).slice(0, 7).map((s, i) => ({ s, r: rnd(34, 58), c: [PINK, VIOLET, BLUE][i % 3] }));
+        const far = Array.from({ length: 90 }, () => [rnd(0, W), rnd(0, H), rnd(0.6, 1.8), rnd(0, 6)]);
+        const warp = Array.from({ length: 110 }, () => ({ a: rnd(0, TAU), r: rnd(8, 90), v: rnd(0.6, 1.4), c: pick(['#ffffff', '#bfe6ff', '#e2ccff']) }));
+        timed(D, (c, k, t) => {
+          g.at(t);
+          c.globalCompositeOperation = 'lighter';
+          c.globalAlpha = env(k, 0.2, 0.8) * 0.8; c.fillStyle = '#fff';
+          for (const [fx, fy, fs, ph] of far) { const tw = 0.5 + 0.5 * Math.sin(t * 6 + ph); c.globalAlpha = env(k, 0.2, 0.8) * 0.75 * tw; c.fillRect(fx, fy, fs, fs); }
+          // hyperspace: streaks of light rush out past you, then the jump drops you here
+          if (t < 0.7) for (const w of warp) {
+            const q = t / 0.7, r0 = w.r * Math.exp(q * 4.2 * w.v), r1 = r0 * (1.15 + q * 0.9);
+            c.globalAlpha = Math.sin(Math.min(1, q * 1.05) * Math.PI) * 0.85; c.strokeStyle = w.c; c.lineWidth = 1 + q * 2; c.lineCap = 'round';
+            c.beginPath(); c.moveTo(x + Math.cos(w.a) * r0, y + Math.sin(w.a) * r0); c.lineTo(x + Math.cos(w.a) * r1, y + Math.sin(w.a) * r1); c.stroke();
+          }
+          // nebulae along the arms
+          for (const nb of neb) { if (nb.s.a <= 0) continue; c.globalAlpha = nb.s.a * 0.22; glowAt(c, nb.c, nb.s.x, nb.s.y, nb.r, 0.01); }
+          // the core: a slow pulse of warm light with diffraction spikes
+          const pulse = 1 + Math.sin(t * 5) * 0.08, core = Math.min(1, t / 0.6) * (1 - g.e) * (k > 0.9 ? (1 - k) / 0.1 : 1);
+          c.globalAlpha = core * 0.55; glowAt(c, VIOLET, x, y, 120 * pulse, 0.02);
+          c.globalAlpha = core; glowAt(c, CORE, x, y, 70 * pulse, 0.2);
+          // the milky glow of each arm, under its stars
+          c.lineCap = 'round'; c.lineJoin = 'round';
+          for (let i = 0; i < g.arms; i++) { const pts = g.arm(i, 26, 0.06, 0.95); c.globalAlpha = Math.min(1, Math.max(0, (t - 0.35) / 0.6)) * (1 - g.e) * 0.13; c.strokeStyle = i % 2 ? '#8a6cff' : '#5cc8ff'; c.lineWidth = 22; trace(c, pts); c.stroke(); }
+          // the companion's core, on its way in
+          if (t > 0.45 && t < MATE) { c.globalAlpha = Math.min(1, (t - 0.45) / 0.3); glowAt(c, GOLD, g.mx, g.my, 46, 0.25); }
+          // the stars: points of light, streaking as they're flung out
+          const dots = [], lines = [];
+          for (const s of g.all) {
+            if (s.a <= 0.01) continue;
+            const cl = col.get(s), sz = (0.9 + s.sz * s.sz * 3) * (1 + s.z * 0.22) * (s.r < 0.2 ? 1.25 : 1);
+            if (g.e > 0.02 || t - s.d < 0.75) lines.push([...tail(s), s.x, s.y, sz * 0.7, cl, s.a]);
+            if (s.sz > 0.86 || s.r < 0.08) { c.globalAlpha = s.a; glowAt(c, cl, s.x, s.y, sz * 2.4, 0.22); } else dots.push([s.x, s.y, sz * 0.75, cl, s.a]);   // only the bright ones glow
+          }
+          lineBatch(c, lines); dotBatch(c, dots);
+          // the collision: a white flash
+          if (t > MATE && t < MATE + 0.5) { const q = (t - MATE) / 0.5; c.globalAlpha = (1 - q) * 0.9; glowAt(c, WHITE, x, y, 120 + q * 420, 0.3); }
+        });
+        flash('deep');   // deep space falls over the screen (a CSS layer: a canvas fill this big every frame is slow on a phone)
+        later(MATE * 1000, () => { flash('cosmic'); quake(2); FX.wave(x, y, '#e2ccff', Math.max(W, H) * 0.75, 1); later(120, () => FX.wave(x, y, '#ff7ad9', Math.max(W, H) * 0.6, 0.9)); });
+      },
+    };
+  }
 
   /* ================= PAPER: pen and pencil doodles on the index card ================= */
   {
@@ -281,20 +446,46 @@ const StreakFX = (() => {
           for (let i = 0; i < 30 + p * 10; i++) { const a = rnd(0, TAU), v = rnd(2, 7); P({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c: pick([NAVY, RED, BLUE]), s: rnd(1.2, 3.2), g: 0.12, drag: 0.94, decay: rnd(0.012, 0.022), blend: 'multiply' }); }
         });
       },
+      // ×25: a star chart doodled right across the card and redrawn like a flip-book as it turns: inked arms, stippled stars, doodled
+      // five-point stars, and "you are here" pencilled in by the number. A scribbled companion galaxy dives in, and the two collide
+      // in an ink burst before the stars scatter off the page.
       galaxy({ x, y, p }) {
-        const arms = 3 + p, stars = [];
-        for (let a = 0; a < arms; a++) for (let i = 0; i < 16; i++) stars.push({ arm: a, d: i / 15, g: i % 3 ? '·' : pick(['*', '+', '*']), col: [VIOLET, BLUE, NAVY, RED][a % 4], j: rnd(-0.12, 0.12) });
-        effect(2.1, (c, k, t) => {
-          const spin = t * 1.1, fl = k > 0.62 ? eo((k - 0.62) / 0.38) * 1.6 : 0, a0 = k > 0.82 ? (1 - k) / 0.18 : Math.min(1, k * 5);
-          c.globalCompositeOperation = 'multiply'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          for (const s of stars) {
-            const r = (14 + s.d * Math.min(innerWidth, innerHeight) * 0.42) * (1 + fl), ang = (s.arm / arms) * TAU + s.d * 3.4 + spin * (1.3 - s.d * 0.6) + s.j;
-            if (s.d > Math.min(1, k * 3.2)) continue;
-            c.globalAlpha = a0 * 0.92; c.fillStyle = s.col; c.font = `700 ${s.g === '·' ? 22 : 15 + (1 - s.d) * 6}px "Courier Prime", monospace`;
-            c.fillText(s.g, x + Math.cos(ang) * r, y + Math.sin(ang) * r * 0.62);
+        const D = 3, MATE = 1.85, g = galaxy(x, y, { n: 400 + p * 80, mate: MATE, mateN: 70, dur: D, end: 2.35, fling: 2.4 });
+        const bright = g.stars.filter((s) => !s.bulge && s.sz > 0.8 && s.r > 0.2).slice(0, 18), cols = [VIOLET, BLUE, VIOLET, NAVY];
+        let fr = -1, wob = [];
+        const arrow = mk(G.jit([[x + 98, y + 176], [x + 96, y + 130], [x + 80, y + 84], [x + 54, y + 48]], 1.2)), note = 'you are here!';
+        timed(D, (c, k, t) => {
+          g.at(t);
+          // a flip-book: the hand's wobble is redrawn 12 times a second, so the lines boil like drawn animation
+          if (Math.floor(t * 12) !== fr) { fr = Math.floor(t * 12); wob = Array.from({ length: 4 * 40 }, () => [rnd(-1.6, 1.6), rnd(-1.6, 1.6)]); }
+          c.globalCompositeOperation = 'multiply'; c.lineCap = 'round'; c.lineJoin = 'round';
+          const grow = eo(t / 0.9), arm = Math.min(1, t / 0.5) * (1 - g.e) * (k > 0.88 ? (1 - k) / 0.12 : 1);
+          for (let i = 0; i < g.arms; i++) {
+            const pts = g.arm(i, 38, 0.04, 0.05 + 0.9 * grow).map(([px, py], j) => [px + wob[i * 40 + j][0], py + wob[i * 40 + j][1]]);
+            c.globalAlpha = arm * 0.9; c.strokeStyle = cols[i]; c.lineWidth = 2.4; trace(c, pts); c.stroke();
+            c.globalAlpha = arm * 0.55; c.lineWidth = 1.1; trace(c, beside(pts, 5 + i % 2 * 2)); c.stroke();
+          }
+          // stippled stars, tapped in with the pen; flung off with little motion lines
+          const dots = [], lines = [];
+          for (const s of g.all) {
+            if (s.a <= 0.02) continue; const cl = s.mate ? RED : s.tone < 0.5 ? NAVY : s.tone < 0.8 ? BLUE : VIOLET;
+            dots.push([s.x, s.y, 0.9 + s.sz * 1.7, cl, s.a * 0.85]);
+            if (g.e > 0.05) lines.push([s.x, s.y, ...tail(s, 3, 26), 1, cl, s.a * 0.85]);
+          }
+          c.globalCompositeOperation = 'source-over'; dotBatch(c, dots); lineBatch(c, lines); c.globalCompositeOperation = 'multiply';
+          for (const s of bright) { if (s.a <= 0.02) continue; c.globalAlpha = s.a; c.strokeStyle = s.tone < 0.5 ? GOLD : RED; c.lineWidth = 1.6; trace(c, G.star(s.x, s.y, 8, 3.4, 5, t * 0.8 + s.i), true); c.stroke(); }
+          // the companion: a little scribbled spiral on its way in
+          if (t > 0.45 && t < MATE) { c.globalAlpha = Math.min(1, (t - 0.45) / 0.3); c.strokeStyle = RED; c.lineWidth = 1.8; trace(c, G.jit(G.spiral(g.mx, g.my, 2, 22, t * 3, 2.2, 40, 0.7), 1)); c.stroke(); }
+          // "you are here!", pencilled in beside the number
+          if (t > 0.85) {
+            const q = t - 0.85, a = k > 0.86 ? (1 - k) / 0.14 : 1;
+            c.save(); pencil(1.4)(c, sub(arrow, eo(q / 0.3)), a); c.restore();
+            if (q > 0.3) { const [hx, hy] = arrow.pts[3]; c.globalAlpha = a * 0.8; c.strokeStyle = 'rgba(58,60,72,.8)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(hx + 10, hy + 2); c.lineTo(hx, hy); c.lineTo(hx + 3, hy + 11); c.stroke(); }
+            c.globalAlpha = a; c.fillStyle = RED; c.font = 'italic 700 19px "Newsreader", Georgia, serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+            c.fillText(note.slice(0, Math.max(0, Math.floor((q - 0.2) * 30))), Math.min(x + 62, innerWidth - c.measureText(note).width - 10), y + 194);
           }
         });
-        drawn([G.jit(G.spiral(x, y, 2, 26, 0, 1.6, 50, 0.62), 0.6)], { dur: 1.9, inn: 0.2, out: 0.3, pen: ink(VIOLET, 1.8) });
+        later(MATE * 1000, () => { doodleBurst(x, y, RED, 96, 'rays'); doodleBurst(x, y, GOLD, 64, 'loops', 0.08); flecks(x, y, 26); quake(1); });
       },
       aurora({ y, p }) {
         const W = innerWidth, bands = [[GREEN, 0], [BLUE, 1.7], [VIOLET, 3.1], [GREEN, 4.4]].slice(0, 2 + p);
@@ -436,14 +627,14 @@ const StreakFX = (() => {
     };
     const dots = (x, y, n, col = K, sp = [2, 7]) => { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(sp[0], sp[1]); P({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c: col, s: rnd(1.5, 3.2), g: 0.12, drag: 0.92, decay: rnd(0.025, 0.04), flat: true }); } };
     // a sunburst of wedges that bursts open and closes
-    const sunburst = (x, y, r, col, n = 12, delay = 0, dur = 1, spin = 0.4) => effect(dur, (c, k, t) => {
+    const sunburst = (x, y, r, col, n = 12, delay = 0, dur = 1, spin = 0.4, hub = 0.18) => effect(dur, (c, k, t) => {
       const open = k < 0.2 ? back(k / 0.2) : k > 0.7 ? 1 - eo((k - 0.7) / 0.3) : 1, R = r * Math.max(0, open), a0 = t * spin;
       if (R < 1) return;
       const wedges = [];
       for (let i = 0; i < n; i++) { const a = a0 + (i / n) * TAU, w = Math.PI / n * 0.55; wedges.push([[x + Math.cos(a - w) * R * 0.3, y + Math.sin(a - w) * R * 0.3], [x + Math.cos(a) * R, y + Math.sin(a) * R], [x + Math.cos(a + w) * R * 0.3, y + Math.sin(a + w) * R * 0.3]]); }
       for (const wg of wedges) { c.save(); c.translate(4, 4); c.fillStyle = K; trace(c, wg, true); c.fill(); c.restore(); }
       c.fillStyle = col; for (const wg of wedges) { trace(c, wg, true); c.fill(); }
-      c.fillStyle = K; c.beginPath(); c.arc(x, y, R * 0.18, 0, TAU); c.fill();
+      if (hub) { c.fillStyle = K; c.beginPath(); c.arc(x, y, R * hub, 0, TAU); c.fill(); }
     }, delay);
     const confetti = (n, from = 'top') => { const W = innerWidth, H = innerHeight; for (let i = 0; i < n; i++) {
       const sh = pick(['rect', 'sq', 'dot']), base = { kind: sh, c: pick(INKS.concat(YEL)), s: rnd(3, 6), rot: rnd(0, 6), vr: rnd(-0.2, 0.2), decay: rnd(0.006, 0.01), flat: true, wob: rnd(0, 6), drag: 0.985 };
@@ -492,16 +683,50 @@ const StreakFX = (() => {
         later(500, () => { sfx('pop'); quake(2); });
         sunburst(x, y, Math.min(innerWidth, innerHeight) * 0.5, K, 16, 0.5, 1.4, 0.7);
       },
+      // ×25: a pulp sci-fi poster: a sunburst behind, a galaxy of flat swirling arms with hard black shadows and halftone stars, a ringed
+      // planet drifting across and a rocket roaring through. A companion galaxy dives into the core and hits it in a big yellow star.
       galaxy({ x, y, p }) {
-        const arms = 3 + p, R = Math.min(innerWidth, innerHeight) * 0.46;
-        effect(2.1, (c, k, t) => {
-          const spin = t * 1.3, fl = k > 0.68 ? eo((k - 0.68) / 0.32) * 1.4 : 0, a = k > 0.85 ? (1 - k) / 0.15 : 1, grow = eo(k / 0.3);
-          c.globalAlpha = a;
-          for (let arm = 0; arm < arms; arm++) for (let i = 0; i < 22; i++) {
-            const d = i / 21; if (d > grow) continue;
-            const r = (16 + d * R) * (1 + fl), ang = (arm / arms) * TAU + d * 3.2 + spin * (1.2 - d * 0.5), px = x + Math.cos(ang) * r, py = y + Math.sin(ang) * r * 0.6;
-            c.fillStyle = arm % 2 ? BLUE : K; c.beginPath(); c.arc(px, py, (1 - d) * 7 + 1.4, 0, TAU); c.fill();
+        const W = innerWidth, H = innerHeight, D = 3, MATE = 1.85, g = galaxy(x, y, { n: 260 + p * 60, mate: MATE, mateN: 50, dur: D, end: 2.35, fling: 2.6 });
+        const cols = [RED, BLUE, ORANGE, GREEN], dotCol = new Map(g.all.map((s) => [s, s.mate ? RED : s.tone < 0.62 ? K : pick(INKS)]));
+        const rocket = mk(G.wave(-60, W + 80, 0, 0, 1, 0, 2).map(([px], i) => [px, i ? H * 0.12 : H * 0.86]));
+        timed(D, (c, k, t) => {
+          g.at(t);
+          const grow = eo(t / 0.8), out = (1 - g.e) * (k > 0.9 ? (1 - k) / 0.1 : 1);
+          // the arms: flat swirls of poster colour, each on its hard black shadow
+          if (out > 0) for (let i = 0; i < g.arms; i++) { c.globalAlpha = out; slab(c, ribbon(g.arm(i, 30, 0.05, 0.05 + 0.92 * grow), 34, 3), cols[i], 5, 2); }
+          // halftone stars
+          for (const s of g.all) { if (s.a <= 0.02) continue; c.globalAlpha = s.a; c.fillStyle = dotCol.get(s); c.beginPath(); c.arc(s.x, s.y, 1.3 + s.sz * 3, 0, TAU); c.fill(); }
+          // the companion: a little flat swirl on its way in
+          if (t > 0.45 && t < MATE) { c.globalAlpha = Math.min(1, (t - 0.45) / 0.3); slab(c, ribbon(G.spiral(g.mx, g.my, 3, 34, t * 4, 1.1, 18, 0.8), 12, 2), YEL, 3, 1.5); }
+          // a ringed planet drifts across the poster
+          const pq = (t - 0.3) / 2.6;
+          if (pq > 0 && pq < 1) {
+            const px = -50 + (W + 100) * pq, py = H * 0.74 - pq * 60;
+            c.globalAlpha = 1; c.save(); c.translate(px, py); c.rotate(-0.35);
+            c.strokeStyle = K; c.lineWidth = 5; c.beginPath(); c.ellipse(0, 0, 58, 15, 0, Math.PI, TAU); c.stroke();
+            c.fillStyle = K; c.beginPath(); c.arc(5, 5, 32, 0, TAU); c.fill(); c.fillStyle = ORANGE; c.beginPath(); c.arc(0, 0, 32, 0, TAU); c.fill();
+            c.fillStyle = RED; c.beginPath(); c.ellipse(0, 8, 30, 6, 0, 0, TAU); c.fill();
+            c.strokeStyle = K; c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 32, 0, TAU); c.stroke();
+            c.lineWidth = 5; c.beginPath(); c.ellipse(0, 0, 58, 15, 0, 0, Math.PI); c.stroke(); c.restore();
           }
+          // a rocket roars through, corner to corner, with speed lines behind it
+          const rq = (t - 0.75) / 0.9;
+          if (rq > 0 && rq < 1) {
+            const [rx, ry, ra] = at(rocket, eo(rq));
+            c.globalAlpha = 1; c.strokeStyle = K; c.lineWidth = 3; c.lineCap = 'butt';
+            for (const d of [-9, 0, 9]) { c.beginPath(); c.moveTo(rx - Math.cos(ra) * 40 - Math.sin(ra) * d, ry - Math.sin(ra) * 40 + Math.cos(ra) * d); c.lineTo(rx - Math.cos(ra) * (90 + Math.abs(d) * 3) - Math.sin(ra) * d, ry - Math.sin(ra) * (90 + Math.abs(d) * 3) + Math.cos(ra) * d); c.stroke(); }
+            c.save(); c.translate(rx, ry); c.rotate(ra);
+            slab(c, [[-30, -6], [-42, 0], [-30, 6]], YEL, 0, 0);
+            slab(c, [[-14, -8], [-26, -18], [-24, -6]], BLUE, 3, 2); slab(c, [[-14, 8], [-26, 18], [-24, 6]], BLUE, 3, 2);
+            slab(c, [[26, 0], [12, -9], [-24, -9], [-28, 0], [-24, 9], [12, 9]], '#fff', 4, 2.5);
+            c.fillStyle = RED; trace(c, [[26, 0], [12, -9], [12, 9]], true); c.fill(); c.strokeStyle = K; c.lineWidth = 2; c.stroke();
+            c.fillStyle = BLUE; c.beginPath(); c.arc(0, 0, 4.5, 0, TAU); c.fill(); c.stroke(); c.restore();
+          }
+        });
+        sunburst(x, y, Math.hypot(W, H) * 0.62, YEL, 18, 0, D, 0.5, 0);
+        later(MATE * 1000, () => {
+          quake(2); dots(x, y, 50, K, [3, 10]); dots(x, y, 30, RED, [2, 8]);
+          pop(x, y, 0.9, (c, a) => { c.globalAlpha = a; slab(c, G.star(0, 0, 120, 76, 14), YEL, 7, 3); }, { inn: 0.14, from: 0.2, out: 0.35 });
         });
       },
       aurora({ y, p }) {
@@ -699,13 +924,45 @@ const StreakFX = (() => {
           });
         });
       },
+      // ×25: ./galaxy runs and draws itself in ASCII, like donut.c: the whole screen becomes a grid of characters, brighter where the
+      // stars are thicker, turning as the galaxy turns. The log at the top spots M31 on a collision course; it comes in, in violet,
+      // and the two merge in a flare of the tube. Then the galaxy flies apart and the screen clears, line by line.
       galaxy({ x, y, p }) {
-        const arms = 3 + p, cols = [AMB, CYN, PUR, TXT];
-        for (let i = 0; i < 180 + p * 60; i++) {
-          const arm = i % arms, d = Math.random(), r = 14 + d * Math.min(innerWidth, innerHeight) * 0.42;
-          glyph({ x, y, t: d < 0.2 ? '@' : pick(['*', '.', '+', 'o', '.']), c: pick(cols), size: 12 + (1 - d) * 6, g: 0, drag: 0.985, decay: rnd(0.008, 0.012),
-            orbit: { cx: x, cy: y, a: (arm / arms) * TAU + d * 3.4 + rnd(-0.2, 0.2), r, w: 0.1 - d * 0.055, dr: -0.08, tilt: 0.62, until: 66 + ((Math.random() * 10) | 0), fling: 1.3 } });
-        }
+        const W = innerWidth, H = innerHeight, D = 3, MATE = 1.85, CW = 9, CH = 16, GW = Math.ceil(W / CW), GH = Math.ceil(H / CH);   // 15px Plex Mono is 9px a character
+        const g = galaxy(x, y, { n: 1500 + p * 300, mate: MATE, mateN: 300, dur: D, end: 2.3 });
+        const RAMP = '.,-~:;=!*#$@', den = new Float32Array(GW * GH), mate = new Uint8Array(GW * GH);
+        const log = [[0, '$ ./galaxy --stars 1e11'], [0.4, '[ OK ] gravity on'], [0.8, '[ OK ] 4 spiral arms'], [1.15, '[WARN] M31 on collision course'], [1.85, '[ OK ] merged: 2e11 stars'], [2.45, '$ clear']];
+        timed(D, (c, k, t) => {
+          g.at(t); den.fill(0); mate.fill(0);
+          for (const s of g.all) {
+            if (s.a <= 0.02) continue; const gx = (s.x / CW) | 0, gy = (s.y / CH) | 0;
+            if (gx < 0 || gy < 0 || gx >= GW || gy >= GH) continue; const j = gy * GW + gx; den[j] += s.a * (s.mate ? 1.6 : 1); if (s.mate) mate[j] = 1;
+          }
+          // the core burns brightest
+          const core = Math.min(1, t / 0.6) * (1 - g.e), ccx = Math.round(x / CW - 0.5), ccy = Math.round(y / CH - 0.5);
+          for (let dy = -5; dy <= 5; dy++) for (let dx = -8; dx <= 8; dx++) { const gx = ccx + dx, gy = ccy + dy; if (gx < 0 || gy < 0 || gx >= GW || gy >= GH) continue; den[gy * GW + gx] += core * 7 * Math.exp(-(dx * dx * 0.07 + dy * dy * 0.22)); }
+          // `clear` wipes the screen from the top down
+          const wipe = t > 2.5 ? ((t - 2.5) / 0.4) * GH : -1;
+          // each row is printed as one line of text per colour (spaces where another colour goes): far fewer draws than a character at a time
+          c.globalCompositeOperation = 'lighter'; c.font = MONO(15, 700); c.textAlign = 'left'; c.textBaseline = 'middle';
+          const INKS = [['#c88d1c', 0.8], [AMB, 0.95], ['#fff3da', 1], [PUR, 1]], rows = INKS.map(() => new Array(GW));
+          for (let gy = 0; gy < GH; gy++) {
+            if (gy < wipe) continue;
+            for (const r of rows) r.fill(' ');
+            let any = false;
+            for (let gx = 0; gx < GW; gx++) {
+              const j = gy * GW + gx, d = den[j]; if (d < 0.4) continue;
+              const i = Math.min(11, Math.floor(d * 2.2)); any = true;
+              rows[mate[j] ? 3 : i > 9 ? 2 : i > 3 ? 1 : 0][gx] = RAMP[i];
+              if (i > 8 && !mate[j]) { c.globalAlpha = 0.5; stampG(c, RAMP[i], AMB, 15, gx * CW + CW / 2, gy * CH + CH / 2, 6); }   // the core glows
+            }
+            if (any) INKS.forEach(([col, a], n) => { const str = rows[n].join(''); if (!str.trim()) return; c.globalAlpha = a; c.fillStyle = col; c.fillText(str, 0, gy * CH + CH / 2); });
+          }
+          // the program's log, typed at the top of the screen
+          c.globalAlpha = k > 0.94 ? (1 - k) / 0.06 : 1; c.font = MONO(12); c.textAlign = 'left'; c.textBaseline = 'top';
+          log.filter(([at]) => t > at).forEach(([at, line], i) => { c.fillStyle = line.startsWith('[WARN') ? RED : line.startsWith('$') ? TXT : GRN; c.fillText(line.slice(0, Math.floor((t - at) * 60)) + (t - at < 0.6 && Math.floor(t * 6) % 2 ? '_' : ''), 12, 64 + i * 16); });
+        });
+        later(MATE * 1000, () => { scan(0.6); quake(1); sprayG(x, y, 46, [AMB, PUR, TXT], ['*', '@', '#', '+', '.'], [2, 9]); });
       },
       aurora({ y, p }) {
         const W = innerWidth, bands = [[GRN, 0], [CYN, 1.7], [PUR, 3.1], [GRN, 4.4]].slice(0, 2 + p);
@@ -876,16 +1133,28 @@ const StreakFX = (() => {
           drawn(rays, { dur: 1.2, inn: 0.3, out: 0.5, pen: hair(GLD, 1, { alpha: 0.6 }) });
         });
       },
+      // ×25: a long exposure. Star trails wheel round the number in hairlines, filling the screen like a night sky photographed for
+      // hours; then the trails bend into the arms of a galaxy and turn with it, while the exposure counts up into billions of years.
+      // Quiet, no shaking.
       galaxy({ x, y, p }) {
-        const orbits = [[70, 0.3, BLU], [110, -0.4, VIO], [150, 0.15, ACC], [190, -0.2, GRN]].slice(0, 2 + p);
-        effect(2.1, (c, k, t) => {
-          const a = env(k, 0.15, 0.75);
-          orbits.forEach(([r, tilt, col], i) => {
-            c.globalAlpha = a * 0.45; c.strokeStyle = col; c.lineWidth = 1; trace(c, G.arc(x, y, r, 0, TAU, 72, r * 0.38, tilt)); c.stroke();
-            const an = t * (1.6 - i * 0.25) + i * 1.7, [px, py] = G.arc(x, y, r, an, an, 1, r * 0.38, tilt)[0];
-            c.globalAlpha = a; c.fillStyle = col; c.beginPath(); c.arc(px, py, 3, 0, TAU); c.fill();
-          });
+        const W = innerWidth, H = innerHeight, D = 3, R = Math.hypot(W, H) * 0.5, n = 220 + p * 50;
+        const st = Array.from({ length: n }, (_, i) => ({ r: 0.04 + Math.pow(Math.random(), 0.75) * 0.96, a0: rnd(0, TAU), arm: i % 4, j: (Math.random() + Math.random() - 1) * 0.28, col: Math.random() < 0.7 ? TX : pick([BLU, VIO, GLD, ACC, GRN]), w: rnd(0.6, 1.2) }));
+        timed(D, (c, k, t) => {
+          // m: 0 is the star trails, 1 the galaxy; the sky turns as one, the galaxy faster in the middle
+          const m = eo(Math.max(0, (t - 0.95) / 1.05)), tl = 1 - 0.4 * m, L = 1.25 - 0.8 * m, fade = env(k, 0.06, 0.82);
+          c.lineCap = 'round'; c.lineJoin = 'round';
+          for (const s of st) {
+            const om = 1.1 * (1 - m) + m * (0.95 / (0.28 + s.r)), base = s.a0 + m * ((s.arm / 4) * TAU + Math.log(1 + s.r * 7) * 2.2 + s.j - s.a0), rr = s.r * R * (1 - 0.15 * m);
+            const t0 = Math.max(0, t - L), pts = [];
+            for (let q = 0; q <= 16; q++) { const tau = t0 + (t - t0) * (q / 16), a = base + om * tau - 0.4; pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr * tl]); }
+            c.globalAlpha = fade * (0.35 + 0.5 * s.r); c.strokeStyle = s.col; c.lineWidth = s.w; trace(c, pts); c.stroke();
+            const [hx, hy] = pts[16]; c.globalAlpha = fade; c.fillStyle = s.col; c.beginPath(); c.arc(hx, hy, s.w + 0.6, 0, TAU); c.fill();
+          }
+          // the exposure, counting up
+          c.globalAlpha = fade * 0.85; c.fillStyle = DIM; c.font = '400 11px "IBM Plex Sans", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(`exposure  ${(Math.pow(k, 2.2) * 13.6).toFixed(1)} billion years`, x, Math.min(H - 70, y + 250));
         });
+        ring(x, y, Math.hypot(W, H) * 0.5, BLU, 1.4, 1.9, 1, 24);
       },
       aurora({ y, p }) {
         const W = innerWidth, cols = [GRN, '#6cbdb0', BLU, '#9aa4ec', VIO].slice(0, 3 + p);
@@ -1021,14 +1290,39 @@ const StreakFX = (() => {
           [0, 0.12].forEach((d, j) => drawn([G.jit(G.arc(x, y, 92 + j * 40, rnd(0, 6), rnd(0, 6) + TAU * 1.03, 60, (92 + j * 40) * 0.8), 1.6)], { dur: 1.2, inn: 0.25, out: 0.4, delay: d, pen: chalk(j ? PNK : WH, 4) }));
         });
       },
+      // ×25: a lesson on the board. The teacher chalks a galaxy as wide as the board, arm by arm, taps in the stars, rubs nebulae in
+      // with a thumb, and labels it: THE MILKY WAY across the top, "you are here" pointing at the number, a ruled line for 100 000
+      // light years. Then the number is ringed twice, hard, in a cloud of dust.
       galaxy({ x, y, p }) {
-        const arms = 3 + p, cols = [PNK, VIO, BLU, WH];
-        const lines = Array.from({ length: arms }, (_, a) => G.spiral(x, y, 8, Math.min(innerWidth, innerHeight) * 0.44, (a / arms) * TAU, 0.55, 40, 0.62));
-        effect(2.1, (c, k, t) => {
-          const f = eo(k / 0.4), a = k > 0.75 ? (1 - k) / 0.25 : 1, rot = t * 0.9;
-          lines.forEach((ln, i) => { const L = mk(G.rot(ln, x, y, rot)); c.save(); chalk(cols[i % 4], 5, { dust: 0.08 })(c, sub(L, f), a, 0, f < 1); c.restore(); });
+        const W = innerWidth, H = innerHeight, D = 3, R = Math.hypot(W, H) * 0.3, rot = -0.35, arms = 4;
+        const P2 = (r, a, tl = 0.62) => { const u = Math.cos(a) * r * R, v = Math.sin(a) * r * R * tl; return [x + u * Math.cos(rot) - v * Math.sin(rot), y + u * Math.sin(rot) + v * Math.cos(rot)]; };
+        const armPts = (i, d = 0) => Array.from({ length: 41 }, (_, j) => { const r = 0.05 + 0.95 * (j / 40); return P2(r + d, (i / arms) * TAU + Math.log(1 + r * 7) * 2.2); });
+        const lines = [], cols = [];
+        for (let i = 0; i < arms; i++) { lines.push(G.jit(armPts(i), 1.2), G.jit(armPts(i, 0.03), 1.5)); cols.push(COLS[i % 6], WH); }
+        drawn(lines, { dur: 2.55, inn: 0.32, out: 0.2, stagger: 0.07, pen: chalk((i) => (i % 2 ? WH : [PNK, BLU, VIO, YEL][(i / 2) | 0]), (i) => (i % 2 ? 3 : 9), { dust: 0.3 }) });
+        // stars tapped in along the arms, each with a puff of dust; then nebulae rubbed in with a thumb
+        const dots = Array.from({ length: 90 + p * 20 }, (_, i) => { const r = 0.08 + Math.pow(Math.random(), 0.8) * 0.9, a = ((i % arms) / arms) * TAU + Math.log(1 + r * 7) * 2.2 + (Math.random() + Math.random() - 1) * 0.35, [dx, dy] = P2(r, a);
+          return { x: dx, y: dy, t0: rnd(0.45, 1.6), s: rnd(1.4, 3.6), c: pick([WH, WH, YEL, PNK, BLU]) }; });
+        const smudge = [{ x, y, r: 70, t0: 0.8, c: WH }].concat(Array.from({ length: 7 }, (_, i) => { const r = rnd(0.25, 0.75), [sx, sy] = P2(r, ((i % arms) / arms) * TAU + Math.log(1 + r * 7) * 2.2); return { x: sx, y: sy, r: rnd(30, 52), t0: 1 + i * 0.08, c: [PNK, BLU, VIO][i % 3] }; }));
+        dots.forEach((d) => later(d.t0 * 1000, () => dust(d.x, d.y, 2)));
+        timed(D, (c, k, t) => {
+          const out = k > 0.86 ? (1 - k) / 0.14 : 1;
+          for (const m of smudge) { if (t < m.t0) continue; const q = eo((t - m.t0) / 0.4); c.globalAlpha = 0.24 * q * out; const g2 = c.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * q); g2.addColorStop(0, m.c); g2.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g2; c.beginPath(); c.ellipse(m.x, m.y, m.r * q * 1.4, m.r * q * 0.8, rot, 0, TAU); c.fill(); }
+          for (const d of dots) { if (t < d.t0) continue; c.globalAlpha = 0.85 * out * Math.min(1, (t - d.t0) * 10); c.fillStyle = d.c; c.beginPath(); c.arc(d.x, d.y, d.s, 0, TAU); c.fill(); c.globalAlpha *= 0.4; c.beginPath(); c.arc(d.x + 1, d.y - 1, d.s * 1.6, 0, TAU); c.fill(); }
+          // the labels, written in as the lesson goes on
+          c.fillStyle = WH; c.textBaseline = 'middle';
+          const say = (text, tx, ty, t0, size, align = 'center') => { if (t < t0) return; c.globalAlpha = 0.9 * out; c.font = `${size}px "Patrick Hand", "Chalkboard SE", cursive`; c.textAlign = align; c.fillText(text.slice(0, Math.floor((t - t0) * 28)), align === 'left' ? Math.min(tx, W - c.measureText(text).width - 10) : tx, ty); };
+          say('THE MILKY WAY', x, Math.max(84, y - 236), 0.3, 30);
+          say('you are here', x + 52, y + 150, 1.0, 22, 'left');
+          say('100 000 light years', x, Math.min(H - 110, y + 276), 1.3, 20);
         });
-        for (let i = 0; i < 40 * p; i++) later(rnd(100, 1500), () => { const a = rnd(0, TAU), r = rnd(30, 170); dust(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.62, 1, { s: rnd(1.5, 3), c: pick(['rgba(255,255,250,.85)', 'rgba(244,215,122,.8)']), g: 0 }); });
+        const ty = Math.max(84, y - 236) + 20, dy = Math.min(H - 110, y + 276) + 18, L = W * 0.42;
+        drawn([G.jit(seg(x - 104, ty, x + 104, ty), 1)], { dur: 2.4, inn: 0.15, out: 0.2, delay: 0.55, pen: chalk(YEL, 3.5) });
+        drawn([G.jit([[x + 76, y + 134], [x + 74, y + 100], [x + 62, y + 68], [x + 48, y + 48]], 1.5), [[x + 62, y + 50], [x + 48, y + 48], [x + 50, y + 62]]], { dur: 1.85, inn: 0.2, out: 0.2, delay: 0.95, stagger: 0.15, pen: chalk(WH, 3) });
+        drawn([seg(x - L, dy, x + L, dy), [[x - L + 10, dy - 7], [x - L, dy], [x - L + 10, dy + 7]], [[x + L - 10, dy - 7], [x + L, dy], [x + L - 10, dy + 7]], [[x - L, dy - 10], [x - L, dy + 10]], [[x + L, dy - 10], [x + L, dy + 10]]], { dur: 1.6, inn: 0.25, out: 0.25, delay: 1.25, stagger: 0.03, pen: chalk(BLU, 2.6) });
+        // and the number, ringed twice, hard
+        drawn([G.jit(G.arc(x, y - 10, 98, -2.2, -2.2 + TAU * 1.9, 90, 62, -0.06), 2)], { dur: 1.1, inn: 0.4, out: 0.25, delay: 1.85, pen: chalk(YEL, 6, { dust: 0.9 }) });
+        later(2150, () => { sfx('pop'); clap(x, y - 10, 14); for (let i = 0; i < 26; i++) dust(x + rnd(-100, 100), y - 10 + rnd(-60, 60), 1, { g: 0.06 }); });
       },
       aurora({ y, p }) {
         // the broad side of the chalk, dragged across in soft wavy bands
@@ -1196,15 +1490,48 @@ const StreakFX = (() => {
           label(x + 140, y - 150, `Ø${Math.round(rnd(380, 460))}`, YEL, 1.3, 0.2);
         });
       },
+      // ×25: drawing No. 25, GALAXY, GENERAL ARRANGEMENT. Construction circles and rays are set out with compass and ruler, four
+      // logarithmic spiral arms are drafted over them, the stars are marked as crosses, a dimension is run across it and the title
+      // block filled in. Then the drawing comes to life: the arms start to turn, faster and faster, the stars swirling with them,
+      // and APPROVED is stamped across it.
       galaxy({ x, y, p }) {
-        const orbits = [[70, 0.25], [115, -0.35], [160, 0.12], [200, -0.18]].slice(0, 2 + p);
-        orbits.forEach(([r, tilt], i) => drawn([G.arc(x, y, r, 0, TAU, 80, r * 0.4, tilt)], { dur: 2.1, inn: 0.3, out: 0.25, delay: i * 0.1, pen: line(i % 2 ? CY : WH, 1.2, i % 2 ? [6, 4] : null) }));
-        cross(x, y, 220, CY, 2.1);
-        effect(2.1, (c, k, t) => {
-          const a = env(k, 0.25, 0.75);
-          orbits.forEach(([r, tilt], i) => { const an = t * (2 - i * 0.35) + i * 1.9, [px, py] = G.arc(x, y, r, an, an, 1, r * 0.4, tilt)[0];
-            c.globalAlpha = a; c.fillStyle = [YEL, GRN, ORG, VIO][i]; c.beginPath(); c.arc(px, py, 5, 0, TAU); c.fill(); c.strokeStyle = WH; c.lineWidth = 1; c.beginPath(); c.arc(px, py, 9, 0, TAU); c.stroke(); });
+        const W = innerWidth, H = innerHeight, D = 3, g = galaxy(x, y, { n: 120 + p * 30, R: Math.hypot(W, H) * 0.34, tilt: [1, 1], roll: [0, 0], dur: 99, end: 99, gather: 0.01, spin: 0.9 });
+        const arrowHead = (c, ax, ay, d) => { trace(c, [[ax, ay], [ax - d * 9, ay - 4], [ax - d * 9, ay + 4]], true); c.fill(); };
+        const R = g.R, clock = (t) => (t < 1.45 ? 0 : Math.pow(t - 1.45, 2) * 1.6);   // the drawing's own time: still while it's drafted, then turning
+        [0.16, 0.34, 0.58, 0.86].forEach((f, i) => compass(x, y, R * f, i % 2 ? CY : 'rgba(191,224,255,.55)', 2.75 - i * 0.08, i * 0.08));
+        drawn(Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * TAU + 0.2; return [[x + Math.cos(a) * R * 0.08, y + Math.sin(a) * R * 0.08], [x + Math.cos(a) * R * 0.95, y + Math.sin(a) * R * 0.95]]; }),
+          { dur: 2.6, inn: 0.18, out: 0.2, delay: 0.1, stagger: 0.03, pen: line('rgba(191,224,255,.45)', 1, [5, 4]) });
+        timed(D, (c, k, t) => {
+          const tt = clock(t), out = k > 0.85 ? (1 - k) / 0.15 : 1; g.at(tt);
+          // the arms, drafted from the core out, then turning
+          const f = eo((t - 0.45) / 0.8);
+          if (f > 0) for (let i = 0; i < 4; i++) { c.globalAlpha = out; c.strokeStyle = WH; c.lineWidth = 1.8; c.lineCap = 'butt'; trace(c, g.arm(i, 56, 0.03, 0.03 + 0.97 * f)); c.stroke();
+            c.globalAlpha = out * 0.6; c.strokeStyle = CY; c.lineWidth = 1; c.setLineDash([3, 4]); trace(c, beside(g.arm(i, 40, 0.06, 0.06 + 0.9 * f), 9)); c.stroke(); c.setLineDash([]); }
+          // stars marked as crosses, once their arm is drawn; they leave arcs behind as it spins up
+          for (const s of g.stars) {
+            if (t < 0.6 + s.r * 0.8) continue; const a = Math.min(1, (t - 0.6 - s.r * 0.8) * 6) * out, z = 2.5 + s.sz * 3;
+            c.globalAlpha = a; c.strokeStyle = s.tone < 0.75 ? WH : YEL; c.lineWidth = 1.1;
+            c.beginPath(); c.moveTo(s.x - z, s.y); c.lineTo(s.x + z, s.y); c.moveTo(s.x, s.y - z); c.lineTo(s.x, s.y + z); c.stroke();
+            if (tt > 0.05) { c.globalAlpha = a * 0.5; const r = Math.hypot(s.x - x, s.y - y), a1 = Math.atan2(s.y - y, s.x - x), sw = Math.min(1.4, g.om(s.r) * tt * 0.35); c.beginPath(); c.arc(x, y, r, a1 - sw, a1); c.stroke(); }
+          }
+          // labels on the arms' ends, when they're on the sheet
+          c.font = '500 10px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          if (t > 1.1) for (let i = 0; i < 4; i++) { const [lx, ly] = g.pt(0.62, (i / 4) * TAU + g.twist(0.62) + g.om(0.62) * tt); if (lx < 20 || lx > W - 20 || ly < 80 || ly > H - 80) continue; c.globalAlpha = out * Math.min(1, (t - 1.1) * 4); c.fillStyle = CY; c.fillText('ARM ' + 'ABCD'[i], lx, ly - 12); }
         });
+        // a dimension across it, and the title block in the corner
+        const dy = Math.min(H - 190, y + R * 0.62), L = W * 0.44;
+        drawn([[[x - L, dy], [x + L, dy]], [[x - L, dy - 8], [x - L, dy + 8]], [[x + L, dy - 8], [x + L, dy + 8]]], { dur: 1.9, inn: 0.25, out: 0.2, delay: 0.9, pen: line(CY, 1) });
+        label(x, dy, 'Ø 100 000 LY', YEL, 1.9, 1, 'center');   // drawn last, so on top of its gap in the line
+        effect(1.9, (c, k) => { c.globalAlpha = env(k, 0.2, 0.8); c.fillStyle = '#1d4f9a'; c.fillRect(x - 50, dy - 7, 100, 14); c.strokeStyle = CY; c.fillStyle = CY; c.lineWidth = 1; arrowHead(c, x - L, dy, -1); arrowHead(c, x + L, dy, 1); }, 0.9);
+        const bx = W - 200, by = H - 150, rows = ['GALAXY · GEN. ARRANGEMENT', 'SCALE 1 : 10²¹', 'DRG No. 25'];
+        drawn([[[bx, by], [bx + 188, by], [bx + 188, by + 66], [bx, by + 66], [bx, by]], [[bx, by + 24], [bx + 188, by + 24]], [[bx, by + 45], [bx + 188, by + 45]]], { dur: 2.2, inn: 0.3, out: 0.2, delay: 0.6, stagger: 0.05, pen: line(WH, 1) });
+        rows.forEach((r, i) => label(bx + 8, by + 12 + i * 21.5, r, i ? CY : WH, 2.1, 0.9 + i * 0.18, 'left'));
+        // APPROVED
+        pop(x, Math.min(H - 250, y + 150), 1.1, (c, a) => {
+          c.globalAlpha = a * 0.92; c.rotate(-0.14); c.strokeStyle = GRN; c.fillStyle = GRN; c.lineWidth = 3; c.strokeRect(-110, -26, 220, 52); c.lineWidth = 1; c.strokeRect(-104, -20, 208, 40);
+          c.font = '700 26px "Archivo", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('APPROVED', 0, 1);
+        }, { delay: 1.9, inn: 0.08, from: 1.8, ease: eo, out: 0.3 });
+        later(1950, () => sfx('thud'));
       },
       aurora({ y, p }) {
         const W = innerWidth, y0 = y - 190, cols = [GRN, CY, VIO, YEL].slice(0, 2 + p);
@@ -1391,13 +1718,28 @@ const StreakFX = (() => {
           dotsP(x, y, 50 + p * 20, [2, 9]);
         });
       },
+      // ×25: the drums print a galaxy. The sheet feeds through and it appears in strips, pink and blue, a little out of register, with
+      // halftone nebulae and a flat yellow core. A companion galaxy prints in, in blue; as the two collide the drums slip and the inks
+      // swing apart, then settle. Finally the sheet is pulled out of the machine.
       galaxy({ x, y, p }) {
-        const arms = 3 + p, R = Math.min(innerWidth, innerHeight) * 0.44;
-        effect(2.1, (c, k, t) => {
-          const spin = t * 1.2, fl = k > 0.68 ? eo((k - 0.68) / 0.32) * 1.4 : 0, grow = eo(k / 0.3); c.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 1;
-          two(c, (c2, col, j) => { c2.fillStyle = col; for (let arm = 0; arm < arms; arm++) for (let i = 0; i < 24; i++) { const d = i / 23; if (d > grow) continue;
-            const r = (14 + d * R) * (1 + fl), ang = (arm / arms) * TAU + d * 3.3 + spin * (1.2 - d * 0.5) + j * 0.06; c2.beginPath(); c2.arc(x + Math.cos(ang) * r, y + Math.sin(ang) * r * 0.62, (1 - d) * 6 + 1.6, 0, TAU); c2.fill(); } }, [4, 3]);
+        const W = innerWidth, H = innerHeight, D = 3, MATE = 1.85, g = galaxy(x, y, { n: 320 + p * 70, mate: MATE, mateN: 60, dur: D, end: 2.35, fling: 1.6 });
+        const neb = g.stars.filter((s) => !s.bulge && s.r > 0.28).slice(0, 7).map((s, i) => ({ s, r: rnd(28, 44), col: i % 2 ? BLU : PNK }));
+        timed(D, (c, k, t) => {
+          g.at(t);
+          const feed = eo(t / 0.55) * (H + 40), lift = t > 2.4 ? Math.pow((t - 2.4) / 0.6, 2) * H * 1.1 : 0;   // the sheet comes in from the top, and goes out the same way
+          const slip = t > MATE ? Math.max(0, 1 - (t - MATE) / 0.45) * Math.sin((t - MATE) * 40) * 16 : 0, off = [3 + slip, 2 - slip * 0.4];
+          c.save(); c.translate(0, -lift); c.beginPath(); c.rect(0, lift, W, feed); c.clip();
+          ink(c); c.globalAlpha = 0.85 * (1 - g.e * 0.3); c.fillStyle = YEL; c.beginPath(); c.arc(x, y, 64 * (1 + Math.sin(t * 4) * 0.05), 0, TAU); c.fill();
+          for (const nb of neb) { if (nb.s.a <= 0.02) continue; ink(c); c.globalAlpha = nb.s.a * 0.75; halftone(c, nb.s.x, nb.s.y, nb.r, nb.col, 9); }
+          c.globalAlpha = 1;
+          two(c, (c2, col, j) => {
+            c2.fillStyle = col;
+            for (const s of g.all) { if (s.a <= 0.02 || (s.mate && j === 0)) continue; c2.globalAlpha = s.a * 0.85; c2.beginPath(); c2.arc(s.x, s.y, 1.3 + s.sz * 2.8, 0, TAU); c2.fill(); }
+            for (let i = 0; i < g.arms; i++) { c2.globalAlpha = 0.5 * (1 - g.e); c2.strokeStyle = col; c2.lineWidth = 7; c2.lineCap = 'round'; trace(c2, g.arm(i, 30, 0.08, 0.08 + 0.85 * eo(t / 0.9))); c2.stroke(); }
+          }, off);
+          c.restore();
         });
+        later(MATE * 1000, () => { quake(1); dotsP(x, y, 40, [2, 9]); });
       },
       aurora({ y, p }) {
         const W = innerWidth, bands = [[PNK, 0], [BLU, 1.7], [YEL, 3.1], [PNK, 4.4]].slice(0, 2 + p);
@@ -1541,13 +1883,53 @@ const StreakFX = (() => {
         drawn([G.arc(x, y, 60, 0, TAU, 60)], { dur: 2, inn: 0.2, out: 0.3, pen: inkLine(RED, 2) });
         later(360, () => { sfx('pop'); quake(1); });
       },
+      // ×25: a plate from an old star atlas, engraved and pressed. A graduated ring turns round the number, four arms are cut in fine
+      // parallel lines, stars are struck as little six-pointed engravings, and a ribbon reads VIA LACTEA. A sheen of gold leaf sweeps
+      // across it, then the plate lifts off the paper.
       galaxy({ x, y, p }) {
-        // a guilloche rosette, the fine pattern on a banknote, turning as it's drawn
-        const sets = [[NAVY, 110, 22, 10, 9, 15], [GOLD, 130, 18, 8, 12, 7], [RED, 80, 14, 8, 7, 11]].slice(0, 1 + p);
-        effect(2.1, (c, k, t) => {
-          const f = eo(k / 0.45), a = k > 0.78 ? (1 - k) / 0.22 : 1;
-          sets.forEach(([col, R, A, B, m, n], i) => { const ln = mk(guilloche(x, y, R, A, B, m, n, t * (i % 2 ? -0.5 : 0.5), 0.8)); c.globalAlpha = a; press(c, (c2, cl) => { c2.strokeStyle = cl; c2.lineWidth = 1; trace(c2, sub(ln, f)); c2.stroke(); }, col); });
+        const W = innerWidth, H = innerHeight, D = 3, RR = Math.min(W * 0.41, H * 0.3), g = galaxy(x, y, { n: 220 + p * 50, R: RR * 1.25, tilt: [0.86, 0.72], roll: [-0.3, -0.2], dur: D, end: 99, spin: 0.7 });
+        const struck = g.stars.filter((s) => !s.bulge && s.sz > 0.84).slice(0, 26), ticks = 72;
+        timed(D, (c, k, t) => {
+          g.at(t);
+          const out = k > 0.82 ? (1 - k) / 0.18 : 1, lift = 1 + (k > 0.82 ? eo((k - 0.82) / 0.18) * 0.12 : 0), draw = eo(t / 0.9), turn = t * 0.12;
+          c.translate(x, y); c.scale(lift, lift); c.translate(-x, -y); c.globalAlpha = out;
+          // the graduated ring, cut as it turns
+          press(c, (c2, cl) => {
+            c2.strokeStyle = cl; c2.fillStyle = cl; c2.lineWidth = 1.3;
+            c2.beginPath(); c2.arc(x, y, RR, -Math.PI / 2, -Math.PI / 2 + TAU * draw); c2.stroke();
+            c2.beginPath(); c2.arc(x, y, RR + 12, -Math.PI / 2, -Math.PI / 2 + TAU * draw); c2.stroke();
+            c2.lineWidth = 0.9; c2.beginPath();
+            for (let i = 0; i < ticks * draw; i++) { const a = turn + (i / ticks) * TAU, l = i % 6 ? 5 : 12; c2.moveTo(x + Math.cos(a) * RR, y + Math.sin(a) * RR); c2.lineTo(x + Math.cos(a) * (RR + l), y + Math.sin(a) * (RR + l)); }
+            c2.stroke();
+            c2.font = '600 8px "Fraunces", Georgia, serif'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
+            for (let i = 0; i < 12 * draw; i++) { const a = turn + (i / 12) * TAU; c2.save(); c2.translate(x + Math.cos(a) * (RR + 22), y + Math.sin(a) * (RR + 22)); c2.rotate(a + Math.PI / 2); c2.fillText(String(i * 30), 0, 0); c2.restore(); }
+          }, NAVY);
+          // the arms, cut in three fine lines each
+          const f = eo((t - 0.25) / 0.9);
+          if (f > 0) for (let i = 0; i < g.arms; i++) { const mid = g.arm(i, 44, 0.05, 0.05 + 0.85 * f); press(c, (c2, cl) => { c2.strokeStyle = cl; c2.lineWidth = 0.9; for (const d of [-4, 0, 4]) { trace(c2, d ? beside(mid, d) : mid); c2.stroke(); } }, i % 2 ? NAVY : INK); }
+          // stippled stars, and the bright ones struck as six-pointed engravings
+          c.fillStyle = INK;
+          for (const s of g.stars) { if (s.a <= 0.02) continue; c.globalAlpha = s.a * out * 0.85; c.fillRect(s.x - 0.8, s.y - 0.8, 1.6 + s.sz, 1.6 + s.sz); }
+          c.globalAlpha = out;
+          for (const s of struck) { if (s.a <= 0.02) continue; press(c, (c2, cl) => { c2.fillStyle = cl; trace(c2, G.star(s.x, s.y, 7, 2, 6, s.i), true); c2.fill(); }, s.tone < 0.5 ? RED : GOLD); }
+          // the ribbon over the top, and the gold leaf
+          const rib = Math.min(1, Math.max(0, (t - 0.55) / 0.35)), ry = Math.max(88, y - RR - 46);
+          if (rib > 0) {
+            c.save(); c.translate(x, ry); c.scale(back(rib), 1);
+            press(c, (c2, cl) => { c2.fillStyle = cl; trace(c2, [[-118, -14], [-96, -2], [-118, 12], [-74, 12], [-74, -14]], true); c2.fill(); trace(c2, [[118, -14], [96, -2], [118, 12], [74, 12], [74, -14]], true); c2.fill(); }, '#6a232b');
+            press(c, (c2, cl) => { c2.fillStyle = cl; trace(c2, [...G.wave(-86, 86, -18, 3, 172, 0, 20), ...G.wave(86, -86, 8, 3, 172, 0, 20)], true); c2.fill(); }, RED);
+            c.fillStyle = '#f3e7d2'; c.font = 'italic 600 15px "Fraunces", Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('V I A   L A C T E A', 0, -4);
+            c.restore();
+          }
+          const sh = (t - 1.75) / 0.8;
+          if (sh > 0 && sh < 1) {
+            c.save(); c.beginPath(); c.arc(x, y, RR + 12, 0, TAU); c.clip();
+            const gx = x - RR * 2 + sh * RR * 4, gr = c.createLinearGradient(gx - 70, y - 70, gx + 70, y + 70);
+            gr.addColorStop(0, 'rgba(214,170,80,0)'); gr.addColorStop(0.5, 'rgba(232,196,110,.55)'); gr.addColorStop(1, 'rgba(214,170,80,0)');
+            c.globalAlpha = out; c.fillStyle = gr; c.fillRect(x - RR - 20, y - RR - 20, RR * 2 + 40, RR * 2 + 40); c.restore();
+          }
         });
+        later(1750, () => sfx('thud'));
       },
       aurora({ y, p }) {
         const W = innerWidth, sets = [[GREEN, 0], [NAVY, 1.6], [GOLD, 3]].slice(0, 1 + p);
@@ -1706,15 +2088,47 @@ const StreakFX = (() => {
           effect(0.7, (c, k) => { const g = c.createRadialGradient(x, y, 0, x, y, 200); g.addColorStop(0, `rgba(227,243,255,${0.8 * (1 - k)})`); g.addColorStop(1, 'rgba(94,194,255,0)'); c.globalCompositeOperation = 'lighter'; c.fillStyle = g; c.fillRect(x - 200, y - 200, 400, 400); });
         });
       },
+      // ×25: a deep-space scan. A radar sweep finds a galaxy, brackets lock on to it and readouts type in beside it, while a holographic
+      // disc of rings and spokes turns under its stars and MAPPING climbs to 100%. Then WARP: every star stretches into a streak flying
+      // past you and the screen flares.
       galaxy({ x, y, p }) {
-        const rings = [[78, 1.2, CY, [10, 6]], [112, -0.8, TL, [2, 8]], [146, 0.5, VI, [24, 8]], [180, -0.35, GD, [4, 4]]].slice(0, 2 + p);
-        effect(2.1, (c, k, t) => {
-          const a = env(k, 0.15, 0.75), s = eo(k / 0.25); c.globalCompositeOperation = 'lighter';
-          rings.forEach(([r, w, col, dash]) => { c.globalAlpha = a; c.strokeStyle = col; c.setLineDash(dash); c.lineDashOffset = -t * w * 60;
-            c.beginPath(); c.ellipse(x, y, r * s, r * s * 0.62, 0, 0, TAU); glowStroke(c, 2); c.setLineDash([]);
-            const an = t * w * 1.4; c.fillStyle = WH; c.save(); c.translate(x + Math.cos(an) * r * s, y + Math.sin(an) * r * s * 0.62); c.rotate(0.785); c.fillRect(-4, -4, 8, 8); c.restore(); });
+        const W = innerWidth, H = innerHeight, D = 3, WARP = 2.05, g = galaxy(x, y, { n: 420 + p * 90, dur: D, end: WARP, fling: 4.5, tilt: [0.7, 0.5] });
+        const col = new Map(g.stars.map((s) => [s, s.r < 0.2 ? WH : s.tone < 0.45 ? CY : s.tone < 0.75 ? TL : s.tone < 0.92 ? VI : GD]));
+        const reads = [[16, Math.max(84, y - 210), 'left', ['TARGET   MILKY WAY', 'STARS    2.5 × 10¹¹', 'ARMS     4']], [W - 16, Math.min(H - 190, y + 200), 'right', ['CORE     SGR A*', 'MASS     4.1M SUNS', 'RANGE    25 000 LY']]];
+        timed(D, (c, k, t) => {
+          g.at(t); c.globalCompositeOperation = 'lighter';
+          const out = k > 0.9 ? (1 - k) / 0.1 : 1, w = t > WARP ? (t - WARP) / (D - WARP) : 0;
+          // the sweep
+          if (t < 1.2) { const a = t * 6.5, q = Math.min(1, t / 0.2) * (1 - Math.max(0, (t - 0.9) / 0.3)); c.globalAlpha = 0.7 * q; c.strokeStyle = CY; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * H, y + Math.sin(a) * H); glowStroke(c, 1.5);
+            c.globalAlpha = 0.12 * q; c.fillStyle = CY; c.beginPath(); c.moveTo(x, y); c.arc(x, y, H * 0.7, a - 0.35, a); c.closePath(); c.fill(); }
+          // the holographic disc: rings and spokes under the stars
+          const holo = Math.min(1, Math.max(0, (t - 0.5) / 0.4)) * (1 - w) * out;
+          if (holo > 0) { c.globalAlpha = holo * 0.3; c.strokeStyle = CY;
+            for (const r of [0.25, 0.5, 0.75, 1]) { trace(c, Array.from({ length: 49 }, (_, i) => g.pt(r, (i / 48) * TAU)), true); c.lineWidth = 1; c.stroke(); }
+            c.globalAlpha = holo * 0.22; c.beginPath(); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + t * 0.4, [ax, ay] = g.pt(0.08, a), [bx, by] = g.pt(1, a); c.moveTo(ax, ay); c.lineTo(bx, by); } c.stroke(); }
+          // the arms, glowing, then the stars, and in the warp their streaks
+          if (holo > 0) for (let i = 0; i < g.arms; i++) { c.globalAlpha = holo * 0.5; c.strokeStyle = i % 2 ? TL : CY; trace(c, g.arm(i, 30, 0.05, 0.05 + 0.9 * eo((t - 0.3) / 0.8))); glowStroke(c, 1.3); }
+          const dots = [], lines = [];
+          for (const s of g.stars) {
+            if (s.a <= 0.02) continue; const cl = col.get(s);
+            if (w > 0) { const dx = s.x - x, dy = s.y - y, L = eo(w) * 0.55; lines.push([s.x - dx * L, s.y - dy * L, s.x, s.y, 1.2 + s.sz * 1.6, cl, s.a * out]); }
+            else dots.push([s.x, s.y, 1.2 + s.sz * 2, cl, s.a * out]);
+          }
+          dotBatch(c, dots, true); lineBatch(c, lines);
+          // lock on: brackets close in on the core
+          if (t > 0.75 && w < 1) { const q = eo((t - 0.75) / 0.4), bw = W * 0.9 - (W * 0.9 - 190) * q, bh = H * 0.6 - (H * 0.6 - 120) * q; c.globalAlpha = (q < 1 ? 0.6 : 1) * (1 - w) * (Math.floor(t * 8) % 2 || q < 1 ? 1 : 0.6); brackets(c, x, y - 6, bw, bh, 16, q < 1 ? CY : GD); }
+          // readouts with leader lines
+          c.font = '600 11px "Chakra Petch", sans-serif'; c.textBaseline = 'middle';
+          reads.forEach(([rx, ry, al, lines], j) => { const t0 = 1 + j * 0.25; if (t < t0) return; c.globalAlpha = out * (1 - w); c.textAlign = al; c.fillStyle = WH;
+            lines.forEach((ln, i) => c.fillText(ln.slice(0, Math.floor((t - t0 - i * 0.08) * 50)), rx, ry + i * 15));
+            c.strokeStyle = CY; c.lineWidth = 1; c.beginPath(); const lx = al === 'left' ? rx + 120 : rx - 120, ly = ry + (j ? -10 : 40); c.moveTo(al === 'left' ? rx : rx, ly); c.lineTo(lx, ly); c.lineTo(x + (al === 'left' ? -60 : 60), y + (j ? 40 : -40)); c.stroke(); });
+          // MAPPING …%, then WARP
+          const by = Math.min(H - 130, y + 290), m = Math.min(1, Math.max(0, (t - 0.6) / 1.2));
+          if (t > 0.6) { c.globalAlpha = out * (t > WARP + 0.3 ? 0 : 1); c.strokeStyle = CY; c.lineWidth = 1; c.strokeRect(x - 90, by, 180, 6); c.fillStyle = m < 1 ? CY : GD; c.fillRect(x - 89, by + 1, 178 * m, 4);
+            c.textAlign = 'center'; c.fillStyle = m < 1 ? WH : GD; c.fillText(t > WARP ? '» WARP «' : m < 1 ? `MAPPING  ${Math.round(m * 100)}%` : (Math.floor(t * 8) % 2 ? 'WARP READY' : ''), x, by - 12); }
+          
         });
-        later(1300, () => dia(x, y, 60, [CY, TL, VI, WH], [3, 9]));
+        later(WARP * 1000, () => { slices(0.4, CY, 8); sweep(0.6); hexRing(x, y, Math.max(W, H) * 0.6, CY, 0.8); quake(1); });
       },
       aurora({ y, p }) {
         // an aura: light columns rising from the floor, motes drifting up
@@ -1891,10 +2305,33 @@ const StreakFX = (() => {
           if (s === 9) return 'invert';
         });
       },
+      // ×25: a level of a handheld game. Stars scroll past as your little ship flies up the screen; a pixel galaxy swirls into being
+      // round the number and the ship circles it; a second galaxy crashes in (the screen flashes inverted, twice); then the ship
+      // jumps to warp as the galaxy bursts apart into pixels.
       galaxy({ p }) {
-        const arms = 3 + p; lcd(2.1, (s, set, g, k) => { const rot = s * 0.18, R = Math.min(g.GW, g.GH) * 0.45, fl = k > 0.7 ? 1 + (k - 0.7) * 4 : 1;
-          for (let a = 0; a < arms; a++) for (let i = 0; i < 40; i++) { const d = i / 39, ang = (a / arms) * TAU + d * 3.2 + rot, r = (3 + d * R) * fl, px = g.cx + Math.cos(ang) * r, py = g.cy + Math.sin(ang) * r * 0.62; set(px, py, d > 0.65 ? 2 : 1); if (d < 0.45) set(px, py + 1, 1); }
-          set(g.cx, g.cy, 1); set(g.cx + 1, g.cy, 1); set(g.cx, g.cy + 1, 1); set(g.cx + 1, g.cy + 1, 1); });
+        const D = 3, MATE = 1.85, SHIP = ['..X..', '..X..', '.XXX.', 'XX+XX', 'X.X.X'];
+        let g = null, sky = null;
+        lcd(D, (s, set, gr, k) => {
+          const t = s / 12;
+          if (!g) { g = galaxy(gr.cx, gr.cy, { n: 240 + p * 60, R: gr.GW * 0.8, tilt: [0.95, 0.72], mate: MATE, mateN: 50, dur: D, end: 2.35, fling: 2.2 }); sky = Array.from({ length: 34 }, () => [Math.random() * gr.GW, Math.random() * gr.GH, Math.random() < 0.5 ? 1 : 0.5]); }
+          g.at(t);
+          // the starfield scrolling down, slowing as you arrive
+          const sp = 3 * (1 - Math.min(1, t / 1.2)) + 0.3;
+          for (const st of sky) { st[1] = (st[1] + sp * st[2]) % gr.GH; set(st[0], st[1], 2); }
+          for (let i = 0; i < g.arms && t < 2.6; i++) { const pts = g.arm(i, 26, 0.1, 0.1 + 0.85 * eo(t / 0.9)); for (let j = 1; j < pts.length; j++) { const tone = j > 20 ? 2 : 1; line(set, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1], tone); if (j < 16) line(set, pts[j - 1][0] + 1, pts[j - 1][1], pts[j][0] + 1, pts[j][1], tone); } }
+          for (const st of g.all) if (st.a > 0.3) set(st.x, st.y, st.sz > 0.55 || st.mate ? 1 : 2);
+          if (t > 0.3 && t < 2.35) { const r = 1 + (s % 4 < 2 ? 1 : 0); for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (i * i + j * j <= r * r + 1) set(gr.cx + i, gr.cy + j, 1); }
+          // the ship: up from the bottom, round the galaxy, then off to warp
+          let sx, sy;
+          if (t < 0.9) { sx = gr.cx; sy = gr.GH - 4 - (gr.GH - 4 - (gr.cy + gr.GH * 0.3)) * eo(t / 0.9); }
+          else if (t < 2.35) { const a = Math.PI / 2 - (t - 0.9) * 3.2; sx = gr.cx + Math.cos(a) * gr.GW * 0.36; sy = gr.cy + Math.sin(a) * gr.GH * 0.3; }
+          else { const q = (t - 2.35) / 0.65; sx = gr.cx + Math.cos(Math.PI / 2 - 1.45 * 3.2) * gr.GW * 0.36; sy = gr.cy + Math.sin(Math.PI / 2 - 1.45 * 3.2) * gr.GH * 0.3 - q * q * gr.GH * 1.5; for (let i = 1; i < 12 * q; i++) set(sx, sy + 3 + i, 2); }
+          sprite(set, SHIP, sx, sy, 1);
+          // the crash, and the galaxy bursting apart
+          if (t > 2.35) [[gr.cx, gr.cy, 9], [gr.cx - 12, gr.cy - 9, 6], [gr.cx + 12, gr.cy + 8, 6]].forEach(([bx, by, R], i) => burst(set, bx, by, s - 28 - i * 2, R));
+          if ((t >= MATE && t < MATE + 0.09) || (t >= MATE + 0.17 && t < MATE + 0.26)) return 'invert';
+        });
+        later(MATE * 1000, () => quake(1));
       },
       aurora({ p }) {
         lcd(2.4, (s, set, g) => { for (let b = 0; b < 2 + p; b++) for (let x = 0; x < g.GW; x++) { const y = g.cy - 22 + b * 5 + Math.round(Math.sin(x * 0.25 + s * 0.5 + b) * 3);
@@ -2034,14 +2471,35 @@ const StreakFX = (() => {
         });
         later(1300, () => { sfx('pop'); quake(2); confetti(x, y, 110 + p * 40, [3, 12], false); });
       },
-      galaxy({ x, y, p }) {
-        // the detective board: pins in a spiral, joined up with red string
-        const n = 14 + p * 4, pts = G.spiral(x, y, 18, Math.min(innerWidth, innerHeight) * 0.42, rnd(0, 6), 1.5, n - 1, 0.7), cols = ['#d2452f', '#2a6bb8', '#3a9a4a', '#f2b632'];
-        effect(2.2, (c, k, t) => {
-          const shown = Math.min(n, Math.floor(t / 0.075) + 1), a = k > 0.82 ? (1 - k) / 0.18 : 1; c.globalAlpha = a;
-          c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 1.8; trace(c, pts.slice(0, shown)); c.stroke(); c.restore();
-          for (let i = 0; i < shown; i++) pin(c, pts[i][0], pts[i][1], cols[i % 4], 6);
+      // ×25: a space project on the board. Four spiral arms of cut paper swing in and are pinned at the centre, foil star stickers are
+      // slapped on one by one and glitter is shaken over it all; then it catches the wind and spins like a pinwheel, faster and faster,
+      // flinging the glitter off, before the arms come loose and flutter down.
+      galaxy({ x, y }) {
+        const W = innerWidth, H = innerHeight, D = 3, R = Math.min(Math.hypot(W, H) * 0.34, 330), arms = 4, cols = ['#5fb0dd', '#f0789a', '#7cc36a', '#f39a3a'];
+        const spin = (t) => (t < 1.45 ? 0 : 0.5 * 9 * Math.pow(t - 1.45, 2));   // still, then whirling
+        const armAt = (i, r, rot) => { const a = (i / arms) * TAU + Math.log(1 + r * 6) * 2 + rot; return [x + Math.cos(a) * r * R, y + Math.sin(a) * r * R * 0.8]; };
+        const stickers = Array.from({ length: 20 }, (_, j) => ({ arm: j % arms, r: 0.3 + ((j / arms) | 0) * 0.13 + rnd(-0.03, 0.03), t0: 0.75 + j * 0.032, col: j % 3 ? '#f2c94c' : '#d8dde6', rot: rnd(0, 6) }));
+        const fall = Array.from({ length: arms }, () => ({ vx: rnd(-1.5, 1.5), vr: rnd(-0.03, 0.03) }));
+        timed(D, (c, k, t) => {
+          const rot = spin(t), out = k > 0.9 ? (1 - k) / 0.1 : 1;
+          for (let i = 0; i < arms; i++) {
+            // each strip swings in from off to the side, and at the end comes loose and drops
+            const q = back(Math.min(1, Math.max(0, (t - i * 0.1) / 0.55))), sw = (1 - q) * 1.4, drop = t > 2.4 ? t - 2.4 : 0;
+            if (q <= 0) continue;
+            const pts = Array.from({ length: 31 }, (_, j) => armAt(i, 0.06 + 0.92 * (j / 30), rot + sw));
+            c.save(); c.globalAlpha = out; c.translate(fall[i].vx * drop * 60, drop * drop * 900); c.translate(x, y); c.rotate(fall[i].vr * drop * 60); c.translate(-x, -y);
+            const strip = ribbon(pts, 30, 6); c.fillStyle = 'rgba(50,25,0,.28)'; c.save(); c.translate(1.5, 3.5); trace(c, strip, true); c.fill(); c.restore();   // a cast shadow without canvas blur, which is slow over shapes this big
+            c.fillStyle = cols[i]; trace(c, strip, true); c.fill(); c.strokeStyle = EDGE; c.lineWidth = 1; c.stroke();
+            for (const st of stickers) { if (st.arm !== i || t < st.t0) continue; const [sx, sy] = armAt(i, st.r, rot + sw), z = back(Math.min(1, (t - st.t0) / 0.18));
+              c.save(); c.translate(sx, sy); c.scale(1.6 - 0.6 * z, 1.6 - 0.6 * z); c.rotate(st.rot + rot); c.fillStyle = st.col; trace(c, G.star(0, 0, 9, 4, 5), true); c.fill(); c.strokeStyle = 'rgba(120,80,20,.5)'; c.lineWidth = 1; c.stroke();
+              c.fillStyle = 'rgba(255,255,255,.75)'; trace(c, G.star(-1.5, -1.5, 3.5, 1.4, 5), true); c.fill(); c.restore(); }
+            c.restore();
+          }
+          if (t < 2.4) { c.globalAlpha = out; pin(c, x, y, '#d2452f', 10); }
         });
+        // glitter shaken over it, then flung off as it spins
+        later(1100, () => { for (let i = 0; i < 110; i++) P({ kind: 'sq', x: x + rnd(-R, R), y: rnd(-120, -10), vx: rnd(-0.5, 0.5), vy: rnd(2, 5), c: pick(['#f2c94c', '#ffffff', '#f0789a', '#bfe6f5']), s: rnd(2, 3.5), rot: rnd(0, 6), vr: rnd(-0.3, 0.3), g: 0.12, drag: 0.97, wob: rnd(0, 6), decay: rnd(0.012, 0.02), flat: true }); });
+        later(1900, () => { for (let i = 0; i < 70; i++) { const a = rnd(0, TAU), r = rnd(0.2, 1) * R; P({ kind: 'sq', x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * 0.8, vx: -Math.sin(a) * rnd(6, 12), vy: Math.cos(a) * rnd(6, 12) * 0.8, c: pick(['#f2c94c', '#ffffff', '#f0789a']), s: rnd(2, 3.5), rot: rnd(0, 6), vr: 0.4, g: 0.1, drag: 0.96, decay: rnd(0.015, 0.025), flat: true }); } sfx('pop'); });
       },
       aurora({ y, p }) {
         const W = innerWidth, cols = ['#7cc36a', '#5fb0dd', '#b08cff', '#f0789a'].slice(0, 2 + p);
@@ -2320,7 +2778,7 @@ const StreakFX = (() => {
   return {
     // run the theme's own show for this milestone; false means the theme has none (Classic), so the caller does its own
     play(kind, power, x, y) {
-      const theme = document.documentElement.dataset.theme, set = theme && S[theme];
+      const theme = document.documentElement.dataset.theme || 'classic', set = S[theme];   // Classic has only its galaxy here
       if (!set || !set[kind]) return false;
       set[kind].call(S, { x, y, p: power });
       return true;
