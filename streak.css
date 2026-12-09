@@ -92,10 +92,11 @@ html[data-theme=status] #mile:is(.t-storm, .t-galaxy) { --cc: #b08cff; --csh: 0 
 
 /* LCD: pixel type in the screen's one ink; it blinks on and off, no smooth motion */
 html[data-theme=lcd] #mile { --mc: #1e3412; --cc: #1e3412; }
-html[data-theme=lcd] #mile::before { background: radial-gradient(closest-side, #9bb43a 70%, rgba(155,180,58,0)); }
+html[data-theme=lcd] #mile::before { display: none; }   /* no blank patch: the pixel shows leave the lettering's cells clear instead (lcd() in streak.js) */
 html[data-theme=lcd] #mile b { font-family: "Silkscreen", monospace; font-weight: 700; font-size: 44px; letter-spacing: 0; }
 html[data-theme=lcd] #mile.t-legend b { font-size: 52px; }
 html[data-theme=lcd] #mile small { font-family: "Silkscreen", monospace; font-weight: 400; font-size: 13px; letter-spacing: .08em; }
+html[data-theme=lcd].lcd-inv #mile { --mc: #9bb43a; --cc: #9bb43a; }   /* on an inverted frame of the screen */
 html[data-theme=lcd] #mile.go, html[data-theme=lcd] #mile.go small { animation: lcdMile var(--ms, 1.3s) steps(1, end) both; }
 @keyframes lcdMile { 0% { opacity: 0; } 4% { opacity: 1; } 9% { opacity: 0; } 13%, 86% { opacity: 1; } 92% { opacity: 0; } 95% { opacity: 1; } 100% { opacity: 0; } }
 
@@ -201,7 +202,8 @@ html[data-theme=status] #lost small::before { content: "[ "; } html[data-theme=s
 
 /* LCD: pixel type in the screen's one ink, moving in steps like everything else on it */
 html[data-theme=lcd] #lost { --lc: #1e3412; --lcc: #1e3412; --lhot: #1e3412; }
-html[data-theme=lcd] #lost::before { background: radial-gradient(closest-side, #9bb43a 70%, rgba(155,180,58,0)); }
+html[data-theme=lcd].lcd-inv #lost { --lc: #9bb43a; --lcc: #9bb43a; --lhot: #9bb43a; }
+html[data-theme=lcd] #lost::before { display: none; }   /* no blank patch: the pixel shows leave the lettering's cells clear instead (lcd() in streak.js) */
 html[data-theme=lcd] #lost .num b { font-family: "Silkscreen", monospace; font-weight: 700; font-size: 44px; letter-spacing: 0; }
 html[data-theme=lcd] #lost small { font-family: "Silkscreen", monospace; font-weight: 400; font-size: 13px; letter-spacing: .08em; }
 html[data-theme=lcd] #lost.go, html[data-theme=lcd] #lost.go small, html[data-theme=lcd] #lost.go[class] .num b { animation-timing-function: steps(6, end); }

@@ -2254,6 +2254,16 @@ const StreakFX = (() => {
       const r = el && el.getBoundingClientRect();
       return r && r.width > 80 ? r : { left: 12, top: 96, width: innerWidth - 24, height: innerHeight - 230 };
     };
+    // the cells under the milestone or lost-streak lettering stay clear, like the text area of a game screen, so the words read
+    // without a blank patch painted behind them
+    const clear = () => {
+      const out = [];
+      for (const box of ['#mile', '#lost']) {
+        const el = document.querySelector(box); if (!el || +getComputedStyle(el).opacity < 0.05) continue;
+        for (const part of el.querySelectorAll(':scope > b, :scope > small, :scope > .num')) { const b = part.getBoundingClientRect(); if (b.width) out.push([b.left - 8, b.top - 4, b.right + 8, b.bottom + 4]); }
+      }
+      return out;
+    };
     // frame(step, set, grid, k) puts pixels with set(x, y, tone) (tone 2 is the faint one); return 'invert' to flash the screen
     function lcd(dur, frame, o = {}) {
       const r = screen(), GW = Math.floor(r.width / q), GH = Math.floor(r.height / q), ox = r.left + (r.width - GW * q) / 2, oy = r.top + (r.height - GH * q) / 2;
@@ -2261,12 +2271,19 @@ const StreakFX = (() => {
       const fps = o.fps || 12; let last = -1, cells = [], inv = false;
       FX.effect(dur, (k, t) => {
         const step = Math.floor(t * fps);
-        if (step !== last) { last = step; cells = []; const set = (x, y, tone = 1) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < GW && y < GH) cells.push(x, y, tone); }; inv = frame(step, set, g, k) === 'invert'; }
+        if (step !== last) {
+          last = step; cells = []; const keep = clear();
+          const set = (x, y, tone = 1) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= GW || y >= GH) return;
+            const px = ox + x * q, py = oy + y * q; for (const [l, tp, rr, b] of keep) if (px + q > l && px < rr && py + q > tp && py < b) return; cells.push(x, y, tone); };
+          inv = frame(step, set, g, k) === 'invert';
+          document.documentElement.classList.toggle('lcd-inv', inv);   // the lettering inverts with the screen (streak.css)
+        }
         const c = FX.ctx; c.save(); c.beginPath(); c.rect(r.left, r.top, r.width, r.height); c.clip();
         if (inv) { c.fillStyle = INK; c.fillRect(r.left, r.top, r.width, r.height); }
         for (let i = 0; i < cells.length; i += 3) { c.fillStyle = inv ? SCREEN : cells[i + 2] === 2 ? MID : INK; c.fillRect(ox + cells[i] * q, oy + cells[i + 1] * q, q - 1, q - 1); }
         c.restore();
       }, o.delay || 0);
+      later(((o.delay || 0) + dur) * 1000 + 200, () => document.documentElement.classList.remove('lcd-inv'));
     }
     const line = (set, x0, y0, x1, y1, tone = 1) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) | 0; for (let i = 0; i <= n; i++) set(x0 + (x1 - x0) * (i / (n || 1)), y0 + (y1 - y0) * (i / (n || 1)), tone); };
     const sprite = (set, rows, x, y, tone = 1, sc = 1) => rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '.') return;
