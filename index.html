@@ -78,6 +78,12 @@
   <button id="doneStatsBtn" class="link" type="button">See your stats</button>
 </section>
 
+<section id="load" hidden aria-live="polite">
+  <div class="big">Loading cards</div>
+  <div class="ld" role="progressbar" aria-label="Loading cards from Anki" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b></div>
+  <div class="ldTxt"><span class="ldLbl"></span><span class="ldCnt"></span></div>
+</section>
+
 <div id="sheet" hidden>
   <div class="scrim"></div>
   <form class="panel" autocomplete="off" onsubmit="return false">
@@ -167,6 +173,7 @@
       <button id="rOff" class="ghost" type="button">Turn off</button>
     </div>
     <p id="sMsg"></p>
+    <div id="sLd" class="ld sm" role="progressbar" aria-label="Loading cards from Anki" aria-valuemin="0" aria-valuemax="100" hidden><b></b></div>
     <div class="btns">
       <button id="sSave" class="primary" type="button">Save &amp; sync</button>
       <button id="sDemo" class="ghost" type="button">Try demo deck</button>
@@ -249,6 +256,7 @@
       <button id="pStart" class="primary" type="button">Start practice</button>
       <button id="pMistakes" class="mistakes" type="button" hidden></button>
       <p id="pMsg" class="muted"></p>
+      <div id="pLd" class="ld sm" role="progressbar" aria-label="Loading practice cards" aria-valuemin="0" aria-valuemax="100" hidden><b></b></div>
     </div>
     <div id="practiceNow" hidden>
       <h2>Practice</h2>
