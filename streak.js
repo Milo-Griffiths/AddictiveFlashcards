@@ -2149,28 +2149,41 @@ const StreakFX = (() => {
     const tearCard = (el) => {
       const r = el.getBoundingClientRect(), base = el.style.transform && el.style.transform !== 'none' ? el.style.transform : '';
       el.getAnimations().forEach((a) => a.cancel());
-      const pts = Array.from({ length: 12 }, (_, i) => [50 + rnd(-7, 7), (i * 100) / 11]), edge = pts.map(([u, v]) => `${u.toFixed(1)}% ${v.toFixed(1)}%`).join(', ');
+      // a ragged line down the middle: big zigzags with fine fibres on them
+      const pts = []; let u = 50 + rnd(-4, 4);
+      for (let i = 0; i <= 30; i++) { u = Math.min(64, Math.max(36, u + rnd(-3.2, 3.2) + (i % 3 === 0 ? rnd(-4, 4) : 0))); pts.push([u + rnd(-0.6, 0.6), (i * 100) / 30]); }
+      const edge = pts.map(([pu, pv]) => `${pu.toFixed(2)}% ${pv.toFixed(2)}%`).join(', '), [ub] = pts[pts.length - 1];
+      const paperCol = getComputedStyle(el).backgroundColor || '#fde98b', D = 1500;
+      const T = (dx, dy, rot, ry = 0, sc = 1) => `${base} translate(${dx}px, ${dy}px) rotate(${rot}deg) perspective(900px) rotateY(${ry}deg) scale(${sc})`;
       [-1, 1].forEach((s) => {
         const h = el.cloneNode(true); h.classList.remove('arrive', 'flip'); h.style.transition = 'none';
-        h.style.clipPath = h.style.webkitClipPath = s < 0 ? `polygon(0 0, ${edge}, 0 100%)` : `polygon(100% 0, ${edge}, 100% 100%)`;
-        h.style.transformOrigin = s < 0 ? '0 0' : '100% 0';
+        h.style.clipPath = h.style.webkitClipPath = s < 0 ? `polygon(-5% -5%, ${edge}, -5% 105%)` : `polygon(105% -5%, ${edge}, 105% 105%)`;
+        // the torn edge: pale, fibrous paper showing through, with a soft shadow just inside it
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), d = 'M' + pts.map(([pu, pv]) => `${pu} ${pv}`).join(' L');
+        svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
+        svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;overflow:visible';
+        svg.innerHTML = `<path d="${d}" fill="none" stroke="rgba(70,45,20,.22)" stroke-width="16" vector-effect="non-scaling-stroke" transform="translate(${-s * 0.6} 0)"/>`
+          + `<path d="${d}" fill="none" stroke="#fffdf6" stroke-width="7" stroke-dasharray="3 1 5 1 2 1" vector-effect="non-scaling-stroke"/>`
+          + `<path d="${d}" fill="none" stroke="#fffdf6" stroke-width="4" vector-effect="non-scaling-stroke"/>`;
+        h.appendChild(svg);
+        h.style.transformOrigin = `${ub}% 100%`;   // both halves hinge on the bottom of the tear while it runs down the card
         el.parentNode.appendChild(h);
         if (s > 0) h.classList.add('unpin');
-        const T = (dx, dy, rot) => `${base} translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
         h.animate([
-          { offset: 0, transform: T(0, 0, 0) }, { offset: 0.18, transform: T(s * 1.5, -2, s * 0.4) }, { offset: 0.26, transform: T(-s * 1.5, 1, -s * 0.3) },
-          { offset: 0.34, transform: T(s * 2, -1, s * 0.6) }, { offset: 0.44, transform: T(s * 16, 4, s * 4), easing: 'cubic-bezier(.5,0,.9,.6)' },
-          { offset: 1, transform: T(s * innerWidth * 0.32, innerHeight * 1.05, s * 28), opacity: 0.9 },
-        ], { duration: 1300, fill: 'forwards' });
-        setTimeout(() => h.remove(), 1350);
+          { offset: 0, transform: T(0, 0, 0) },
+          { offset: 0.06, transform: T(s * 1.2, -1, s * 0.3) }, { offset: 0.11, transform: T(-s * 1, 1, -s * 0.2) }, { offset: 0.16, transform: T(s * 0.8, 0, s * 0.2), easing: 'cubic-bezier(.3,0,.6,1)' },
+          { offset: 0.42, transform: T(s * 4, 0, s * 7, s * 6), easing: 'cubic-bezier(.4,0,.8,.5)' },   // the rip runs down and the halves open into a V
+          { offset: 1, transform: T(s * innerWidth * 0.34, innerHeight * 1.08, s * 34, s * 38, 0.94), opacity: 0.95 },
+        ], { duration: D, fill: 'forwards' });
+        setTimeout(() => h.remove(), D + 60);
       });
       el.remove(); toreAt = performance.now();
-      // the rip: paper fibres along the tear, and the pin flying off
-      later(440, () => {
-        sfx('pop');
-        for (let i = 0; i < 22; i++) { const [u, v] = pick(pts); P({ kind: 'rect', x: r.left + (r.width * u) / 100, y: r.top + (r.height * v) / 100, vx: rnd(-2, 2), vy: rnd(-2.5, 0.5), c: pick(['#fffaf0', '#f4efe6', '#fde98b']), s: rnd(2, 3.5), rot: rnd(0, 6), vr: 0.2, g: 0.15, wob: rnd(0, 6), decay: 0.014, flat: true }); }
-        bodies([{ x: r.left + r.width / 2, y: r.top + 21, vx: rnd(-2, 2), vy: -7, g: 0.38, vr: 0.3 }], 1.2, (c) => pin(c, 0, 0, '#d2452f', 7));
-      });
+      // fibres and scraps come off the tear as it runs from top to bottom, and the pin flies out
+      pts.forEach(([pu, pv], i) => later(240 + i * 13, () => {
+        const px = r.left + (r.width * pu) / 100, py = r.top + (r.height * pv) / 100;
+        for (let j = 0; j < 2; j++) P({ kind: 'rect', x: px + rnd(-3, 3), y: py, vx: rnd(-1.6, 1.6), vy: rnd(-1.8, 0.4), c: pick(['#fffdf6', '#fffaf0', paperCol]), s: rnd(1.2, 3), rot: rnd(0, 6), vr: rnd(-0.2, 0.2), g: 0.1, drag: 0.97, wob: rnd(0, 6), decay: rnd(0.012, 0.02), flat: true });
+      }));
+      later(200, () => { sfx('whoosh'); bodies([{ x: r.left + r.width / 2, y: r.top + 21, vx: rnd(-2, 2), vy: -7, g: 0.38, vr: 0.3 }], 1.2, (c) => pin(c, 0, 0, '#d2452f', 7)); });
       return true;
     };
     TEAR.cork = { glass: tearCard };
