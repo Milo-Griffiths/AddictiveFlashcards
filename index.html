@@ -162,18 +162,10 @@
     </div>
     <p id="rMsg"></p>
     <button id="rOn" class="ghost" type="button">Turn on reminders</button>
-    <div id="rSetup" hidden>
-      <ol>
-        <li>Copy the setup code.</li>
-        <li>Open GitHub, name the secret <b>FLOW_REMINDER</b>, paste the code as its value and tap Add secret.</li>
-      </ol>
-      <div class="two">
-        <button id="rCopy" class="primary" type="button">Copy code</button>
-        <a id="rGh" class="ghost btnlink" target="_blank" rel="noopener">Open GitHub</a>
-      </div>
-      <textarea id="rCode" readonly rows="3" hidden></textarea>
+    <div id="rOnRow" class="two" hidden>
+      <button id="rTest" class="primary" type="button">Send a test</button>
+      <button id="rOff" class="ghost" type="button">Turn off</button>
     </div>
-    <button id="rPreview" class="link" type="button" hidden>Preview a reminder</button>
     <p id="sMsg"></p>
     <div class="btns">
       <button id="sSave" class="primary" type="button">Save &amp; sync</button>

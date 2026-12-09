@@ -2,22 +2,21 @@
 /* Daily goal and study reminders. Loaded after app.js and uses its helpers (cfg, LS, IDB, $, toast…).
 
    iOS only lets a home-screen web app show a notification when a push arrives from a server, and this app
-   is a static GitHub Pages site. So a scheduled GitHub Action in this repo (.github/workflows/reminders.yml)
-   sends the push. Turning reminders on here makes a key pair and a push subscription on the phone and wraps
-   them, with the chosen times, into a setup code; that code is saved once as the repo secret FLOW_REMINDER.
-   The push itself carries no words: the service worker writes them from the snapshot below (remind-text.js). */
+   is a static GitHub Pages site. So a small free reminder server (worker/, on Cloudflare) sends the pushes.
+   Turning reminders on signs this phone up there with its reminder times and time zone; nothing else is
+   needed, so it works the same on anyone's phone. The phone tells the server when today's goal is done,
+   so it skips that day's reminders. The push itself carries no words or card data: the service worker
+   writes them from the snapshot below (remind-text.js). */
 
-Object.assign(cfg, Object.assign({ rGoal: 'all', rAt1: 19, rAt2: -1, rOn: false, rKeys: null }, cfg));
+// The reminder server's address, from deploying worker/ (see the README). Empty: reminders aren't available.
+const REMIND_SERVER = '';
+
+Object.assign(cfg, Object.assign({ rGoal: 'all', rAt1: 19, rAt2: -1, rOn: false }, cfg));
+delete cfg.rKeys;   // from the first version, which signed pushes on the phone
 DEMO_IDB.add('remind');
 
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
-const ghRepo = () => {   // where the app is served from: <owner>.github.io/<repo>/
-  const pages = location.hostname.endsWith('.github.io');
-  const owner = pages ? location.hostname.split('.')[0] : 'Milo-Griffiths';
-  const repo = pages ? location.pathname.split('/')[1] || `${owner}.github.io` : 'AddictiveFlashcards';
-  return `https://github.com/${owner}/${repo}`;
-};
 const hourName = (h) => (h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 /* ---------- snapshot for the service worker ---------- */
@@ -47,10 +46,11 @@ function saveSnap(now) {
   clearTimeout(snapT);
   const go = () => {
     if (cfg.demo) return;
-    const s = snapshot(); IDB.set('remind', s);
+    const s = snapshot(), msg = reminderText(s); IDB.set('remind', s);
+    reportProgress(s.day, msg.met);
     // the home-screen icon shows what's left today, once notifications are allowed
     if (cfg.rOn && navigator.setAppBadge && window.Notification && Notification.permission === 'granted') {
-      const left = reminderText(s).due;
+      const left = msg.due;
       (left ? navigator.setAppBadge(left) : navigator.clearAppBadge()).catch(() => {});
     }
   };
@@ -71,31 +71,38 @@ function remindTick() {
   setTimeout(() => { toast(`Daily goal reached: ${goal} cards`); celebrate(2); SFX.streak(15); haptic(2); }, 900);
 }
 
-/* ---------- turning reminders on ---------- */
-async function vapidKeys() {
-  if (cfg.rKeys) return cfg.rKeys;
-  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-  cfg.rKeys = { pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)), priv: jwk.d };
-  saveCfg();
-  return cfg.rKeys;
-}
+/* ---------- the reminder server ---------- */
+const server = (path, body) => fetch(REMIND_SERVER.replace(/\/$/, '') + path, body === undefined ? {} : {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true,
+}).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `server answered ${r.status}`); return j; });
+const signedUp = () => cfg.rOn && cfg.rServer === REMIND_SERVER;
+
 async function subscribe() {
   const reg = await navigator.serviceWorker.ready;
-  const keys = await vapidKeys();
+  const { key } = await server('/key');
   let sub = await reg.pushManager.getSubscription();
-  if (sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== keys.pub) { await sub.unsubscribe(); sub = null; }
-  return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(keys.pub) });
+  // a subscription made for another key (an older version, or another server) can't receive this server's pushes
+  if (sub && sub.options && sub.options.applicationServerKey && b64u(sub.options.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
+  return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(key) });
 }
 const reminderHours = () => [cfg.rAt1, cfg.rAt2].filter((h) => h >= 0).filter((h, i, a) => a.indexOf(h) === i).sort((a, b) => a - b);
-async function setupCode() {
-  const sub = await subscribe();
-  const body = { v: 1, sub: sub.toJSON(), pub: cfg.rKeys.pub, priv: cfg.rKeys.priv,
-    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London', at: reminderHours() };
-  return 'flow1.' + b64u(new TextEncoder().encode(JSON.stringify(body)));
+async function signUp() {
+  const sub = await subscribe(), s = snapshot();
+  await server('/sub', { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London', at: reminderHours(), day: s.day, met: reminderText(s).met });
+  cfg.rOn = true; cfg.rServer = REMIND_SERVER; cfg.rSent = s.day + ':' + reminderText(s).met; saveCfg();
+  return sub;
+}
+async function currentSub() { const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+// only when it changes: a new day, or the goal reached
+function reportProgress(day, met) {
+  const k = day + ':' + met;
+  if (!signedUp() || cfg.rSent === k) return;
+  currentSub().then((sub) => sub && server('/progress', { sub: { endpoint: sub.endpoint }, day, met }))
+    .then(() => { cfg.rSent = k; saveCfg(); }).catch(() => {});
 }
 function pushSupport() {
   const ios = /iPhone|iPad/.test(navigator.userAgent);
+  if (!REMIND_SERVER) return "Reminders aren't set up for this copy of Flow yet.";
   if (ios && !navigator.standalone) return 'Reminders only work in the Home Screen app. In Safari, tap Share, then Add to Home Screen, and open Flow from there.';
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
     return ios ? 'This iPhone can\'t get web app notifications. It needs iOS 16.4 or later.' : 'This browser can\'t get push notifications.';
@@ -110,66 +117,63 @@ $('#rGoal').innerHTML = GOALS.map(([v, t]) => `<option value="${v}">${t}</option
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 6);  // 6 am to 11 pm
 $('#rAt1').innerHTML = HOURS.map((h) => `<option value="${h}">${hourName(h)}</option>`).join('');
 $('#rAt2').innerHTML = '<option value="-1">No second one</option>' + HOURS.map((h) => `<option value="${h}">${hourName(h)}</option>`).join('');
-$('#rGh').href = `${ghRepo()}/settings/secrets/actions/new`;
 
-let codeStale = false;   // times changed since the code was copied
-function drawRemind() {
+function drawRemind(note, cls) {
   $('#rGoal').value = cfg.rGoal; $('#rAt1').value = cfg.rAt1; $('#rAt2').value = cfg.rAt2;
   const why = pushSupport(), m = $('#rMsg');
-  const on = cfg.rOn && !why && Notification.permission === 'granted';
+  const on = signedUp() && !why && Notification.permission === 'granted';
   $('#rOn').hidden = on || !!why;
-  $('#rSetup').hidden = !on;
-  $('#rPreview').hidden = !on;
-  m.className = why ? 'err' : '';
-  m.textContent = why || (on
-    ? (codeStale ? 'You changed the times. Copy the code again and replace the FLOW_REMINDER secret on GitHub with it.'
-      : `Reminders at ${reminderHours().map(hourName).join(' and ')}, once the setup code is saved on GitHub.`)
+  $('#rOn').textContent = cfg.rOn && !on && !why ? 'Turn reminders back on' : 'Turn on reminders';
+  $('#rOnRow').hidden = !on;
+  m.className = note ? cls || '' : why ? 'err' : '';
+  m.textContent = note || why || (on
+    ? `Reminders at ${reminderHours().map(hourName).join(' and ')}, skipped once today's goal is done.`
+    : cfg.rOn ? 'Reminders have moved to a new server. Tap below to keep getting them.'
     : 'Get a nudge each day with how many cards are due and how your streak is doing.');
 }
 $('#rGoal').onchange = (e) => { cfg.rGoal = e.target.value; saveCfg(); SFX.pick(); saveSnap(true); };
-const timeChanged = () => { saveCfg(); SFX.pick(); if (cfg.rOn) codeStale = true; drawRemind(); };
+async function timeChanged() {
+  saveCfg(); SFX.pick(); drawRemind();
+  if (!signedUp()) return;
+  try { await signUp(); drawRemind(); } catch (e) { drawRemind(`Couldn't update the reminder times: ${e.message || e}`, 'err'); }
+}
 $('#rAt1').onchange = (e) => { cfg.rAt1 = +e.target.value; timeChanged(); };
 $('#rAt2').onchange = (e) => { cfg.rAt2 = +e.target.value; timeChanged(); };
 
 $('#rOn').onclick = async () => {
-  const m = $('#rMsg');
   try {
     // must be asked straight from the tap, or iOS ignores it
     const p = await Notification.requestPermission();
-    if (p !== 'granted') { m.className = 'err'; m.textContent = 'Flow needs permission to send notifications. You can allow it in the iPhone\'s Settings → Notifications → Flow.'; return; }
-    m.className = ''; m.textContent = 'Setting up…';
-    await subscribe();
-    cfg.rOn = true; saveCfg(); saveSnap(true); haptic(2); SFX.pick(true);
+    if (p !== 'granted') return drawRemind('Flow needs permission to send notifications. You can allow it in the iPhone\'s Settings → Notifications → Flow.', 'err');
+    drawRemind('Setting up…');
+    await signUp();
+    saveSnap(true); haptic(2); SFX.pick(true);
     drawRemind();
   } catch (e) {
     console.warn('reminder setup failed', e);
-    m.className = 'err'; m.textContent = `Couldn't set up reminders: ${e.message || e}`;
+    drawRemind(`Couldn't set up reminders: ${e.message || e}`, 'err');
   }
 };
-$('#rCopy').onclick = async () => {
-  const b = $('#rCopy'), box = $('#rCode');
-  const codeP = setupCode();
+$('#rOff').onclick = async () => {
   try {
-    // iOS only lets a tap write to the clipboard if the write starts straight away, so hand it the promise
-    if (window.ClipboardItem && navigator.clipboard.write) {
-      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': codeP.then((c) => new Blob([c], { type: 'text/plain' })) })]);
-    } else await navigator.clipboard.writeText(await codeP);
-    codeStale = false; box.hidden = true; drawRemind();
-    b.textContent = 'Copied ✓'; haptic(1); SFX.pick(true);
-    setTimeout(() => { b.textContent = 'Copy code'; }, 2500);
-  } catch (e) {
-    // couldn't copy: show the code so it can be selected by hand
-    try {
-      box.value = await codeP; box.hidden = false; codeStale = false; drawRemind();
-      box.select(); $('#rMsg').textContent = 'Select the code below and copy it.';
-    } catch (e2) { $('#rMsg').className = 'err'; $('#rMsg').textContent = `Couldn't make the code: ${e2.message || e2}`; }
-  }
+    const sub = await currentSub();
+    if (sub) { await server('/unsub', { sub: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
+  } catch {}
+  cfg.rOn = false; cfg.rServer = ''; saveCfg(); SFX.pick(false);
+  if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  drawRemind('Reminders are off.');
 };
-$('#rPreview').onclick = async () => {
-  const msg = reminderText(snapshot());
-  const reg = await navigator.serviceWorker.ready;
-  reg.showNotification(msg.title, { body: msg.body, tag: 'flow-remind', icon: 'icons/card-192.png' }).catch(() => {});
-  toast(`${msg.title} · ${msg.body}`);
+$('#rTest').onclick = async () => {
+  const b = $('#rTest');
+  b.disabled = true; drawRemind('Sending a test…');
+  try {
+    let sub = await currentSub();
+    if (!sub) sub = await signUp();
+    saveSnap(true);
+    const r = await server('/test', { sub: { endpoint: sub.endpoint } });
+    drawRemind(r.ok ? 'Sent. It should arrive in a few seconds.' : r.status ? `The push service said no (${r.status}). Try turning reminders off and on.` : "The server couldn't reach the push service. Try again in a minute.", r.ok ? 'ok' : 'err');
+  } catch (e) { drawRemind(`Couldn't send a test: ${e.message || e}`, 'err'); }
+  b.disabled = false;
 };
 const openSheetBase = openSheet;
 // eslint-disable-next-line no-func-assign

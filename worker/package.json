@@ -1,0 +1,14 @@
+{
+  "name": "flow-reminders",
+  "private": true,
+  "description": "Sends Flow Cards' daily study reminders as Web Push notifications.",
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev --test-scheduled" },
+  "devDependencies": { "wrangler": "^4.45.0" },
+  "cloudflare": {
+    "bindings": {
+      "SUBS": { "description": "Stores each phone's push subscription and reminder times." },
+      "ALLOWED_ORIGINS": { "description": "Where Flow is served from. Only these sites can sign phones up." },
+      "MAX_PHONES": { "description": "The most phones it will send to, to stay well inside the free plan." }
+    }
+  }
+}
