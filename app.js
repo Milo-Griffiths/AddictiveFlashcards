@@ -283,7 +283,7 @@ function markInk(img) {
 }
 document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.card, #exBody, #exCard') && !themeSvgImg(e.target)) markInk(e.target); }, true);
 
-async function inlineMedia(cards) {
+async function inlineMedia(cards, track) {
   const names = new Set();
   const re = /<img[^>]+src=["']?([^"' >]+)/gi;
   for (const c of cards) for (const h of [c.q, c.a]) { let m; while ((m = re.exec(h))) if (!/^(https?:|data:)/i.test(m[1])) names.add(m[1]); }
@@ -292,6 +292,7 @@ async function inlineMedia(cards) {
   const map = {};
   for (let i = 0; i < list.length; i += 40) {
     const chunk = list.slice(i, i + 40);
+    if (track) Load.at('media', i, list.length);
     const res = await anki('multi', { actions: chunk.map((n) => {
       let f = n; try { f = decodeURIComponent(n); } catch {}
       return { action: 'retrieveMediaFile', params: { filename: f } };
@@ -301,6 +302,7 @@ async function inlineMedia(cards) {
       if (typeof b64 === 'string' && b64) map[n] = `data:${MIME[n.split('.').pop().toLowerCase()] || 'image/png'};base64,${b64}`;
     });
   }
+  if (track) Load.at('media', list.length, list.length);
   const sub = (h) => h.replace(/(<img[^>]+src=["']?)([^"' >]+)/gi, (all, pre, src) => map[src] ? pre + map[src] : all);
   for (const c of cards) { c.q = sub(c.q); c.a = sub(c.a); }
 }
@@ -421,6 +423,8 @@ async function pickNewRest(base, cap, skip) {
 }
 
 async function fetchDeck() {
+  Load.use(FETCH_PLAN);
+  Load.at('find', 0, 1);
   const decks = await anki('deckNames');
   LS.set('decks', decks);
   const roots = cfg.deck ? [cfg.deck] : decks.filter((d) => !d.includes('::'));
@@ -437,6 +441,7 @@ async function fetchDeck() {
     pickNew(scope, newCap),
   ]);
   const ids = [...new Set([...due.slice(0, Math.max(revCap, 0)), ...learn, ...fresh])];
+  Load.at('ahead', 0, 1);
   // the coming week: the reviews Anki has due on each day, and each day's share of new cards
   const have = new Set(ids), dayOf = new Map(), today = ankiDay();
   try {
@@ -447,7 +452,8 @@ async function fetchDeck() {
     const per = Math.max(1, Math.ceil(later.length / AHEAD));
     later.forEach((id, j) => dayOf.set(id, Math.min(AHEAD, 1 + Math.floor(j / per))));
   } catch (e) { console.warn('could not fetch the week ahead', e); }
-  const info = await cardsInfo([...ids, ...dayOf.keys()]);
+  const info = await cardsInfo([...ids, ...dayOf.keys()], true);
+  Load.at('extra', 0, 1);
   exAll = await loadExplanations();
   IDB.set('ex', exAll);
   glAll = await loadMediaJson('_flowcards_glosses.json');
@@ -469,7 +475,7 @@ async function fetchDeck() {
       notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
       ...(dayOf.has(c.cardId) ? { day: dayAfter(today, dayOf.get(c.cardId)), notBefore: 0 } : {}),
     };
-  });
+  }, true);
   return { today: weave(cards.filter((c) => !c.day)), ahead: cards.filter((c) => c.day) };
 }
 // reviews in due order, new cards woven in every ~4th slot
@@ -494,16 +500,21 @@ function releaseAhead() {
   return add.length > 0;
 }
 
-async function cardsInfo(ids) {
+async function cardsInfo(ids, track) {
   const info = [];
-  for (let i = 0; i < ids.length; i += 100) info.push(...await anki('cardsInfo', { cards: ids.slice(i, i + 100) }, 20000));
+  for (let i = 0; i < ids.length; i += 100) {
+    if (track) Load.at('cards', i, ids.length);
+    info.push(...await anki('cardsInfo', { cards: ids.slice(i, i + 100) }, 20000));
+  }
+  if (track) Load.at('cards', ids.length, ids.length);
   return info;
 }
 
 // Turns AnkiConnect cardsInfo rows into our card objects (topic + flag from note tags, explanation, inlined images).
-async function buildCards(info, ex, extra = () => ({})) {
+async function buildCards(info, ex, extra = () => ({}), track) {
   const noteIds = [...new Set(info.map((c) => c.note))], topicOf = {}, lecOf = {}, bad = new Set(), reps = {};
   for (let i = 0; i < noteIds.length; i += 200) {
+    if (track) Load.at('tags', i, noteIds.length);
     for (const n of await anki('notesInfo', { notes: noteIds.slice(i, i + 200) }, 20000)) {
       const tags = n.tags || [];
       const t = tags.find((x) => x.startsWith('Topic::'));
@@ -529,7 +540,7 @@ async function buildCards(info, ex, extra = () => ({})) {
     next: (c.nextReviews || []).map((s) => s.replace(/[⁨⁩]/g, '')),
     ...extra(c),
   }));
-  await inlineMedia(cards);
+  await inlineMedia(cards, track);
   return cards;
 }
 
@@ -586,6 +597,7 @@ function scheduleFlush() {
 async function sync(refetch = true, all = false) {
   if (cfg.demo || syncing || !hasSource()) { setStatus(); return; }
   syncing = true; setStatus();
+  if (refetch) Load.begin(!$('#sheet').hidden ? $('#sMsg') : null);
   try {
     await flush(all);
     await flushTags();
@@ -613,8 +625,74 @@ async function sync(refetch = true, all = false) {
   } catch (e) {
     online = false; retryAt = Date.now() + 30000;
     console.warn('sync failed', e);
-  } finally { syncing = false; setStatus(); updateUndo(); }
+  } finally { syncing = false; Load.end(); setStatus(); updateUndo(); }
 }
+
+/* ---------- loading bar ---------- */
+// Downloading a day of cards takes a few rounds of AnkiConnect requests (finding them, their content in
+// batches of 100, their notes' tags in batches of 200, then their pictures in batches of 40), so the bar
+// moves through one slice per step and, inside a slice, by how many of those batches are done.
+// It shows on the stage when there's no card to study yet, and in Settings / Practice when they started it.
+// It only appears if loading takes longer than a moment, so a quick sync never flickers.
+const FETCH_PLAN = {
+  find: [0, .08, "Asking Anki for today's cards"], ahead: [.08, .14, 'Looking at the week ahead'],
+  cards: [.14, .5, 'Downloading cards'], extra: [.5, .56, 'Loading explanations'],
+  tags: [.56, .68, 'Reading topics and tags'], media: [.68, 1, 'Downloading pictures'],
+};
+const PRACTICE_PLAN = {
+  find: [0, .14, 'Finding cards to practise'], cards: [.14, .55, 'Downloading cards'],
+  tags: [.55, .7, 'Reading topics and tags'], media: [.7, 1, 'Downloading pictures'],
+};
+const Load = {
+  on: false, shown: false, p: 0, steps: FETCH_PLAN, msg: null, timer: 0, hideT: 0, was: '', label: '', count: '',
+  begin(msg) {
+    clearTimeout(this.timer); clearTimeout(this.hideT);
+    Object.assign(this, { on: true, shown: false, p: 0, msg: msg || null, steps: FETCH_PLAN, label: 'Connecting to Anki', count: '' });
+    if (this.msg) this.was = this.msg.textContent;
+    this.paint();
+    // with nothing to study it shows at once (instead of a flash of "All caught up"); over a card, only if it's slow
+    if (!cur && !msg) this.show(); else this.timer = setTimeout(() => this.show(), 250);
+  },
+  use(plan) { this.steps = plan; },
+  // step `k` of the plan, `done` of `of` batches through it
+  at(k, done, of) {
+    if (!this.on || !this.steps[k]) return;
+    const [a, b, label] = this.steps[k];
+    this.p = Math.max(this.p, a + (b - a) * (of ? Math.min(1, done / of) : 0));
+    this.label = label;
+    this.count = (k === 'cards' || k === 'media') && of > 1 ? `${Math.min(done, of)} of ${of}` : '';
+    this.paint();
+  },
+  paint() {
+    const pct = Math.round(this.p * 100);
+    for (const b of document.querySelectorAll('.ld')) { b.firstElementChild.style.width = pct + '%'; b.setAttribute('aria-valuenow', pct); }
+    $('#load .ldLbl').textContent = this.label;
+    $('#load .ldCnt').textContent = this.count;
+    if (this.msg && this.shown && this.on) this.msg.textContent = this.label + (this.count ? ` · ${this.count}` : '') + '…';
+  },
+  show() {
+    if (!this.on) return;
+    this.shown = true;
+    $('#load').hidden = !!cur; if (!cur) $('#done').hidden = true;
+    $('#sLd').hidden = this.msg !== $('#sMsg');
+    $('#pLd').hidden = this.msg !== $('#pMsg');
+    this.paint();
+  },
+  end() {
+    clearTimeout(this.timer);
+    if (!this.on) return;
+    this.on = false;
+    if (!this.shown) return;
+    this.p = 1; this.paint();
+    // let the bar reach the end before it goes
+    this.hideT = setTimeout(() => {
+      this.shown = false;
+      $('#load').hidden = $('#sLd').hidden = $('#pLd').hidden = true;
+      $('#done').hidden = !!cur;
+      if (this.msg && /…$/.test(this.msg.textContent)) this.msg.textContent = this.was;
+    }, 350);
+  },
+};
 
 function setStatus() {
   const el = $('#status'), t = el.querySelector('.n'), st = el.querySelector('.st');
@@ -691,7 +769,8 @@ function render(force, arrive) {
   if (force || !cur) { const was = cur; cur = ready[0] || null; if (cur !== was) { shownAt = Date.now(); tone++; } }
   stage.innerHTML = '';
   curEl = nextEl = null;
-  $('#done').hidden = !!cur;
+  $('#done').hidden = !!cur || Load.shown;
+  $('#load').hidden = !!cur || !Load.shown;
   heat();
   if (!cur) { showCombo(); showDone(); updateBar(); setStatus(); return; }
   const nx = ready.find((c) => c !== cur);
@@ -1301,6 +1380,7 @@ async function loadPracticeCards(topics) {
   const scores = LS.get(scoreKey, {});           // last ranking, so "Hardest" and "Fading" also work offline
   if (!cfg.demo && hasSource()) {
     try {
+      Load.use(PRACTICE_PLAN); Load.at('find', 0, 1);
       let ids = await anki('findCards', { query: practiceQuery(topics) }, 10000);
       if (hardMode()) {
         // rank by the review log (cheap), then download only the cards we'll show
@@ -1318,7 +1398,7 @@ async function loadPracticeCards(topics) {
         ids = ids.filter((id) => scores[id]).sort((a, b) => scores[b][0] - scores[a][0]).slice(0, want);
       } else ids = shuffle(ids).slice(0, want);
       const ex = exAll || (await IDB.get('ex')) || await loadExplanations();
-      let cards = await buildCards(await cardsInfo(ids), ex);
+      let cards = await buildCards(await cardsInfo(ids, true), ex, undefined, true);
       if (ranked()) cards = cards.sort((a, b) => scores[b.id][0] - scores[a.id][0]).map((c) => ({ ...c, why: scores[c.id][1] }));
       // keep them for offline practice next time (bounded, newest first)
       for (const c of cards) pool[c.id] = c;
@@ -1342,12 +1422,13 @@ async function loadPracticeCards(topics) {
 async function startPractice(topics) {
   $('#pMsg').textContent = hardMode() ? 'Finding your hardest cards…' : fadeMode() ? 'Finding your fading cards…' : 'Loading cards…'; $('#pStart').disabled = true;
   let cards;
+  if (!cfg.demo && hasSource()) Load.begin($('#pMsg'));
   try {
     if (cfg.demo) {
       cards = shuffle(deck.filter((c) => !topics.length || topics.includes(c.topic))).slice(0, cfg.pSize || Infinity);
       if (ranked()) toast('The demo has no answer history, so these are random');
     } else cards = await loadPracticeCards(topics);
-  } finally { $('#pStart').disabled = false; }
+  } finally { $('#pStart').disabled = false; Load.end(); }
   if (!cards.length) {
     $('#pMsg').textContent = hardMode()
       ? "No cards you've been missing" + (topics.length ? ' in those topics' : '') + (online ? '. Nice!' : ' saved on this phone. Connect to Anki to rank them.')

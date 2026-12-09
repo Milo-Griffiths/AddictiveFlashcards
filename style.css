@@ -154,6 +154,23 @@ body.demo #statsBtn { display: none; }
 }
 #done .big { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
 #doneStats { color: var(--dim); font-size: 15px; }
+/* Loading bar: while cards download from Anki (see Load in app.js) */
+#load {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  text-align: center; padding: 24px; z-index: 5;
+}
+#load .big { font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+.ld { position: relative; width: min(280px, 100%); height: 8px; border-radius: 8px; background: var(--track); overflow: hidden; }
+.ld b { position: relative; display: block; height: 100%; width: 0; border-radius: inherit; overflow: hidden;
+  background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .35s cubic-bezier(.2,.8,.2,1); }
+/* a sheen keeps moving while one slow batch downloads, so it never looks stuck */
+.ld b::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.4), transparent) no-repeat;
+  background-size: 50% 100%; animation: ldShine 1.4s linear infinite; }
+@keyframes ldShine { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+.ldTxt { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 100%; color: var(--dim); font-size: 15px; min-height: 2.9em; }
+.ldCnt { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .85; }
+.ld.sm { width: 100%; height: 4px; margin: -4px 0 6px; }
+@media (prefers-reduced-motion: reduce) { .ld b::after { animation: none; opacity: 0; } }
 .ghost { padding: 11px 20px; border-radius: 14px; border: 1px solid var(--line); color: var(--text); }
 .primary { padding: 12px 20px; border-radius: 14px; background: var(--text); color: var(--bg); font-weight: 600; }
 
@@ -873,7 +890,8 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 /* notes: a tappable word on a card is gold, like a link; inside a code chip it is gold too; a tap shows a bubble */
 .gl, [data-note] { color: var(--note, var(--accent)); cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
 /* every tappable word ends in a small raised dot in its own colour, like a footnote mark, so it reads as "more here" in any theme */
-.gl.gl-end::after, [data-note]::after { content: ''; display: inline-block; width: .3em; height: .3em; margin-left: .1em; border-radius: 50%; background: currentColor; vertical-align: .55em; pointer-events: none; }
+.gl-nw { white-space: nowrap; }
+.gl.gl-end .gl-nw::after, [data-note] .gl-nw::after, [data-note]:not(:has(.gl-nw))::after { content: ''; display: inline-block; width: .3em; height: .3em; margin-left: .1em; border-radius: 50%; background: currentColor; vertical-align: .55em; pointer-events: none; }
 .gl.gl-on, [data-note].gl-on { background: rgba(var(--accent-rgb),.18); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),.18); }
 #gloss {
   position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;
