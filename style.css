@@ -298,6 +298,8 @@ body:has(#flash.again) #stage { animation: shake .35s; }
 @keyframes strobe { 0% { opacity: 1; } 8% { opacity: .15; } 16% { opacity: .9; } 30% { opacity: .1; } 38% { opacity: .5; } 100% { opacity: 0; } }
 #flash.white { background: radial-gradient(circle at 50% 42%, #fff, rgba(255,241,184,.6) 40%, transparent 85%); animation: flash 1s ease-out; }
 #flash.cosmic { background: radial-gradient(ellipse at 50% 42%, rgba(196,156,255,.35), rgba(40,20,90,.55) 70%); animation: flash 2s ease-out; }
+#flash.deep { background: radial-gradient(ellipse at 50% 42%, rgba(14,8,40,.55), rgba(4,2,14,.78) 75%); animation: deep 1.9s ease-out both; }   /* the galaxy's deep space, until its collision */
+@keyframes deep { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 1; } }
 #flash.aurora { background: linear-gradient(180deg, rgba(20,60,60,.5), rgba(10,20,40,.25) 60%, transparent); animation: flash 2.4s ease-in; }
 #flash.fire { background: linear-gradient(0deg, rgba(255,80,30,.5), rgba(255,140,40,.12) 55%, transparent); animation: flash 2.2s ease-out; }
 #flash.rainbow { background: conic-gradient(from 0deg at 50% 42%, rgba(255,92,122,.4), rgba(255,215,94,.4), rgba(87,227,155,.4), rgba(92,200,255,.4), rgba(196,156,255,.4), rgba(255,92,122,.4)); animation: flash 1.6s ease-out; }

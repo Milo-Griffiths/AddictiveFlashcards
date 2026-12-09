@@ -1571,7 +1571,7 @@ function reward(ease) {   // the burst itself is the theme's (answer.js)
 }
 function showTier(t, c) {
   const W = innerWidth, H = innerHeight, cx = W / 2, cy = H * 0.42, p = t.power;
-  const ms = { comet: 1300, fireworks: 1700, lightning: 1600, supernova: 2000, galaxy: 2100, aurora: 2300, inferno: 2300, storm: 2300, meteors: 2400, legend: 3200 }[t.kind];
+  const ms = { comet: 1300, fireworks: 1700, lightning: 1600, supernova: 2000, galaxy: 3000, aurora: 2300, inferno: 2300, storm: 2300, meteors: 2400, legend: 3200 }[t.kind];
   milestone(`×${c}`, t.name, t.kind, ms);
   SFX.tier(t.kind, p);
   haptic(t.rank >= 5 ? 3 : 2);
@@ -2186,9 +2186,13 @@ const SFX = (() => {
         noise({ dur: 0.6, vol: 0.04, type: 'bandpass', f: 250, to: 4000, attack: 0.55 });
         noise({ t: 0.6, dur: 1.4, vol: 0.06, f: 1800, to: 80, send: 0.4 });
         fanfare(2, lift + 2, 0.5);
-      } else if (kind === 'galaxy') {
-        [0, 7, 12, 16, 19, 24, 28, 31, 36].forEach((k, j) => chime(C(k + lift), { t: j * 0.09, dur: 1.4, vol: 0.045, pan: spread(j, 9), send: 0.65 }));
-        pad([-12, -5, 0, 4], { dur: 2.2, vol: 0.04, attack: 0.5, lift });
+      } else if (kind === 'galaxy') {   // stars rushing in, a long shimmering rise, and the two galaxies colliding at 1.85s
+        noise({ dur: 0.9, vol: 0.05, type: 'bandpass', f: 300, to: 3200, q: 1.2, attack: 0.6, send: 0.5 });
+        [0, 7, 12, 16, 19, 24, 28, 31, 36].forEach((k, j) => chime(C(k + lift), { t: 0.1 + j * 0.09, dur: 1.4, vol: 0.045, pan: spread(j, 9), send: 0.65 }));
+        pad([-12, -5, 0, 4], { dur: 3, vol: 0.04, attack: 0.5, lift });
+        thump({ t: 1.85, f: 34, vol: 0.22, dur: 0.9 });
+        noise({ t: 1.85, dur: 1.1, vol: 0.06, f: 2600, to: 120, send: 0.5 });
+        [24, 31, 36, 40].forEach((k, j) => chime(C(k + lift), { t: 1.9 + j * 0.06, dur: 1.2, vol: 0.04, pan: spread(j, 4), send: 0.7 }));
       } else if (kind === 'aurora') {
         pad([-12, -5, 2, 7, 11, 14], { dur: 2.8, vol: 0.045, attack: 0.8, cutoff: 2000, lift });
         [26, 31, 33, 38].forEach((k, j) => chime(C(k + lift), { t: 0.5 + j * 0.24, dur: 1.5, vol: 0.035, pan: spread(j, 4), send: 0.7 }));
@@ -2622,7 +2626,8 @@ const FX = (() => {
       const e = E[i]; e.t += 1 / 60;
       if (e.t < 0) continue;
       const k = e.t / e.dur; if (k >= 1) { E.splice(i, 1); continue; }
-      cx.save(); e.draw(k, e.t); cx.restore();
+      cx.save(); const more = e.draw(k, e.t); cx.restore();
+      if (more === false) E.splice(i, 1);   // an effect can end itself early (streak.js runs some on the clock)
     }
     for (let i = waves.length - 1; i >= 0; i--) {
       const w = waves[i]; w.t += 1 / 60;
