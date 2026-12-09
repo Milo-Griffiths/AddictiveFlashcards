@@ -454,10 +454,12 @@ async function fetchDeck() {
   } catch (e) { console.warn('could not fetch the week ahead', e); }
   const info = await cardsInfo([...ids, ...dayOf.keys()], true);
   Load.at('extra', 0, 1);
-  exAll = await loadExplanations();
-  IDB.set('ex', exAll);
-  glAll = await loadMediaJson('_flowcards_glosses.json');
-  IDB.set('gl', glAll);
+  // The explanation and key-word files are big and rarely change, so cards are built from the copies on
+  // this phone and the files are fetched afresh after the cards are up (refreshExtras). Only the very
+  // first time, with nothing saved, does loading wait for them.
+  if (!exAll) exAll = await IDB.get('ex');
+  if (!exAll) { exAll = (await loadExplanations()) || {}; IDB.set('ex', exAll); glAll = (await loadMediaJson(GL_FILE)) || {}; IDB.set('gl', glAll); }
+  else extrasDue = true;
   // each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
   const steps = {};
   for (const d of new Set(info.map((c) => c.deckName))) {
@@ -546,14 +548,33 @@ async function buildCards(info, ex, extra = () => ({}), track) {
 
 // Explanations are stored in Anki's media folder as one JSON file ({noteId: html}),
 // so they sync with AnkiWeb without changing any note type.
-const loadExplanations = () => loadMediaJson('_flowcards_explanations.json');
-async function loadMediaJson(filename) {
+const EX_FILE = '_flowcards_explanations.json', GL_FILE = '_flowcards_glosses.json';
+const loadExplanations = () => loadMediaJson(EX_FILE);
+// null if Anki couldn't be asked (so a saved copy isn't wiped), {} if the file isn't there
+async function loadMediaJson(filename, timeout = 30000) {
   try {
-    const b64 = await anki('retrieveMediaFile', { filename }, 30000);
+    const b64 = await anki('retrieveMediaFile', { filename }, timeout);
     if (!b64) return {};
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
     return JSON.parse(new TextDecoder().decode(bytes));
-  } catch { return {}; }
+  } catch { return null; }
+}
+// After a sync: fetch the explanation and key-word files in the background and, if they changed, update
+// the cards already on the phone (the one on screen keeps what it shows until the next card).
+let extrasDue = false, extrasBusy = false;
+async function refreshExtras() {
+  if (!extrasDue || extrasBusy || cfg.demo) return;
+  extrasDue = false; extrasBusy = true;
+  try {
+    const [ex, gl] = await Promise.all([loadMediaJson(EX_FILE, 120000), loadMediaJson(GL_FILE, 120000)]);
+    if (gl && JSON.stringify(gl) !== JSON.stringify(glAll)) { glAll = gl; IDB.set('gl', gl); }
+    if (ex && JSON.stringify(ex) !== JSON.stringify(exAll)) {
+      exAll = ex; IDB.set('ex', ex);
+      const lists = [deck, ahead, practice ? practice.saved.deck : []];
+      for (const list of lists) for (const c of list) if (c && c.note) c.ex = ex[c.note] || null;
+      persist(); saveAhead();
+    }
+  } finally { extrasBusy = false; }
 }
 
 async function flush(all) {
@@ -597,7 +618,10 @@ function scheduleFlush() {
 async function sync(refetch = true, all = false) {
   if (cfg.demo || syncing || !hasSource()) { setStatus(); return; }
   syncing = true; setStatus();
-  if (refetch) Load.begin(!$('#sheet').hidden ? $('#sMsg') : null);
+  // The big loading screen is for when there's nothing on the phone yet, or you asked for more cards;
+  // a refresh in the background (back in the app, a new topic) shows a small bar on the done screen instead.
+  if (refetch) Load.begin(!$('#sheet').hidden ? $('#sMsg') : null, !Load.asked && (deck.length || doneCount || ahead.length || stats.reviewed));
+  Load.asked = false;
   try {
     await flush(all);
     await flushTags();
@@ -626,6 +650,7 @@ async function sync(refetch = true, all = false) {
     online = false; retryAt = Date.now() + 30000;
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); setStatus(); updateUndo(); }
+  if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e));
 }
 
 /* ---------- loading bar ---------- */
@@ -644,14 +669,14 @@ const PRACTICE_PLAN = {
   tags: [.55, .7, 'Reading topics and tags'], media: [.7, 1, 'Downloading pictures'],
 };
 const Load = {
-  on: false, shown: false, p: 0, steps: FETCH_PLAN, msg: null, timer: 0, hideT: 0, was: '', label: '', count: '',
-  begin(msg) {
+  on: false, shown: false, quiet: false, asked: false, p: 0, steps: FETCH_PLAN, msg: null, timer: 0, hideT: 0, was: '', label: '', count: '',
+  begin(msg, quiet) {
     clearTimeout(this.timer); clearTimeout(this.hideT);
-    Object.assign(this, { on: true, shown: false, p: 0, msg: msg || null, steps: FETCH_PLAN, label: 'Connecting to Anki', count: '' });
+    Object.assign(this, { on: true, shown: false, quiet: !!quiet, p: 0, msg: msg || null, steps: FETCH_PLAN, label: 'Connecting to Anki', count: '' });
     if (this.msg) this.was = this.msg.textContent;
     this.paint();
-    // with nothing to study it shows at once (instead of a flash of "All caught up"); over a card, only if it's slow
-    if (!cur && !msg) this.show(); else this.timer = setTimeout(() => this.show(), 250);
+    // with nothing to study it shows at once (instead of a flash of "All caught up"); otherwise only if it's slow
+    if (!cur && !msg && !quiet) this.show(); else this.timer = setTimeout(() => this.show(), 250);
   },
   use(plan) { this.steps = plan; },
   // step `k` of the plan, `done` of `of` batches through it
@@ -668,12 +693,14 @@ const Load = {
     for (const b of document.querySelectorAll('.ld')) { b.firstElementChild.style.width = pct + '%'; b.setAttribute('aria-valuenow', pct); }
     $('#load .ldLbl').textContent = this.label;
     $('#load .ldCnt').textContent = this.count;
+    $('#dLoad .ldLbl').textContent = 'Checking Anki for new cards';
     if (this.msg && this.shown && this.on) this.msg.textContent = this.label + (this.count ? ` · ${this.count}` : '') + '…';
   },
   show() {
     if (!this.on) return;
     this.shown = true;
-    $('#load').hidden = !!cur; if (!cur) $('#done').hidden = true;
+    $('#load').hidden = !!cur || this.quiet; if (!cur && !this.quiet) $('#done').hidden = true;
+    $('#dLoad').hidden = !this.quiet;
     $('#sLd').hidden = this.msg !== $('#sMsg');
     $('#pLd').hidden = this.msg !== $('#pMsg');
     this.paint();
@@ -687,7 +714,7 @@ const Load = {
     // let the bar reach the end before it goes
     this.hideT = setTimeout(() => {
       this.shown = false;
-      $('#load').hidden = $('#sLd').hidden = $('#pLd').hidden = true;
+      $('#load').hidden = $('#sLd').hidden = $('#pLd').hidden = $('#dLoad').hidden = true;
       $('#done').hidden = !!cur;
       if (this.msg && /…$/.test(this.msg.textContent)) this.msg.textContent = this.was;
     }, 350);
@@ -769,8 +796,8 @@ function render(force, arrive) {
   if (force || !cur) { const was = cur; cur = ready[0] || null; if (cur !== was) { shownAt = Date.now(); tone++; } }
   stage.innerHTML = '';
   curEl = nextEl = null;
-  $('#done').hidden = !!cur || Load.shown;
-  $('#load').hidden = !!cur || !Load.shown;
+  $('#done').hidden = !!cur || (Load.shown && !Load.quiet);
+  $('#load').hidden = !!cur || !Load.shown || Load.quiet;
   heat();
   if (!cur) { showCombo(); showDone(); updateBar(); setStatus(); return; }
   const nx = ready.find((c) => c !== cur);
@@ -1474,7 +1501,7 @@ async function loadPracticeCards(topics) {
         LS.set(scoreKey, scores);
         ids = ids.filter((id) => scores[id]).sort((a, b) => scores[b][0] - scores[a][0]).slice(0, want);
       } else ids = shuffle(ids).slice(0, want);
-      const ex = exAll || (await IDB.get('ex')) || await loadExplanations();
+      const ex = exAll || (await IDB.get('ex')) || (await loadExplanations()) || {};
       let cards = await buildCards(await cardsInfo(ids, true), ex, undefined, true);
       if (ranked()) cards = cards.sort((a, b) => scores[b.id][0] - scores[a.id][0]).map((c) => ({ ...c, why: scores[c.id][1] }));
       // keep them for offline practice next time (bounded, newest first)
@@ -3216,7 +3243,7 @@ function openSheet(msg, cls) {
 }
 function closeSheet() { $('#sheet').hidden = true; }
 $('#gear').onclick = () => openSheet();
-$('#status').onclick = () => sync(true, true);
+$('#status').onclick = () => { Load.asked = true; sync(true, true); };
 $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
 $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
@@ -3418,7 +3445,7 @@ async function exitDemo(fromSettings) {
 }
 $('#demoExit').onclick = () => exitDemo();
 $('#refresh').onclick = () => practice ? startPractice(practice.topics)
-  : (cfg.topic && deck.length) ? setTopic('') : cfg.demo ? startDemo() : sync(true, true);
+  : (cfg.topic && deck.length) ? setTopic('') : cfg.demo ? startDemo() : (Load.asked = true, sync(true, true));
 
 const DEMO = [
   { q: 'In the <code>grep</code> command, what do the <code>-i</code> and <code>-v</code> flags do?', a: '<code>-i</code> makes the search case-insensitive, and <code>-v</code> prints only the lines that do <b>not</b> match.', topic: 'SoftwareTools',
