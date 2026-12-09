@@ -666,19 +666,25 @@ svg .dot { fill: currentColor; }
 @keyframes growx { from { transform: scaleX(0); } }
 .trow .sub { margin: 7px 0 0; font-size: 12px; color: var(--dim); }
 .trow .sub .warn { color: var(--hard); }
-.exam-chip { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; white-space: nowrap; color: var(--accent); background: rgba(var(--accent-rgb),.12); border: 1px solid rgba(var(--accent-rgb),.35); }
-.exam-chip.soon { color: var(--again); background: rgba(var(--again-rgb),.1); border-color: rgba(var(--again-rgb),.4); }
-.exam-chip.past { color: var(--dim); background: none; border-color: var(--line); }
-.exam-chip.add { color: var(--dim); background: none; border: 1px dashed var(--line); font-weight: 500; }
-.ex-line { margin: 8px 0 0; font-size: 12.5px; color: var(--accent-soft); line-height: 1.4; }
-.ex-line b { color: var(--accent); }
-.ex-line.ok { color: var(--good); } .ex-line.past { color: var(--dim); }
-.ex-line.ex-order { margin-top: 4px; color: var(--dim); } .ex-line.ex-order b { color: var(--accent-soft); font-weight: 600; }
-.exam-edit { display: none; gap: 8px; align-items: end; margin-top: 12px; }
-.trow.open .exam-edit { display: flex; animation: rise .3s cubic-bezier(.2,.9,.3,1); }
-.exam-edit label { flex: 1; display: grid; gap: 5px; font-size: 12px; color: var(--dim); }
-.exam-edit input { font: inherit; font-size: 16px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; min-height: 44px; -webkit-appearance: none; appearance: none; color-scheme: dark; }
-.exam-edit .ghost { padding: 10px 14px; min-height: 44px; font-size: 14px; color: var(--again); border-color: rgba(var(--again-rgb),.35); }
+.lb-chip { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; white-space: nowrap; color: var(--accent); background: rgba(var(--accent-rgb),.12); border: 1px solid rgba(var(--accent-rgb),.35); }
+.lb-chip.soon { color: var(--again); background: rgba(var(--again-rgb),.1); border-color: rgba(var(--again-rgb),.4); }
+.lb-chip.past { color: var(--dim); background: none; border-color: var(--line); }
+.lb-chip.add { color: var(--dim); background: none; border: 1px dashed var(--line); font-weight: 500; }
+.lb-line { margin: 8px 0 0; font-size: 12.5px; color: var(--accent-soft); line-height: 1.4; }
+.lb-line b { color: var(--accent); }
+.lb-line.ok { color: var(--good); } .lb-line.past { color: var(--dim); }
+.lb-edit { display: none; margin-top: 12px; }
+.lb-fields { display: flex; gap: 8px; align-items: end; }
+.trow.open .lb-edit { display: block; animation: rise .3s cubic-bezier(.2,.9,.3,1); }
+.lb-edit label { flex: 1; display: grid; gap: 5px; font-size: 12px; color: var(--dim); }
+.lb-edit input { font: inherit; font-size: 16px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; min-height: 44px; -webkit-appearance: none; appearance: none; color-scheme: dark; }
+.lb-edit .ghost { padding: 10px 14px; min-height: 44px; font-size: 14px; color: var(--again); border-color: rgba(var(--again-rgb),.35); }
+.lb-chip.done { color: var(--good); background: none; border-color: var(--line); }
+.lb-hint { margin: 8px 2px 0; font-size: 12px; color: var(--dim); line-height: 1.4; }
+.lb-hint:empty { display: none; }
+.lb-total { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: var(--dim); background: var(--field); border: 1px solid var(--line); }
+.lb-total b { color: var(--accent); }
+.lb-total.warn { color: var(--text); border-color: rgba(var(--again-rgb),.4); } .lb-total.warn b { color: var(--again); }
 
 /* struggling cards */
 .hlist { display: grid; gap: 6px; }
@@ -916,3 +922,38 @@ svg .if { transition: opacity .18s; }
   font: 900 46px/1 "Archivo", "Helvetica Neue", sans-serif; font-stretch: 112%; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
   -webkit-mask-image: radial-gradient(circle at 30% 40%, #000 55%, rgba(0,0,0,.75) 75%, #000 90%); }
 html[data-theme=cork] .card.unpin::before { visibility: hidden; }
+
+/* ---------- small screens (iPhone SE: 375x667, or 320x568 with Display Zoom) ----------
+   Sheets size to the screen you can actually see (dvh leaves out Safari's toolbars; plain vh
+   counts the space under them, which hid the bottom of a sheet behind the toolbar in portrait),
+   every sheet scrolls, and on short screens the review/practice sheet tightens up and may grow
+   to just under the status bar so it fits without scrolling. */
+@supports (height: 100dvh) {
+  #sheet, #ex, #topics, #stats, #report { inset: 0 0 auto 0; height: 100dvh; }
+  #sheet .panel { max-height: 88dvh; }
+  #ex .panel, #topics .panel { max-height: 82dvh; }
+  #stPanel { height: min(92dvh, calc(100dvh - var(--safe-t) - 8px)); }
+}
+#report .panel { max-height: calc(100vh - var(--safe-t) - 12px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+@supports (height: 100dvh) { #report .panel { max-height: calc(100dvh - var(--safe-t) - 12px); } }
+@media (max-height: 740px) {
+  #sheet .panel, #topics .panel { max-height: calc(100vh - var(--safe-t) - 12px); }
+  @supports (height: 100dvh) { #sheet .panel, #topics .panel { max-height: calc(100dvh - var(--safe-t) - 12px); } }
+  #topics .panel { gap: 10px; padding-top: 8px; padding-bottom: calc(var(--safe-b) + 14px); }
+  #topics .grab { margin-bottom: -2px; }
+  #practicePick, #practiceNow { gap: 8px; }
+  #topicList { gap: 6px; }
+  #topicList .chip { padding: 11px 14px; }
+  #pTopics { gap: 6px; }
+  #pTopics .chip { padding: 9px 12px; }
+  .seg button { padding: 8px 0; }
+  #practicePick .muted { font-size: 13px; line-height: 1.35; }
+  #topics .primary { padding: 11px 18px; }
+}
+@media (max-height: 600px) {
+  #topicList .chip { padding: 9px 12px; font-size: 15px; }
+  #pTopics .chip { padding: 8px 10px; font-size: 14px; }
+}
+/* a long chip label no longer widens the sheet past a 320px screen (its edge was cut off) */
+#topics .panel, #practicePick, #practiceNow { grid-template-columns: minmax(0, 1fr); }
+#pTopics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

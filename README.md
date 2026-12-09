@@ -55,7 +55,7 @@ To add more decks, tap ⚙︎ → **Import another deck**. Importing a newer cop
 
 - Cards are scheduled on the phone with **FSRS**, the same scheduler Anki uses, with Anki's default settings. Answers work exactly as with Anki: Again and Hard bring a card back after its learning steps (1 and 10 minutes for new cards), and Good / Easy push it out by days or months. Settings → **New cards** and **Review cap** set the daily limits.
 - If the deck file came with scheduling information, cards carry on from where they were in Anki.
-- Everything works the same as with Anki on a computer: stats, practice, search, exam dates, suspending, reports and reminders. Reports and suspended cards are saved on the phone.
+- Everything works the same as with Anki on a computer: stats, practice, search, learn-by dates, suspending, reports and reminders. Reports and suspended cards are saved on the phone.
 - Pictures on cards are imported. Sound and video aren't (the app doesn't play them), and **Image Occlusion** cards are left out because they need Anki's own drawing code.
 - Your progress stays on the phone and doesn't sync anywhere. Deleting the Home Screen app, or clearing Safari's website data, deletes it.
 - You can switch between **Anki on a computer** and **On this phone** in settings at any time. Each keeps its own cards, progress and stats.
@@ -153,7 +153,7 @@ Installed, it opens full-screen and keeps working offline.
 
 ## Daily reminders
 
-A notification at the time you choose, written on the phone from what it knows about today: how many cards are due, roughly how long they'll take, your day streak, and the nearest exam. Once today's goal is done, that day's reminders are skipped. The Home Screen icon also shows how many cards are left today.
+A notification at the time you choose, written on the phone from what it knows about today: how many cards are due, roughly how long they'll take, your day streak, and the nearest learn-by date. Once today's goal is done, that day's reminders are skipped. The Home Screen icon also shows how many cards are left today.
 
 On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. Then **Settings → Daily goal & reminders → Turn on reminders**, and allow notifications. **Send a test** checks it works. That's all a phone needs, so it works the same for anyone using your copy of Flow.
 
@@ -173,7 +173,7 @@ If you host Flow somewhere other than `milo-griffiths.github.io`, set `ALLOWED_O
 
 Open the app once while Anki is reachable, and it downloads the whole day's cards, including learning cards due later. After that you can review with the computer closed. Cards you get wrong, and new or learning cards, come back after their real Anki step delay (from your deck options, e.g. 1 min then 10 min). If nothing else is left, they can come up to 20 minutes early, like Anki's "learn ahead". Answers wait on the device and are sent the next time Anki can be reached. Anki schedules them as of that moment, so intervals can be off by about a day.
 
-Each sync also downloads **the next 6 days**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with exam-date pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study for a week without reaching the computer. The "All caught up" screen says how many cards are ready for tomorrow.
+Each sync also downloads **the next 6 days**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with learn-by pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study for a week without reaching the computer. The "All caught up" screen says how many cards are ready for tomorrow.
 
 **Offline repeats.** If you answer a card offline and Anki said it would come back within the week (e.g. Good → 3 days), the app shows it again on that day, marked *offline repeat*. Only a card's first answer is sent to Anki. AnkiConnect stamps every answer with the moment it arrives, so sending two answers for one card at once would wreck its schedule. Repeat answers count in your streak and stats but stay on the device. The next successful sync replaces everything downloaded ahead with Anki's real schedule. After a week away, a few cards may come back slightly early, because Anki didn't see their repeat.
 
@@ -189,14 +189,14 @@ The dot next to the cards-left count (top left) shows the state: **green** synce
   - **Hardest:** the cards you've been missing, worst first. Each studied card is scored from its last 12 answers in Anki's review log. Recent answers count most (each older one counts ×0.75), Hard counts as 0.6 of an Again, answers while first learning a card count half, and a card needs several misses to rank high. Cards with no recent misses are left out, and each card shows why it was picked (e.g. "missed 5 of last 6"). The ranking is saved, so this also works offline using the cards already on the device. Since practice isn't sent to Anki, practising a card doesn't lower its score. Answering it well in a real review does.
 - **Today's mistakes:** every card you press Again on today (in reviews or practice) is saved on the phone. Once you're caught up, **Replay today's mistakes · N** appears on the "All caught up" screen, and the same button is in the **Practice** tab. It replays them shuffled, as practice, so nothing is sent to Anki. Undoing an Again takes the card back off the list, and the list empties when Anki's day rolls over at 4am.
 
-## Stats and exam dates
+## Stats and learn-by dates
 
 Tap the **chart icon** at the top (or *See your stats* on the "All caught up" screen). Everything comes from Anki's own review log, so reviews you do in Anki desktop count too. The last result is kept on the device, so the page opens instantly and still works offline (it says how old it is).
 
 - **Today:** cards reviewed and the share you got right, your day streak (it glows once you've reviewed today), and what's due today and tomorrow.
 - **Activity:** a 26-week heatmap and the last 30 days as bars. Tap any day for its count, time and recall. Time studied today, this week and in total. AnkiConnect logs 0 seconds for answers sent from the app, so the app times its own answers (capped at 60 s, like Anki). Older app answers count as about 10 s each.
 - **Topics:** for each `Topic::` tag, a bar of *known* (next review in 3+ weeks), *learning* and *new*, plus how many reviews you got right in the last 30 days.
-- **Exam dates:** tap a topic to set its exam date. Until then, that topic's new cards are paced so you've seen every one **5 days before the exam**, leaving time to review (at most 80 a day). These cards come first each day and can go over your daily new-card limit. They come **weakest lecture first**: each lecture's mastery is roughly the average chance you'd recall one of its cards today (FSRS retrievability, with unseen cards counting as 0), so the lecture you know least is dealt first and untouched lectures follow in course order. The topic's row shows the order, e.g. *"Weakest first: L7 Pointers (4% known), then L8 Structs, L9 Memory and 3 more"*. It updates on every sync. Today's cards update when you close the page.
+- **Learn-by dates:** tap a topic to set the date you want to have learned it by. Its new cards are spread evenly over the days until then (the date itself is left for review), so you've seen every one by that day: e.g. 140 new cards and 14 days left is 10 a day. They come first each day, in the order they were added, and count towards your daily new-card limit. The topic's row shows its daily share, and the top of the Topics list adds every goal together: if they need more than your daily limit, it says so and gives the earliest date that would keep you at your limit. The date box also says how long the topic would take at your usual limit, to help pick a date. Exam dates set before this update became learn-by dates on the same day. Today's cards update when you close the page.
 - **Lectures:** how well you know each lecture (from the `Lecture::` tags), grouped by topic: the known / learning / new bar, % known, % recalled in the last 30 days, and how many of its cards you're struggling with (missed 3+ times). A lecture you've seen less than half of shows *"3 of 40 seen"* instead. **Needs work** at the top picks out up to three weak lectures, counting only ones you've mostly started. Tap a lecture to start a random practice round of just its cards. Open topics are remembered.
 - **Coming up:** reviews due over the next 7 or 30 days, with the busiest day.
 - **Struggling cards:** the cards you've pressed Again on most (3+ times). Tap one to see it with its explanation.
