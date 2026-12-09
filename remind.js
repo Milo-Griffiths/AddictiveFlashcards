@@ -9,7 +9,7 @@
    writes them from the snapshot below (remind-text.js). */
 
 // The reminder server's address, from deploying worker/ (see the README). Empty: reminders aren't available.
-const REMIND_SERVER = '';
+const REMIND_SERVER = 'https://addictiveflashcards.milogriffiths-747.workers.dev';
 
 Object.assign(cfg, Object.assign({ rGoal: 'all', rAt1: 19, rAt2: -1, rOn: false }, cfg));
 delete cfg.rKeys;   // from the first version, which signed pushes on the phone
