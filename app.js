@@ -50,7 +50,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -309,8 +309,9 @@ async function inlineMedia(cards) {
 // A topic with a learn-by date (Stats → Topics) gets an even share of its new cards each day, so every one
 // has been seen by that date: its unseen cards spread over the days left, today included and the date itself
 // not (on the day you're only reviewing). They come first each day, in the order they were added (course
-// order), and count towards the daily new-card limit; if the goals add up to more than the limit, they still
-// get their share and the Topics page says so, with the earliest dates that would fit.
+// order) unless "Weakest lecture first" is on, and count towards the daily new-card limit; if the goals add up to more than the limit, they still
+// get their share and the Topics page says so, with the earliest dates that would fit. With "Weakest lecture
+// first" on, they come from the lecture you know least instead (see weakestFirst).
 const daysUntil = (iso) => Math.round((new Date(iso + 'T12:00') - new Date(new Date().toLocaleDateString('en-CA') + 'T12:00')) / 864e5);
 const lbDays = (iso) => Math.max(1, daysUntil(iso));           // days left to see new cards in, today included
 function learnPace(unseen, introducedToday, days) {
@@ -351,15 +352,47 @@ async function goalNew(scope, base, days = 1) {
       { action: 'findCards', params: { query: `${base} tag:${q('Topic::' + t)}` } },
       { action: 'findCards', params: { query: `${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1` } },
     ]) }, 15000);
-    const groups = goals.map(([, date], i) => {
-      const fresh = resIds(res[i * 2]), intro = resIds(res[i * 2 + 1]);
-      return fresh.slice(0, learnPace(fresh.length, intro.length, lbDays(date)) * days);
-    });
+    const groups = [], order = {};
+    for (const [i, [t, date]] of goals.entries()) {
+      let fresh = resIds(res[i * 2]); const intro = resIds(res[i * 2 + 1]);
+      if (cfg.weakFirst) try { const w = await weakestFirst(scope, base, t, fresh); fresh = w.ids; order[t] = w.lecs; } catch {}
+      groups.push(fresh.slice(0, learnPace(fresh.length, intro.length, lbDays(date)) * days));
+    }
+    LS.set('lbOrder', order);                                  // shown on the stats page under each topic
     if (!cfg.mixNew) return [...new Set(groups.flat())];
     const out = [], seen = new Set();                          // deal the topics round-robin, like the rest
     for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length && !seen.has(g[i])) { seen.add(g[i]); out.push(g[i]); }
     return out;
   } catch { return []; }
+}
+// With "Weakest lecture first" on (Stats → Topics), a learn-by topic's new cards go weakest lecture first. Each lecture's mastery is roughly the average chance you'd
+// recall one of its cards today (Anki's FSRS retrievability, read in bands with prop:r queries), with unseen
+// cards counting as 0. So a lecture you've barely started comes before one you mostly know, and lectures you
+// haven't touched at all go in course order. Cards keep their added order within a lecture; cards with no
+// Lecture:: tag go last. Returns the reordered ids and the lectures in that order (only ones with new cards).
+async function weakestFirst(scope, base, topic, fresh) {
+  if (fresh.length < 2) return { ids: fresh, lecs: [] };
+  const tags = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${topic}::`));
+  if (!tags.length) return { ids: fresh, lecs: [] };
+  const live = `${scope} -is:suspended`;
+  const res = (await anki('multi', { actions: tags.flatMap((t) => {
+    const lq = `${live} tag:${q(t)}`;
+    return [lq, `${base} tag:${q(t)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]
+      .map((query) => ({ action: 'findCards', params: { query } }));
+  }) }, 15000)).map(resIds);
+  const want = new Set(fresh), taken = new Set(), lecs = [];
+  tags.forEach((t, i) => {
+    const [all, nw, r5, r7, r9] = res.slice(i * 5, i * 5 + 5).map((r) => r.length);
+    const ids = res[i * 5 + 1].filter((id) => want.has(id) && !taken.has(id));
+    if (!all || !ids.length) return;
+    ids.forEach((id) => taken.add(id));
+    const studied = all - nw;   // each band counts at a typical recall for it; studied cards under 50% count 0.3
+    const recall = 0.95 * r9 + 0.8 * (r7 - r9) + 0.6 * (r5 - r7) + 0.3 * Math.max(0, studied - r5);
+    lecs.push({ k: t.slice(9), m: recall / all, ids });
+  });
+  lecs.sort((a, b) => a.m - b.m || byLec(a.k, b.k));
+  const ids = [...lecs.flatMap((l) => l.ids), ...fresh.filter((id) => !taken.has(id))];
+  return { ids, lecs: lecs.map(({ k, m }) => ({ k, m: Math.round(m * 100) })) };
 }
 async function pickNewRest(base, cap, skip) {
   if (cap <= 0) return [];
