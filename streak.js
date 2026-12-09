@@ -2098,58 +2098,111 @@ const StreakFX = (() => {
         later(900, () => this.cork.fireworks({ x, y, p: 1 + p }));
       },
     };
-    // ---- streaks lost on Cork: pins pop, notes tear and fall, the string winds up and snaps ----
-    const note = (w) => [[-w / 2, 0], [w / 2, 0], [w / 2, w], [-w / 2, w]];
-    const scrawl = (c, text, x0, y0, px = 18) => { c.fillStyle = 'rgba(42,36,24,.8)'; c.font = `700 ${px}px "Shantell Sans", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, x0, y0); };
-    const pinsOff = (pts, t0) => bodies(pts.map(([px, py]) => ({ x: px, y: py, vx: rnd(-3, 3), vy: rnd(-7, -4), g: 0.38, vr: 0.3, t0 })), 1.6, (c, b, k, t) => { if (t >= t0) pin(c, 0, 0, '#d2452f', 6); });
-    const ball = (c, r) => { paper(c, G.arc(0, 0, r, 0, TAU, 24), YARN, 'rgba(80,20,10,.7)'); c.strokeStyle = 'rgba(80,20,10,.55)'; c.lineWidth = 1.2; for (let i = 0; i < 5; i++) { c.beginPath(); c.ellipse(0, 0, r * 0.95, r * (0.25 + i * 0.15), i * 0.6, 0, TAU); c.stroke(); } };
+    // ---- streaks lost on Cork: the lost streak is a note pinned to the board, and the board deals with it ----
+    // (Cork hides the usual lost number, see streak.css: the note carries it instead)
+    const NW = 176, NH = 116, clamp = (v) => Math.min(1, Math.max(0, v));
+    const rectPts = () => [[-NW / 2, -NH / 2], [NW / 2, -NH / 2], [NW / 2, NH / 2], [-NW / 2, NH / 2]];
+    const tape = (c, x0, y0, rot = 0.05, w = 64) => { c.save(); c.translate(x0, y0); c.rotate(rot); c.fillStyle = 'rgba(240,228,190,.82)'; c.fillRect(-w / 2, -10, w, 20); c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(-w / 2, -10, w, 4); c.restore(); };
+    // the note: the number in marker, the moment's name in red under it
+    const card = (c, n, name, o = {}) => {
+      const pts = o.pts || rectPts(); paper(c, pts, o.col || '#fffaf0', 'rgba(90,60,30,.35)');
+      if (o.text === false) return;
+      c.save(); trace(c, pts, true); c.clip(); c.globalAlpha *= o.textAlpha ?? 1; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = o.ink || '#2a2418'; c.font = '700 50px "Shantell Sans", sans-serif'; c.fillText(`×${n}`, 0, -12);
+      c.fillStyle = o.red || '#d2452f'; c.font = '700 13px "Shantell Sans", sans-serif'; c.fillText(String(name || '').toUpperCase().split('').join(' '), 0, 34); c.restore();
+    };
+    const pinsOff = (pts, t0) => bodies(pts.map(([px, py]) => ({ x: px, y: py, vx: rnd(-3, 3), vy: rnd(-7, -4), g: 0.38, vr: 0.3, t0 })), t0 + 1.4, (c, b, k, t) => { if (t >= t0) pin(c, 0, 0, '#d2452f', 7); });
+    // a metal wastepaper bin at (bx, by), its rim at by - 50
+    const bin = (c, bx, by, rot = 0) => {
+      c.save(); c.translate(bx, by); c.rotate(rot);
+      paper(c, [[-50, -50], [50, -50], [40, 50], [-40, 50]], '#9aa3ab', 'rgba(40,40,40,.55)');
+      c.strokeStyle = 'rgba(40,40,40,.3)'; c.lineWidth = 2; c.beginPath(); for (let i = -3; i <= 3; i++) { c.moveTo(i * 13, -44); c.lineTo(i * 10.5, 46); } c.stroke();
+      c.fillStyle = '#6f777e'; c.beginPath(); c.ellipse(0, -50, 50, 9, 0, 0, TAU); c.fill(); c.fillStyle = '#3b4146'; c.beginPath(); c.ellipse(0, -49, 44, 6, 0, 0, TAU); c.fill();
+      c.restore();
+    };
+    // the note is screwed up into a ball and lobbed into a bin that rises from the bottom of the screen
+    const binIt = (x, y, n, name, delay = 0, sink = true) => {
+      const H = innerHeight, bx = x, by = H - 72, ball = G.arc(0, 0, 32, 0, TAU, 16).map(([px, py]) => { const s = rnd(0.72, 1.15); return [px * s, py * s]; });
+      const flat = ball.map(([px, py]) => { const a = Math.atan2(py, px), r = Math.min(NW / 2 / Math.abs(Math.cos(a) || 1e-6), NH / 2 / Math.abs(Math.sin(a) || 1e-6)); return [Math.cos(a) * r, Math.sin(a) * r]; });
+      const creases = Array.from({ length: 6 }, () => [[rnd(-24, 24), rnd(-24, 24)], [rnd(-24, 24), rnd(-24, 24)]]);
+      effect(2.4, (c, k, t) => {
+        const cr = eo(clamp((t - 0.5) / 0.45)), fly = clamp((t - 1.0) / 0.55), al = k > 0.9 ? (1 - k) / 0.1 : 1;
+        c.globalAlpha = al;
+        const rise = eo(clamp((t - 0.75) / 0.35)) * (sink ? 1 - eo(clamp((t - 2.0) / 0.4)) : 1), land = t - 1.55, wob = land > 0 ? Math.sin(land * 22) * 0.07 * Math.exp(-land * 4) : 0;
+        if (fly < 1) {
+          const ex = bx, ey = by - 46, px = x + (ex - x) * fly, py = (1 - fly) * (1 - fly) * y + 2 * (1 - fly) * fly * (Math.min(y, ey) - 130) + fly * fly * ey, s = 1 - fly * 0.25;
+          c.save(); c.translate(px, py); c.rotate(-0.03 + cr * 0.5 + fly * 7); c.scale(s, s);
+          const pts = flat.map(([fx, fy], i) => [fx + (ball[i][0] - fx) * cr, fy + (ball[i][1] - fy) * cr]);
+          card(c, n, name, { pts, textAlpha: 1 - cr });
+          if (cr > 0) { c.globalAlpha = al * cr; c.strokeStyle = 'rgba(90,60,30,.5)'; c.lineWidth = 1.2; c.beginPath(); for (const [[x0, y0], [x1, y1]] of creases) { c.moveTo(x0, y0); c.lineTo(x1, y1); } c.stroke(); }
+          if (t < 0.5) pin(c, 0, -NH / 2 + 10, '#d2452f', 7);
+          c.restore();
+        }
+        if (rise > 0) { c.globalAlpha = al; bin(c, bx, by + (1 - rise) * 170, wob); }
+      }, delay);
+      later(delay * 1000 + 480, () => sfx('pop'));
+      later(delay * 1000 + 1550, () => { sfx('thud'); quake(1); });
+    };
     L.cork = {
-      // the pin pops out of the note with the streak on it, and the note falls off the board
-      crack({ x, y, n }) {
-        const w = 70, nx = Math.min(x + 96, innerWidth - w / 2 - 8), ny = y - 104;
-        bodies([{ x: nx, y: ny, g: 0.25, t0: 0.35, vr: 0.05, rot: 0.06, wob: 2, drag: 0.985 }], 1.7, (c, b, k, t) => { paper(c, note(w), PAPERS[0]); scrawl(c, `×${n}`, 0, w * 0.58); if (t < 0.35) pin(c, 0, 9, '#d2452f', 6); }, { inn: 0.05 });
-        pinsOff([[nx, ny + 9]], 0.35);
+      // the pin pops out and the note swings off the board
+      crack({ x, y, n, name }) {
+        bodies([{ x, y: y - NH / 2 + 10, rot: -0.03, g: 0.3, t0: 0.75, vr: 0.035, wob: 2, drag: 0.985 }], 2.1, (c, b, k, t) => { c.translate(0, NH / 2 - 10); card(c, n, name); if (t < 0.75) pin(c, 0, -NH / 2 + 10, '#d2452f', 7); }, { inn: 0.04 });
+        pinsOff([[x, y - NH / 2 + 10]], 0.75);
+        later(750, () => sfx('pop'));
       },
-      // a note with the streak on it tears in two, and the halves fall apart
-      glass({ x, y, n }) {
-        const w = 96, top = Math.max(70, y - 160), tear = Array.from({ length: 9 }, (_, i) => [rnd(-6, 6), (w * i) / 8]);
-        const half = (s) => [[s * w / 2, 0], ...tear, [s * w / 2, w]];
-        bodies([{ x, y: top, pts: half(-1), vx: -1.8, vy: -1, vr: -0.06, t0: 0.3, g: 0.33 }, { x, y: top, pts: half(1), vx: 1.6, vy: -1.2, vr: 0.07, t0: 0.3, g: 0.33 }], 1.9, (c, b) => {
-          paper(c, b.pts, PAPERS[2]); c.save(); trace(c, b.pts, true); c.clip(); scrawl(c, `×${n}`, 0, w * 0.55, 26); c.restore();
+      // the note is ripped in two down the middle, both pins give, and the halves fall apart
+      glass({ x, y, n, name }) {
+        const tear = Array.from({ length: 9 }, (_, i) => [rnd(-8, 8), -NH / 2 + (NH * i) / 8]), half = (s) => [[s * NW / 2, -NH / 2], ...tear, [s * NW / 2, NH / 2]];
+        bodies([-1, 1].map((s) => ({ x, y, s, pts: half(s), vx: s * 1.9, vy: -1.6, vr: s * 0.06, t0: 0.7, g: 0.34, rot: -0.03 })), 2.2, (c, b, k, t) => {
+          const shake = t > 0.45 && t < 0.7 ? Math.sin(t * 90) * 1.2 : 0; c.translate(b.s * shake, 0);
+          card(c, n, name, { pts: b.pts }); if (t < 0.7) pin(c, b.s * (NW / 2 - 16), -NH / 2 + 10, '#d2452f', 7);
         }, { inn: 0.04 });
-        pinsOff([[x - w / 2 + 10, top + 9], [x + w / 2 - 10, top + 9]], 0.3);
-        later(300, () => confetti(x, top + w / 2, 10, [1, 4], false));
+        pinsOff([[x - NW / 2 + 16, y - NH / 2 + 10], [x + NW / 2 - 16, y - NH / 2 + 10]], 0.7);
+        later(700, () => { sfx('pop'); for (let i = 0; i < 14; i++) P({ kind: 'rect', x: x + rnd(-6, 6), y: y + rnd(-NH / 2, NH / 2), vx: rnd(-2, 2), vy: rnd(-2, 1), c: '#fffaf0', s: rnd(2, 3.5), rot: rnd(0, 6), vr: 0.2, g: 0.15, wob: rnd(0, 6), decay: 0.015, flat: true }); });
         drain(900);
       },
-      // the red string is wound in to the number into a ball, which drops and rolls away
-      implode({ x, y }) {
-        const rev = mk(G.spiral(x, y, Math.min(innerWidth * 0.45, 170), 6, rnd(0, 6), 3.2, 160, 0.8).reverse());
-        effect(1.3, (c, k) => {
-          const f = eo(k / 0.85); c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2.2; c.lineCap = 'round'; trace(c, sub(rev, 1 - f)); c.stroke(); c.restore();
-          c.translate(x, y); ball(c, 6 + 22 * f);
+      // screwed up into a ball and thrown in the bin
+      implode({ x, y, n, name }) { binIt(x, y, n, name); drain(1400); },
+      // the note catches light and burns up from the bottom, leaving ash and smoke
+      ash({ x, y, n, name }) {
+        const front = (px, yl, t) => yl + Math.sin(px * 0.09 + t * 3) * 6 + Math.sin(px * 0.23 - t * 5) * 3, T0 = -NH / 2 - 10, B0 = NH / 2 + 10;
+        effect(2.6, (c, k, t) => {
+          const burn = clamp((t - 0.45) / 1.7), yl = B0 - (B0 - T0) * burn; if (burn >= 1) return;
+          c.translate(x, y); c.rotate(-0.03);
+          c.save(); c.beginPath(); c.moveTo(-NW, -NH); c.lineTo(NW, -NH); for (let px = NW / 2 + 6; px >= -NW / 2 - 6; px -= 6) c.lineTo(px, front(px, yl, t)); c.closePath(); c.clip();
+          card(c, n, name); tape(c, 0, -NH / 2, 0.04);
+          if (burn > 0) { c.lineJoin = 'round'; c.beginPath(); for (let px = -NW / 2 - 6; px <= NW / 2 + 6; px += 6) c.lineTo(px, front(px, yl, t)); c.strokeStyle = 'rgba(120,60,20,.35)'; c.lineWidth = 26; c.stroke(); c.strokeStyle = 'rgba(50,25,10,.85)'; c.lineWidth = 9; c.stroke(); }
+          c.restore();
+          if (burn > 0) {
+            c.beginPath(); for (let px = -NW / 2; px <= NW / 2; px += 6) c.lineTo(px, front(px, yl, t)); c.strokeStyle = '#f39a3a'; c.lineWidth = 3; c.stroke();
+            for (let px = -NW / 2 + 8; px < NW / 2; px += 20) { const fy = front(px, yl, t), h = 14 + Math.sin(t * 13 + px) * 6;
+              c.fillStyle = '#f0602a'; trace(c, G.flame(px, fy + 2, 16, h + 6, Math.sin(t * 9 + px) * 4, 1.6, 14), true); c.fill(); c.fillStyle = '#f7c948'; trace(c, G.flame(px, fy + 2, 8, h * 0.6, 0, 1.8, 12), true); c.fill(); }
+          }
         });
-        later(1300, () => bodies([{ x, y, vx: 2.4, vy: -2, g: 0.45, vr: 0.12, r: 28 }], 1.4, (c) => ball(c, 28), { floor: innerHeight - 40, bounce: 0.45, onHit: () => { sfx('thud'); quake(1); } }));
-        drain(1400);
-      },
-      // one by one every note on the board loses its pin and falls
-      ash() {
-        const W = innerWidth, H = innerHeight;
-        bodies(Array.from({ length: 7 }, (_, i) => ({ x: W * (0.12 + 0.76 * (i / 6)) + rnd(-10, 10), y: i % 2 ? rnd(H * 0.6, H * 0.72) : rnd(100, 160), w: rnd(48, 62), col: PAPERS[i % PAPERS.length], rot: rnd(-0.15, 0.15), t0: 0.15 + i * 0.18, vr: rnd(-0.05, 0.05), wob: rnd(0, 6), g: 0.2, drag: 0.98 })),
-          2.4, (c, b, k, t) => { paper(c, note(b.w), b.col); c.strokeStyle = 'rgba(42,36,24,.35)'; c.lineWidth = 1.4; c.beginPath(); for (let j = 1; j < 4; j++) { c.moveTo(-b.w * 0.32, b.w * 0.2 * j + 6); c.lineTo(b.w * (0.32 - j * 0.06), b.w * 0.2 * j + 6); } c.stroke(); if (t < b.t0) pin(c, 0, 8, '#2a6bb8', 6); }, { inn: 0.06 });
-        for (let i = 0; i < 7; i++) later(150 + i * 180, () => { if (i % 2 === 0) sfx('pop'); });
+        for (let i = 0; i < 50; i++) later(450 + i * 34, () => { const yl = y + B0 - (B0 - T0) * ((i * 34) / 1700);
+          P({ x: x + rnd(-NW / 2, NW / 2), y: yl, vx: rnd(-0.4, 0.4), vy: rnd(-1.6, -0.4), g: -0.01, drag: 0.98, cs: ['#f7c948', '#f0602a', '#7a4a2a', '#6a6a6a'], s: rnd(1.5, 3), decay: 0.015 });
+          if (i % 2) P({ kind: 'rect', x: x + rnd(-NW / 2, NW / 2), y: yl, vx: rnd(-0.5, 0.5), vy: rnd(0, 1), g: 0.05, drag: 0.98, wob: rnd(0, 6), c: pick(['#3a332c', '#4a443e', '#5d5650']), s: rnd(2, 4), rot: rnd(0, 6), vr: rnd(-0.1, 0.1), decay: 0.01, flat: true });
+          if (i % 5 === 0) P({ kind: 'flame', x: x + rnd(-60, 60), y: yl - 10, vx: rnd(-0.3, 0.3), vy: -rnd(0.8, 1.5), g: -0.01, drag: 0.99, s: rnd(10, 16), grow: 2.5, c: 'rgba(90,80,70,.45)', decay: 0.009 }); });
+        later(450, () => sfx('whoosh'));
         drain(1800);
       },
-      // the string across the board snaps, both ends swing down, every note falls, and the crumpled balls come in
-      fallen({ x, y }) {
-        const W = innerWidth, sy = Math.max(80, y - 140), Lw = W / 2 - 14;
-        quake(2); this.cork.ash({ x, y });
+      // the whole board is cleared: the string snaps, every note falls, the streak goes in the bin, and a fresh note goes up
+      fallen({ x, y, n, name }) {
+        const W = innerWidth, H = innerHeight, sy = Math.max(80, y - 150), Lw = W / 2 - 14;
+        quake(2);
         effect(2.4, (c, k, t) => {
           const tt = Math.max(0, t - 0.25), th = t < 0.25 ? 0 : Math.PI / 2 - (Math.PI / 2) * Math.cos(tt * 5) * Math.exp(-tt * 2.2); c.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 1;
           for (const s of [-1, 1]) { const ax = s < 0 ? 14 : W - 14, ex = ax - s * Math.cos(th) * Lw, ey = sy + Math.sin(th) * Lw;
             c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2.2; c.beginPath(); c.moveTo(ax, sy); c.quadraticCurveTo((ax + ex) / 2, (sy + ey) / 2 + 14 * Math.cos(th), ex, ey); c.stroke(); c.restore(); pin(c, ax, sy, '#f7c948', 7); }
         });
         later(250, () => sfx('pop'));
-        later(600, () => S.cork.meteors.call(S, { p: 1 }));
+        const spots6 = [[0.17, 0.2], [0.83, 0.22], [0.14, 0.72], [0.86, 0.7], [0.3, 0.86], [0.7, 0.88]];
+        bodies(spots6.map(([u, v], i) => ({ x: W * u, y: H * v, w: rnd(50, 62), col: PAPERS[i % PAPERS.length], rot: rnd(-0.15, 0.15), t0: 0.35 + i * 0.13, vr: rnd(-0.05, 0.05), wob: rnd(0, 6), g: 0.22, drag: 0.98 })), 2.4, (c, b, k, t) => {
+          paper(c, [[-b.w / 2, 0], [b.w / 2, 0], [b.w / 2, b.w], [-b.w / 2, b.w]], b.col); c.strokeStyle = 'rgba(42,36,24,.35)'; c.lineWidth = 1.4; c.beginPath();
+          for (let j = 1; j < 4; j++) { c.moveTo(-b.w * 0.32, b.w * 0.2 * j + 6); c.lineTo(b.w * (0.32 - j * 0.06), b.w * 0.2 * j + 6); } c.stroke(); if (t < b.t0) pin(c, 0, 8, '#2a6bb8', 6);
+        }, { inn: 0.05 });
+        binIt(x, y, n, name, 0, false);
+        later(2150, () => { pop(x, y - 20, 1.5, (c, a) => { c.globalAlpha = a; c.rotate(0.03); card(c, 0, 'Start again', { col: '#d4efbd', red: '#2f7a45' }); pin(c, 0, -NH / 2 + 10, '#2f7a45', 7); }, { inn: 0.12, from: 1.25, ease: eo, out: 0.25 }); sfx('pop'); });
         drain(2400);
       },
     };
@@ -2164,10 +2217,10 @@ const StreakFX = (() => {
       return true;
     },
     // the theme's own show for a lost streak (crack 5+, glass 10+, implode 20+, ash 35+, fallen 50+); false means Classic's
-    lose(kind, n, x, y) {
+    lose(kind, n, x, y, name = '') {
       const theme = document.documentElement.dataset.theme, set = theme && L[theme];
       if (!set || !set[kind]) return false;
-      set[kind].call(L, { x, y, n });
+      set[kind].call(L, { x, y, n, name });
       return true;
     },
     // the theme's own words for that moment, if it has them (Terminal's "Segmentation fault", Status's "System failure")

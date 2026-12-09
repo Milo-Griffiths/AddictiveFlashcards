@@ -1593,11 +1593,12 @@ function comboBreak(n) {
   const [, kind, name] = b, W = innerWidth, H = innerHeight, x = W / 2, y = H * 0.42;
   setTimeout(() => {
     const themed = typeof StreakFX !== 'undefined';
-    lostText(`×${n}`, (themed && StreakFX.lostName(kind)) || name, kind);
+    const words = (themed && StreakFX.lostName(kind)) || name;
+    lostText(`×${n}`, words, kind);
     SFX.lose(kind, n);
     haptic(kind === 'crack' ? 2 : 3);
     if (kind === 'fallen') setTimeout(() => haptic(3), 650);
-    if (themed && StreakFX.lose(kind, n, x, y)) return;   // the theme's own version (streak.js)
+    if (themed && StreakFX.lose(kind, n, x, y, words)) return;   // the theme's own version (streak.js)
     ({
       crack: () => FX.cracks(x, y, 1),
       glass: () => { FX.glass(x, y, 1); drain(900); quake(1); },
