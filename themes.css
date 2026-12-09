@@ -729,7 +729,12 @@ html[data-theme=status] .primary { letter-spacing: .06em; }
 
 /* ---------- note words: one quiet style everywhere (colour only, like Classic) ---------- */
 html[data-theme=riso] { --note: #c8157f; }
-html[data-theme=chalk] { --note: #f4d77a; }
+html[data-theme=chalk] { --note: #ffcf4a; }
+/* where the accent is too close to the text (amber on amber, pale blue on white, wine on black), notes take a colour of their own */
+html[data-theme=terminal] { --note: #6cc4d9; }
+html[data-theme=status] { --note: #ffc85e; }
+html[data-theme=letterpress] { --note: #b5361f; }
+html[data-theme=cork] { --note: #a82c1a; }   /* a deeper red than the bold words, so it stays readable on all four note colours */
 html[data-theme=lcd] .gl, html[data-theme=lcd] [data-note] { color: #a7c04a; background: #1e3412; padding: 0 3px; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 html[data-theme=lcd] .gl.gl-on, html[data-theme=lcd] [data-note].gl-on { background: #0c1a06; box-shadow: 0 0 0 2px #0c1a06; }
 

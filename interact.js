@@ -238,6 +238,7 @@ const Interact = (() => {
       while (idx >= 0 && (!whole(idx) || taken(idx))) idx = hay.indexOf(needle, idx + 1);
       if (idx < 0) return;
       const id = root.__notes.push(note) - 1, end = idx + text.length;
+      let last = null;
       nodes.forEach((n, j) => {
         const s = at[j], e = s + n.data.length;
         if (e <= idx || s >= end) return;
@@ -246,8 +247,9 @@ const Interact = (() => {
         if (end < e) mid.splitText(end - Math.max(s, idx));
         const span = document.createElement('span');
         span.className = 'gl'; span.dataset.gl = id;
-        mid.replaceWith(span); span.appendChild(mid);
+        mid.replaceWith(span); span.appendChild(mid); last = span;
       });
+      if (last) last.classList.add('gl-end');   // the note's dot goes after its last piece only
     });
   }
   let bub = null, bubFor = null;
