@@ -1,5 +1,5 @@
 {
-  "name": "flow-reminders",
+  "name": "addictiveflashcards",
   "private": true,
   "description": "Sends Flow Cards' daily study reminders as Web Push notifications.",
   "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev --test-scheduled" },

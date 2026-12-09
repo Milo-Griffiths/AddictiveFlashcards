@@ -165,7 +165,7 @@ A static site can't send notifications, so a small free server in `worker/` send
 
 1. Tap the button, and sign up or sign in to Cloudflare (free). Connect GitHub when it asks: it copies the server into a new repo of yours.
 2. Keep the defaults and tap **Create and deploy**. It makes the storage and the hourly schedule by itself.
-3. Copy the address it gives you (`https://flow-reminders.<you>.workers.dev`) and put it in `REMIND_SERVER` at the top of `remind.js`.
+3. Copy the address it gives you (`https://addictiveflashcards.<you>.workers.dev`) and put it in `REMIND_SERVER` at the top of `remind.js`.
 
 If you host Flow somewhere other than `milo-griffiths.github.io`, set `ALLOWED_ORIGINS` in the Worker's settings to your site. `MAX_PHONES` (default 20) caps how many phones it sends to.
 

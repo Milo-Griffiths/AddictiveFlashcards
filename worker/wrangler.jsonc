@@ -2,7 +2,7 @@
 // Cloudflare makes the KV namespace and sets the hourly schedule from this file.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "flow-reminders",
+  "name": "addictiveflashcards",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   "kv_namespaces": [{ "binding": "SUBS" }],
