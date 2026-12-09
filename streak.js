@@ -198,6 +198,7 @@ const StreakFX = (() => {
   }
 
   const S = {};   // S[theme][kind]({ x, y, p }) : x, y is the number's centre, p the lap's power (1 for 5–50)
+  const TEAR = {};   // TEAR[theme][kind](cardEl): a theme that takes the answered card itself for a lost streak
   const L = {};   // L[theme][kind]({ x, y, n }) : a streak of n lost (see comboBreak in app.js); L[theme].names can rename the moments
 
   /* ================= PAPER: pen and pencil doodles on the index card ================= */
@@ -2143,6 +2144,36 @@ const StreakFX = (() => {
       later(delay * 1000 + 480, () => sfx('pop'));
       later(delay * 1000 + 1550, () => { sfx('thud'); quake(1); });
     };
+    // 10+: the flashcard you just missed is torn in half down the middle (StreakFX.tear, called instead of the usual exit)
+    let toreAt = -1e9;
+    const tearCard = (el) => {
+      const r = el.getBoundingClientRect(), base = el.style.transform && el.style.transform !== 'none' ? el.style.transform : '';
+      el.getAnimations().forEach((a) => a.cancel());
+      const pts = Array.from({ length: 12 }, (_, i) => [50 + rnd(-7, 7), (i * 100) / 11]), edge = pts.map(([u, v]) => `${u.toFixed(1)}% ${v.toFixed(1)}%`).join(', ');
+      [-1, 1].forEach((s) => {
+        const h = el.cloneNode(true); h.classList.remove('arrive', 'flip'); h.style.transition = 'none';
+        h.style.clipPath = h.style.webkitClipPath = s < 0 ? `polygon(0 0, ${edge}, 0 100%)` : `polygon(100% 0, ${edge}, 100% 100%)`;
+        h.style.transformOrigin = s < 0 ? '0 0' : '100% 0';
+        el.parentNode.appendChild(h);
+        if (s > 0) h.classList.add('unpin');
+        const T = (dx, dy, rot) => `${base} translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
+        h.animate([
+          { offset: 0, transform: T(0, 0, 0) }, { offset: 0.18, transform: T(s * 1.5, -2, s * 0.4) }, { offset: 0.26, transform: T(-s * 1.5, 1, -s * 0.3) },
+          { offset: 0.34, transform: T(s * 2, -1, s * 0.6) }, { offset: 0.44, transform: T(s * 16, 4, s * 4), easing: 'cubic-bezier(.5,0,.9,.6)' },
+          { offset: 1, transform: T(s * innerWidth * 0.32, innerHeight * 1.05, s * 28), opacity: 0.9 },
+        ], { duration: 1300, fill: 'forwards' });
+        setTimeout(() => h.remove(), 1350);
+      });
+      el.remove(); toreAt = performance.now();
+      // the rip: paper fibres along the tear, and the pin flying off
+      later(440, () => {
+        sfx('pop');
+        for (let i = 0; i < 22; i++) { const [u, v] = pick(pts); P({ kind: 'rect', x: r.left + (r.width * u) / 100, y: r.top + (r.height * v) / 100, vx: rnd(-2, 2), vy: rnd(-2.5, 0.5), c: pick(['#fffaf0', '#f4efe6', '#fde98b']), s: rnd(2, 3.5), rot: rnd(0, 6), vr: 0.2, g: 0.15, wob: rnd(0, 6), decay: 0.014, flat: true }); }
+        bodies([{ x: r.left + r.width / 2, y: r.top + 21, vx: rnd(-2, 2), vy: -7, g: 0.38, vr: 0.3 }], 1.2, (c) => pin(c, 0, 0, '#d2452f', 7));
+      });
+      return true;
+    };
+    TEAR.cork = { glass: tearCard };
     L.cork = {
       // the pin pops out and the note swings off the board
       crack({ x, y, n, name }) {
@@ -2152,6 +2183,7 @@ const StreakFX = (() => {
       },
       // the note is ripped in two down the middle, both pins give, and the halves fall apart
       glass({ x, y, n, name }) {
+        if (performance.now() - toreAt < 1000) { document.getElementById('lost').classList.add('torn'); drain(900); return; }   // the card itself was torn: the lost number shows over it
         const tear = Array.from({ length: 9 }, (_, i) => [rnd(-8, 8), -NH / 2 + (NH * i) / 8]), half = (s) => [[s * NW / 2, -NH / 2], ...tear, [s * NW / 2, NH / 2]];
         bodies([-1, 1].map((s) => ({ x, y, s, pts: half(s), vx: s * 1.9, vy: -1.6, vr: s * 0.06, t0: 0.7, g: 0.34, rot: -0.03 })), 2.2, (c, b, k, t) => {
           const shake = t > 0.45 && t < 0.7 ? Math.sin(t * 90) * 1.2 : 0; c.translate(b.s * shake, 0);
@@ -2223,6 +2255,8 @@ const StreakFX = (() => {
       set[kind].call(L, { x, y, n, name });
       return true;
     },
+    // instead of the card's usual exit: true if the theme does something to the card itself for this lost streak
+    tear(el, kind) { const set = TEAR[document.documentElement.dataset.theme]; return !!(set && set[kind] && !matchMedia('(prefers-reduced-motion: reduce)').matches && set[kind](el)); },
     // the theme's own words for that moment, if it has them (Terminal's "Segmentation fault", Status's "System failure")
     lostName(kind) { const set = L[document.documentElement.dataset.theme]; return (set && set.names && set.names[kind]) || ''; },
     themes: Object.keys(S),

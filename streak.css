@@ -213,3 +213,4 @@ html[data-theme=cork] #lost small { font-family: "Shantell Sans", sans-serif; fo
 @media (prefers-reduced-motion: reduce) { html[data-theme] #lost.go[class] .num b { animation: none; } }
 /* Cork: the lost streak is a paper note on the board (streak.js draws it), so the usual number stays hidden */
 html[data-theme=cork] #lost { visibility: hidden; }
+html[data-theme=cork] #lost.l-glass.torn { visibility: visible; }   /* …except when the flashcard itself is torn up */
