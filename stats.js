@@ -202,15 +202,19 @@ function draw(animate) {
   // answers still waiting on the phone aren't in Anki's log yet, so add them to today
   const pend = pendingByDay();
   const tday = S.days[today] || [0, 0, 0];
-  const todayN = dayN(today, pend), todayOk = Math.min(todayN, tday[2] + (cfg.demo ? [] : queue).filter((a) => !a.suspend && a.t > S.at && a.ease > 1 && dayKey(a.t) === today).length);
+  const todayN = dayN(today, pend);
+  // right answers today: Anki's log plus answers not in it yet, or the phone's own count for today if that's
+  // more (todayN can come from the phone's count, so the log alone, hours old, gave "109 cards · 2% recalled")
+  const logOk = tday[2] + (cfg.demo ? [] : queue).filter((a) => !a.suspend && a.t > S.at && a.ease > 1 && dayKey(a.t) === today).length;
+  const todayOk = Math.min(todayN, Math.max(logOk, !S.demo && stats.day === today ? stats.correct || 0 : 0));
   const st = streaks(today, pend);
   const bestCombo = Math.max(records.bestCombo || 0, stats.best || 0, S.bestRun || 0);
   const html = [
-    secToday(todayN, todayOk, st),
+    secToday(todayN, todayOk, st, today),
     secActivity(today, pend, dayMs(today)),
     secTopics(),
     secLectures(),
-    secForecast(),
+    secForecast(dueAhead(today, todayN)),
     secStruggle(),
     secRecords(st, bestCombo, todayN),
   ].join('');
@@ -237,8 +241,29 @@ function countUp() {
 const sec = (title, body, extra = '') => `<section class="st-sec"${extra}><h3>${title}</h3>${body}</section>`;
 const num = (n) => `<b data-count="${n}">${fmtN(n)}</b>`;
 
-function secToday(n, ok, st) {
-  const due = S.forecast[0], tmr = S.forecast[1];
+// What tomorrow will actually ask of you. Anki's forecast for tomorrow (prop:due=1) is only the cards that
+// fall due on that day: every card still due today carries over too, and so do tomorrow's new cards. The
+// stats can be hours old (offline), so cards answered since then come off what's left of today, and if they
+// were gathered on an earlier day, that day's forecast moves along to today.
+function dueAhead(today, todayN) {
+  const f = S.forecast, shift = Math.max(0, Math.min(f.length - 2, Math.round((new Date(today + 'T12:00') - new Date(dayKey(S.at) + 'T12:00')) / 864e5)));
+  const dueNow = f.slice(0, shift + 1).reduce((a, b) => a + b, 0), fresh = f[shift + 1] || 0;
+  if (S.demo) return { due: dueNow, fresh, carry: 0, newN: 0, total: fresh };
+  // cards answered since the stats were gathered: the queue's distinct cards, or the phone's count beyond the log
+  const sent = new Set(queue.filter((a) => !a.suspend && a.t > S.at && dayKey(a.t) === today).map((a) => a.cardId)).size;
+  const since = Math.max(sent, shift ? todayN : todayN - (S.days[today] || [0])[0]);
+  const left = Math.max(0, dueNow - since);
+  // new cards: the daily limit, or more if learn-by dates ask for it, but no more than are left unseen
+  const unseen = S.topics.length ? S.topics.reduce((s, r) => s + r.unseen, 0) : Infinity;
+  const goals = S.topics.map((r) => [r, (cfg.learnBy || {})[r.t]]).filter(([r, d]) => d && daysUntil(d) >= 2 && r.unseen);   // a goal due tomorrow is review only then
+  const pace = goals.reduce((s, [r, d]) => s + learnPace(r.unseen, 0, lbDays(d) - 1), 0);
+  const newN = Math.min(unseen, Math.max(cfg.newLimit || 0, pace));
+  return { due: left, fresh, carry: left, newN, total: Math.min(cfg.revLimit || Infinity, left + fresh) + newN };
+}
+
+function secToday(n, ok, st, today) {
+  const a = dueAhead(today, n), due = a.due, tmr = a.total;
+
   return `<div class="st-tiles">
     <div class="tile"><small>Today</small>${num(n)}<span>${n ? pct(ok, n) + '% recalled' : 'cards reviewed'}</span></div>
     <div class="tile ${st.doneToday ? 'lit' : ''}"><small>Streak</small><b><i class="flame"></i>${st.cur}</b><span>${st.cur === 1 ? 'day' : 'days'}${st.cur && !st.doneToday ? ' · review today to keep it' : ''}</span></div>
@@ -384,7 +409,7 @@ function secLectures() {
   return sec('Lectures', `<p class="muted fine top">How well you know each lecture. Tap one to practise just its cards.</p>${top}${weak.length ? '<h4>By topic</h4>' : ''}${groups}`, ' id="stLectures"');
 }
 
-function secForecast() {
+function secForecast(ahead) {
   const n = LS.get('stRange', 7), f = S.forecast.slice(0, n), max = Math.max(1, ...f), today = dayKey(Date.now());
   const date = (i, o) => new Date(addDays(today, i) + 'T12:00').toLocaleDateString('en-GB', o);
   const name = (i) => (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : i < 7 ? date(i, { weekday: 'long' }) : date(i, { weekday: 'short', day: 'numeric', month: 'short' }));
@@ -395,6 +420,7 @@ function secForecast() {
   return sec('Coming up', `
     <div class="seg two st-range"><button type="button" data-range="7" class="${n === 7 ? 'on' : ''}">7 days</button><button type="button" data-range="30" class="${n === 30 ? 'on' : ''}">30 days</button></div>
     <div class="fbars n${n}">${bars}</div>${marks}
+    ${ahead && ahead.total !== ahead.fresh ? `<p class="st-info">Tomorrow: about <b>${fmtN(ahead.total)}</b> cards. ${fmtN(ahead.fresh)} fall due then${ahead.carry ? `, ${fmtN(ahead.carry)} still due today carry over if you don't do them` : ''}${ahead.newN ? `, and ${fmtN(ahead.newN)} new` : ''}.</p>` : ''}
     <p class="st-info">${fmtN(total)} reviews in the next ${n} days${peak > 0 && max > 1.6 * (total / n) ? ` · busiest: <b>${name(peak)}</b> (${max})` : ''}</p>`);
 }
 
@@ -471,7 +497,7 @@ stBody.addEventListener('click', async (e) => {
   const range = t.closest('[data-range]');
   if (range) {
     LS.set('stRange', +range.dataset.range);
-    const old = range.closest('.st-sec'); old.outerHTML = secForecast();
+    const old = range.closest('.st-sec'); const k = dayKey(Date.now()); old.outerHTML = secForecast(dueAhead(k, dayN(k, pendingByDay())));
     requestAnimationFrame(() => stBody.querySelectorAll('.fbars').forEach((b) => b.classList.add('grow')));
     SFX.pick(); haptic(1);
     return;
