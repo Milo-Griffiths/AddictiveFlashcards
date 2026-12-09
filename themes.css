@@ -732,7 +732,10 @@ html[data-theme=riso] { --note: #c8157f; }
 html[data-theme=chalk] { --note: #ffcf4a; }
 /* where the accent is too close to the text (amber on amber, pale blue on white, wine on black), notes take a colour of their own */
 html[data-theme=terminal] { --note: #6cc4d9; }
-html[data-theme=status] { --note: #ffc85e; }
+html[data-theme=status] { --note: #7ff0ff; }
+/* Status: key words glow a bright cyan, brighter and bluer than the pale text, like a lit-up system label */
+html[data-theme=status] .card .gl, html[data-theme=status] .card [data-note] { text-shadow: 0 0 6px rgba(70,215,255,.85), 0 0 14px rgba(70,215,255,.45); }
+html[data-theme=status] .card .gl.gl-end::after, html[data-theme=status] .card [data-note]::after { box-shadow: 0 0 6px rgba(70,215,255,.9); }
 html[data-theme=letterpress] { --note: #b5361f; }
 html[data-theme=cork] { --note: #a82c1a; }   /* a deeper red than the bold words, so it stays readable on all four note colours */
 html[data-theme=lcd] .gl, html[data-theme=lcd] [data-note] { color: #a7c04a; background: #1e3412; padding: 0 3px; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
