@@ -888,7 +888,8 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 /* notes: a tappable word on a card is gold, like a link; inside a code chip it is gold too; a tap shows a bubble */
 .gl, [data-note] { color: var(--note, var(--accent)); cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; transition: background .15s; }
 /* every tappable word ends in a small raised dot in its own colour, like a footnote mark, so it reads as "more here" in any theme */
-.gl.gl-end::after, [data-note]::after { content: ''; display: inline-block; width: .3em; height: .3em; margin-left: .1em; border-radius: 50%; background: currentColor; vertical-align: .55em; pointer-events: none; }
+.gl-nw { white-space: nowrap; }
+.gl.gl-end .gl-nw::after, [data-note] .gl-nw::after, [data-note]:not(:has(.gl-nw))::after { content: ''; display: inline-block; width: .3em; height: .3em; margin-left: .1em; border-radius: 50%; background: currentColor; vertical-align: .55em; pointer-events: none; }
 .gl.gl-on, [data-note].gl-on { background: rgba(var(--accent-rgb),.18); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),.18); }
 #gloss {
   position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;

@@ -219,7 +219,22 @@ const Interact = (() => {
 
   /* ---------- notes ---------- */
   // Wrap the first occurrence of each text in `root` (it may cross highlighted code spans) in .gl spans.
+  // Glue the dot to the word: wrap the last character of `el` in a nowrap span that carries the dot,
+  // so the line can never break between the word and its dot.
+  function tailDot(el) {
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let t = null;
+    while (tw.nextNode()) if (tw.currentNode.data.trim()) t = tw.currentNode;
+    if (!t || (t.parentElement && t.parentElement.closest('.gl-nw'))) return;
+    const i = t.data.trimEnd().length - 1;   // the last visible character, ending in a whole code point
+    const start = i > 0 && /[\udc00-\udfff]/.test(t.data[i]) ? i - 1 : i;
+    const piece = t.splitText(start);
+    if (piece.data.length > i + 1 - start) piece.splitText(i + 1 - start);
+    const nw = document.createElement('span'); nw.className = 'gl-nw';
+    piece.replaceWith(nw); nw.appendChild(piece);
+  }
   function gloss(root, list) {
+    if (root) root.querySelectorAll('[data-note]').forEach(tailDot);
     if (!root || !Array.isArray(list) || !list.length) return;
     root.__notes = [];
     list.forEach(([text, note]) => {
@@ -249,7 +264,7 @@ const Interact = (() => {
         span.className = 'gl'; span.dataset.gl = id;
         mid.replaceWith(span); span.appendChild(mid); last = span;
       });
-      if (last) last.classList.add('gl-end');   // the note's dot goes after its last piece only
+      if (last) { last.classList.add('gl-end'); tailDot(last); }   // the note's dot goes after its last piece only
     });
   }
   let bub = null, bubFor = null;
