@@ -2186,8 +2186,42 @@ const StreakFX = (() => {
       later(200, () => { sfx('whoosh'); bodies([{ x: r.left + r.width / 2, y: r.top + 21, vx: rnd(-2, 2), vy: -7, g: 0.38, vr: 0.3 }], 1.2, (c) => pin(c, 0, 0, '#d2452f', 7)); });
       return true;
     };
-    TEAR.cork = { glass: tearCard };
+    // 50+: the missed card is torn into four, and the pieces are flung off
+    const tearFour = (el) => {
+      const r = el.getBoundingClientRect(), base = el.style.transform && el.style.transform !== 'none' ? el.style.transform : '';
+      el.getAnimations().forEach((a) => a.cancel());
+      const uc = 50 + rnd(-6, 6), vc = 48 + rnd(-6, 6), rag = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => { const k = i / n, j = i && i < n ? rnd(-2.6, 2.6) : 0; return [a[0] + (b[0] - a[0]) * k + (a[0] === b[0] || Math.abs(b[0] - a[0]) < 20 ? j : 0), a[1] + (b[1] - a[1]) * k + (Math.abs(b[1] - a[1]) < 20 ? j : 0)]; });
+      const C = [uc, vc], up = rag([50 + rnd(-5, 5), 0], C, 14), down = rag(C, [50 + rnd(-5, 5), 100], 14), left = rag([0, 50 + rnd(-5, 5)], C, 14), right = rag(C, [100, 50 + rnd(-5, 5)], 14);
+      const P2 = (pts) => pts.map(([a, b]) => `${a.toFixed(2)}% ${b.toFixed(2)}%`).join(', '), rev = (a) => a.slice().reverse();
+      const pieces = [
+        { s: [-1, -1], poly: `-5% -5%, ${P2(up)}, ${P2(rev(left))}` },
+        { s: [1, -1], poly: `105% -5%, ${P2(up)}, ${P2(right)}, 105% ${right[right.length - 1][1]}%` },
+        { s: [-1, 1], poly: `-5% 105%, ${P2(rev(down))}, ${P2(rev(left))}, -5% ${left[0][1]}%` },
+        { s: [1, 1], poly: `105% 105%, ${P2(rev(down))}, ${P2(right)}` },
+      ];
+      const d = [up, down, left, right].map((l) => 'M' + l.map(([a, b]) => `${a} ${b}`).join(' L')).join(' ');
+      const T = (dx, dy, rot, ry = 0) => `${base} translate(${dx}px, ${dy}px) rotate(${rot}deg) perspective(900px) rotateY(${ry}deg)`;
+      pieces.forEach(({ s: [sx, sy], poly }) => {
+        const h = el.cloneNode(true); h.classList.remove('arrive', 'flip'); h.style.transition = 'none'; h.style.clipPath = h.style.webkitClipPath = `polygon(${poly})`;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
+        svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;overflow:visible';
+        svg.innerHTML = `<path d="${d}" fill="none" stroke="rgba(70,45,20,.22)" stroke-width="16" vector-effect="non-scaling-stroke"/><path d="${d}" fill="none" stroke="#fffdf6" stroke-width="7" stroke-dasharray="3 1 5 1 2 1" vector-effect="non-scaling-stroke"/><path d="${d}" fill="none" stroke="#fffdf6" stroke-width="4" vector-effect="non-scaling-stroke"/>`;
+        h.appendChild(svg); h.style.transformOrigin = `${uc}% ${vc}%`; el.parentNode.appendChild(h); if (sy > 0 || sx > 0) h.classList.add('unpin');
+        h.animate([
+          { offset: 0, transform: T(0, 0, 0) }, { offset: 0.08, transform: T(sx * 1.5, -1, sx * 0.4) }, { offset: 0.14, transform: T(-sx * 1.2, 1, -sx * 0.3) },
+          { offset: 0.24, transform: T(sx * 8, sy * 6, sx * sy * 3, sx * 5), easing: 'cubic-bezier(.2,.7,.4,1)' },
+          { offset: 0.5, transform: T(sx * innerWidth * 0.22, sy * 40 - 70, sx * 40, sx * 30), easing: 'cubic-bezier(.4,0,.9,.6)' },
+          { offset: 1, transform: T(sx * innerWidth * 0.42, innerHeight * 1.1, sx * 120, sx * 70), opacity: 0.95 },
+        ], { duration: 1500, fill: 'forwards' });
+        setTimeout(() => h.remove(), 1560);
+      });
+      el.remove();
+      later(330, () => { sfx('whoosh'); for (const l of [up, down, left, right]) for (const [a, b] of l) P({ kind: 'rect', x: r.left + (r.width * a) / 100, y: r.top + (r.height * b) / 100, vx: rnd(-2.4, 2.4), vy: rnd(-3, 0.5), c: pick(['#fffdf6', '#fffaf0']), s: rnd(1.2, 3), rot: rnd(0, 6), vr: rnd(-0.2, 0.2), g: 0.12, drag: 0.97, wob: rnd(0, 6), decay: rnd(0.012, 0.02), flat: true }); });
+      return true;
+    };
+    TEAR.cork = { glass: tearCard, fallen: tearFour };
     L.cork = {
+      ms: { fallen: 3400 },
       // the pin pops out and the note swings off the board
       crack({ x, y, n, name }) {
         bodies([{ x, y: y - NH / 2 + 10, rot: -0.03, g: 0.3, t0: 0.75, vr: 0.035, wob: 2, drag: 0.985 }], 2.1, (c, b, k, t) => { c.translate(0, NH / 2 - 10); card(c, n, name); if (t < 0.75) pin(c, 0, -NH / 2 + 10, '#d2452f', 7); }, { inn: 0.04 });
@@ -2231,24 +2265,54 @@ const StreakFX = (() => {
         later(450, () => sfx('whoosh'));
         drain(1800);
       },
-      // the whole board is cleared: the string snaps, every note falls, the streak goes in the bin, and a fresh note goes up
+      // 50+: the board comes down. The missed card is torn into four, the string snaps, the pins give one by one and the
+      // whole board of cards swings off its last pin and crashes down; a sign is left swinging on the bare cork, then a new board goes up
       fallen({ x, y, n, name }) {
-        const W = innerWidth, H = innerHeight, sy = Math.max(80, y - 150), Lw = W / 2 - 14;
-        quake(2);
-        effect(2.4, (c, k, t) => {
-          const tt = Math.max(0, t - 0.25), th = t < 0.25 ? 0 : Math.PI / 2 - (Math.PI / 2) * Math.cos(tt * 5) * Math.exp(-tt * 2.2); c.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 1;
+        const W = innerWidth, H = innerHeight, D = 3300, st = document.getElementById('stage'), top = document.getElementById('top');
+        quake(3);
+        // the string across the board snaps and its ends swing down
+        const sy = Math.max(80, y - 150), Lw = W / 2 - 14;
+        effect(2.2, (c, k, t) => {
+          const tt = Math.max(0, t - 0.15), th = t < 0.15 ? 0 : Math.PI / 2 - (Math.PI / 2) * Math.cos(tt * 5) * Math.exp(-tt * 2.2); c.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : 1;
           for (const s of [-1, 1]) { const ax = s < 0 ? 14 : W - 14, ex = ax - s * Math.cos(th) * Lw, ey = sy + Math.sin(th) * Lw;
-            c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2.2; c.beginPath(); c.moveTo(ax, sy); c.quadraticCurveTo((ax + ex) / 2, (sy + ey) / 2 + 14 * Math.cos(th), ex, ey); c.stroke(); c.restore(); pin(c, ax, sy, '#f7c948', 7); }
+            c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2.4; c.beginPath(); c.moveTo(ax, sy); c.quadraticCurveTo((ax + ex) / 2, (sy + ey) / 2 + 14 * Math.cos(th), ex, ey); c.stroke(); c.restore(); pin(c, ax, sy, '#f7c948', 7); }
         });
-        later(250, () => sfx('pop'));
-        const spots6 = [[0.17, 0.2], [0.83, 0.22], [0.14, 0.72], [0.86, 0.7], [0.3, 0.86], [0.7, 0.88]];
-        bodies(spots6.map(([u, v], i) => ({ x: W * u, y: H * v, w: rnd(50, 62), col: PAPERS[i % PAPERS.length], rot: rnd(-0.15, 0.15), t0: 0.35 + i * 0.13, vr: rnd(-0.05, 0.05), wob: rnd(0, 6), g: 0.22, drag: 0.98 })), 2.4, (c, b, k, t) => {
-          paper(c, [[-b.w / 2, 0], [b.w / 2, 0], [b.w / 2, b.w], [-b.w / 2, b.w]], b.col); c.strokeStyle = 'rgba(42,36,24,.35)'; c.lineWidth = 1.4; c.beginPath();
-          for (let j = 1; j < 4; j++) { c.moveTo(-b.w * 0.32, b.w * 0.2 * j + 6); c.lineTo(b.w * (0.32 - j * 0.06), b.w * 0.2 * j + 6); } c.stroke(); if (t < b.t0) pin(c, 0, 8, '#2a6bb8', 6);
-        }, { inn: 0.05 });
-        binIt(x, y, n, name, 0, false);
-        later(2150, () => { pop(x, y - 20, 1.5, (c, a) => { c.globalAlpha = a; c.rotate(0.03); card(c, 0, 'Start again', { col: '#d4efbd', red: '#2f7a45' }); pin(c, 0, -NH / 2 + 10, '#2f7a45', 7); }, { inn: 0.12, from: 1.25, ease: eo, out: 0.25 }); sfx('pop'); });
-        drain(2400);
+        later(150, () => sfx('pop'));
+        // the board of cards: one pin pops and it swings from the other, hangs, then that one goes and it all crashes down
+        if (st && st.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const r = st.getBoundingClientRect(), crumbs = (px, py, m = 14) => { for (let i = 0; i < m; i++) P({ kind: pick(['sq', 'dot']), x: px + rnd(-8, 8), y: py, vx: rnd(-2.5, 2.5), vy: rnd(-3, 0.5), c: pick(['#8a5a2b', '#a8743f', '#6b4520', '#c48a4e']), s: rnd(1.5, 3.2), g: 0.3, decay: 0.02, flat: true }); };
+          st.style.pointerEvents = 'none'; st.style.transformOrigin = '10% 3%'; top.style.transformOrigin = '0 50%';
+          const o = (v) => v / D, F = (offset, tf, op = 1, easing) => ({ offset, transform: tf, opacity: op, ...(easing ? { easing } : {}) });
+          st.animate([
+            F(0, 'none'), F(o(700), 'none', 1, 'cubic-bezier(.3,1.6,.5,1)'), F(o(1000), 'rotate(10deg)'), F(o(1180), 'rotate(6.5deg)'), F(o(1350), 'rotate(8.5deg)'), F(o(1550), 'rotate(7.8deg)', 1, 'cubic-bezier(.55,0,1,.55)'),
+            F(o(2150), 'translateY(118vh) rotate(26deg)', 1), F(o(2160), 'translateY(118vh) rotate(26deg)', 0), F(o(2700), 'translateY(-115vh)', 0), F(o(2710), 'translateY(-115vh)', 1, 'cubic-bezier(.2,.9,.3,1.12)'),
+            F(1, 'none'),
+          ], { duration: D });
+          top.animate([F(0, 'none'), F(o(1550), 'none', 1, 'cubic-bezier(.3,1.6,.5,1)'), F(o(1800), 'rotate(5deg)'), F(o(2000), 'rotate(3deg)'), F(o(2700), 'rotate(3.5deg)', 1, 'cubic-bezier(.2,1.6,.4,1)'), F(1, 'none')], { duration: D });
+          setTimeout(() => { st.style.pointerEvents = ''; st.style.transformOrigin = ''; top.style.transformOrigin = ''; }, D + 30);
+          later(700, () => { sfx('pop'); crumbs(r.right - r.width * 0.1, r.top + 14); bodies([{ x: r.right - r.width * 0.1, y: r.top + 14, vx: 3, vy: -8, g: 0.4, vr: 0.3 }], 1.3, (c) => pin(c, 0, 0, '#2a6bb8', 7)); });
+          later(1550, () => { sfx('pop'); crumbs(r.left + r.width * 0.1, r.top + 14); bodies([{ x: r.left + r.width * 0.1, y: r.top + 14, vx: -3, vy: -8, g: 0.4, vr: -0.3 }], 1.3, (c) => pin(c, 0, 0, '#2a6bb8', 7)); });
+          later(1800, () => { sfx('pop'); crumbs(top.getBoundingClientRect().right - 20, top.getBoundingClientRect().top + 20, 8); });
+          later(2100, () => { sfx('thud'); quake(3); crumbs(W / 2, H - 6, 40); });
+          later(2720, () => sfx('pop'));
+        }
+        // a sign left swinging on the bare board, then it drops as the new board goes up
+        const sw = Math.min(250, W * 0.68), sh = 120;
+        effect(1.75, (c, k, t) => {
+          const drop = Math.max(0, t - 0.85), ang = Math.sin(t * 4.2) * 0.22 * Math.exp(-t * 0.9) + drop * drop * 2, py = y - 70 + (t < 0.25 ? -260 * Math.pow(1 - t / 0.25, 2) : 0) + drop * drop * 3200;
+          c.globalAlpha = Math.min(1, t * 6);
+          c.save(); c.translate(x, py); c.rotate(ang);
+          if (drop <= 0) { c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2; c.beginPath(); c.moveTo(-sw * 0.36, 10); c.lineTo(0, -46); c.lineTo(sw * 0.36, 10); c.stroke(); c.restore(); pin(c, 0, -46, '#d2452f', 8); }
+          paper(c, [[-sw / 2, 6], [sw / 2, 2], [sw / 2 - 4, sh], [-sw / 2 + 3, sh + 4]], '#fffaf0');
+          c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#2a2418'; c.font = '700 58px "Shantell Sans", sans-serif'; c.fillText(`×${n}`, 0, 50);
+          c.fillStyle = '#d2452f'; c.font = '700 15px "Shantell Sans", sans-serif'; c.fillText(String(name || '').toUpperCase().split('').join(' '), 0, 96);
+          // crossed out in red marker
+          if (t > 0.55) { const f = Math.min(1, (t - 0.55) / 0.25); c.strokeStyle = 'rgba(210,69,47,.9)'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(-sw * 0.38, 18); c.lineTo(-sw * 0.38 + sw * 0.76 * f, 18 + 66 * f); c.stroke();
+            if (t > 0.8) { const g = Math.min(1, (t - 0.8) / 0.25); c.beginPath(); c.moveTo(sw * 0.38, 18); c.lineTo(sw * 0.38 - sw * 0.76 * g, 18 + 66 * g); c.stroke(); } }
+          c.restore();
+        }, 1.75);
+        later(2350, () => sfx('pop'));
+        drain(2600);
       },
     };
   }
@@ -2271,6 +2335,8 @@ const StreakFX = (() => {
     // instead of the card's usual exit: true if the theme does something to the card itself for this lost streak
     tear(el, kind) { const set = TEAR[document.documentElement.dataset.theme]; return !!(set && set[kind] && !matchMedia('(prefers-reduced-motion: reduce)').matches && set[kind](el)); },
     // the theme's own words for that moment, if it has them (Terminal's "Segmentation fault", Status's "System failure")
+    // how long a theme's lost-streak show runs, if longer than the usual (before the explanation may open)
+    lostMs(kind) { const set = L[document.documentElement.dataset.theme]; return (set && set.ms && set.ms[kind]) || 0; },
     lostName(kind) { const set = L[document.documentElement.dataset.theme]; return (set && set.names && set.names[kind]) || ''; },
     themes: Object.keys(S),
     kinds: ['comet', 'fireworks', 'lightning', 'supernova', 'galaxy', 'aurora', 'inferno', 'storm', 'meteors', 'legend'],

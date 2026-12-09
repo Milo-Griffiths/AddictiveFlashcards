@@ -1469,7 +1469,7 @@ function answer(ease, dir, px, py) {
   const alreadyRead = cfg.exSkipRead && exReadId === card.id;
   exReadId = null;
   // (after a lost streak of 5 or more, wait for its animation to play out first)
-  const exWait = broke >= 50 ? 2300 : broke >= 20 ? 1800 : broke >= 5 ? 1300 : 380;
+  const exWait = Math.max(broke >= 50 ? 2300 : broke >= 20 ? 1800 : broke >= 5 ? 1300 : 380, breakKind && typeof StreakFX !== 'undefined' ? StreakFX.lostMs(breakKind) : 0);
   if (card.ex && ease <= autoAt && !alreadyRead) setTimeout(() => { if ($('#ex').hidden && $('#sheet').hidden) openExplain(card, true); }, exWait);
 
   scheduleFlush(); setStatus(); updateUndo();
