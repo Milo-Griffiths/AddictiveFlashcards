@@ -699,14 +699,42 @@ html[data-theme=lcd] #done .big, html[data-theme=lcd] #load .big { font-family: 
 html[data-theme=cork] #done, html[data-theme=cork] #load, html[data-theme=cork] #hint { color: #2a1d10; }
 html[data-theme=cork] #doneStats, html[data-theme=cork] #done .link { color: #3e2c18; }
 html[data-theme=cork] #done .ghost { background: #fff; border: 0; color: #2a2418; box-shadow: 0 2px 4px rgba(0,0,0,.3); }
-/* code colouring on the light themes: darker inks that read on pale paper */
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-k { color: #a3267a; }
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-t { color: #1f5d9a; }
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-f { color: #8a5a00; }
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-s { color: #2f7a45; }
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-n { color: #b8501f; }
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-p { color: #6a4bb0; }
-:root:is([data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .hl-o { color: #a3267a; }
+/* Cork: darker inks that read on every colour of note */
+html[data-theme=cork] .hl-k { color: #a3267a; }
+html[data-theme=cork] .hl-t { color: #1f5d9a; }
+html[data-theme=cork] .hl-f { color: #8a5a00; }
+html[data-theme=cork] .hl-s { color: #2f7a45; }
+html[data-theme=cork] .hl-n { color: #b8501f; }
+html[data-theme=cork] .hl-p { color: #6a4bb0; }
+html[data-theme=cork] .hl-o { color: #a3267a; }
+/* each theme's own code inks (Classic keeps style.css's): picked from the theme's world, not one rainbow everywhere.
+   Riso prints in its pink and blue (purple where they overlap) plus teal; Letterpress in oxblood, navy, ochre and green */
+html[data-theme=riso] .hl-k, html[data-theme=riso] .hl-o, html[data-theme=riso] .hl-n { color: #c8146f; }
+html[data-theme=riso] .hl-t { color: #2f63b8; } html[data-theme=riso] .hl-f { color: #0a4a9e; font-weight: 600; }
+html[data-theme=riso] .hl-s { color: #00806f; } html[data-theme=riso] .hl-p { color: #6b3aa0; }
+html[data-theme=letterpress] .hl-k, html[data-theme=letterpress] .hl-o { color: #8c2f39; }
+html[data-theme=letterpress] .hl-t { color: #2c4a6e; } html[data-theme=letterpress] .hl-f { color: #6b4e16; }
+html[data-theme=letterpress] .hl-s { color: #3f6b3a; } html[data-theme=letterpress] .hl-n { color: #a2531f; } html[data-theme=letterpress] .hl-p { color: #5b3f73; }
+/* Terminal: an amber screen, so code is shades of amber with olive strings */
+html[data-theme=terminal] .hl-k { color: #ffb000; font-weight: 700; } html[data-theme=terminal] .hl-f { color: #ffe2a8; }
+html[data-theme=terminal] .hl-t { color: #e89a52; } html[data-theme=terminal] .hl-s { color: #c3d27e; } html[data-theme=terminal] .hl-n { color: #ff8c3a; }
+html[data-theme=terminal] .hl-p { color: #f0c060; } html[data-theme=terminal] .hl-o { color: #d8c08a; }
+/* Graphite: quiet, the coral accent for keywords and softer sand (not bright yellow) for names */
+html[data-theme=graphite] .hl-k, html[data-theme=graphite] .hl-o { color: #f08a6c; } html[data-theme=graphite] .hl-t { color: #84aeea; }
+html[data-theme=graphite] .hl-f { color: #e6cf9c; } html[data-theme=graphite] .hl-s { color: #78c9a0; } html[data-theme=graphite] .hl-n { color: #e3a35a; }
+html[data-theme=graphite] .hl-p { color: #b9a4f0; }
+/* Chalk: coloured chalks on the board */
+html[data-theme=chalk] .hl-k, html[data-theme=chalk] .hl-o { color: #f7a8bc; } html[data-theme=chalk] .hl-t { color: #a6d8f5; }
+html[data-theme=chalk] .hl-f { color: #f4dc8a; } html[data-theme=chalk] .hl-s { color: #b4e8ae; } html[data-theme=chalk] .hl-n { color: #f6b878; }
+html[data-theme=chalk] .hl-p { color: #dcc4ff; }
+/* Blueprint: white linework, keywords in bold white, the rest pale drafting tints */
+html[data-theme=blueprint] .hl-k { color: #fff; font-weight: 700; } html[data-theme=blueprint] .hl-o { color: #fff; }
+html[data-theme=blueprint] .hl-t { color: #a8dcff; } html[data-theme=blueprint] .hl-f { color: #ffe1b8; } html[data-theme=blueprint] .hl-s { color: #b8f0cf; }
+html[data-theme=blueprint] .hl-n { color: #ffc0a0; } html[data-theme=blueprint] .hl-p { color: #e0cfff; }
+/* Status: a game HUD in cool light: commands and functions in bright white, no yellow */
+html[data-theme=status] .hl-f { color: #fff; } html[data-theme=status] .hl-k { color: #a9b0ff; } html[data-theme=status] .hl-t { color: #6cc9ff; }
+html[data-theme=status] .hl-s { color: #84f2cf; } html[data-theme=status] .hl-n { color: #ffa3d1; } html[data-theme=status] .hl-p { color: #cfaaff; }
+html[data-theme=status] .hl-o { color: #9fb8d8; }
 /* LCD has one ink: keywords bold, comments faint */
 html[data-theme=lcd] :is(.hl-k, .hl-t, .hl-f, .hl-s, .hl-n, .hl-p, .hl-o) { color: #1e3412; }
 html[data-theme=lcd] :is(.hl-k, .hl-p) { font-weight: 700; }

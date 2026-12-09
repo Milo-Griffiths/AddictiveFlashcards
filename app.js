@@ -998,6 +998,38 @@ $('#exBad').onclick = () => {
 // at all (a line of /etc/passwd, a path, a regex, ls -l output), so each snippet there is guessed on its own and
 // anything that isn't a program is left in plain monospace rather than coloured as if it were one
 const langOf = (c) => ({ C: 'c', Haskell: 'hs', SoftwareTools: 'auto' }[c && c.topic] || null);
+// programs a shell line can start with: a word is only coloured as a command when it is one of these (or a ./path),
+// so prose, regexes and table rows in a code chip ("why does the standalone bit matter\?") stay plain
+const SH_CMDS = new Set(('alias apropos apt apt-get arch awk base64 basename bash bc bg brew bunzip2 bzip2 cabal cal cat cc cd chgrp chmod '
+  + 'chown chroot clang clang++ clear cmake cmp code column comm command cp cpp crontab csh curl cut dash date dd declare df diff dig dirname dirs disown '
+  + 'dmesg dnf docker du echo ed egrep emacs env eval exec exit expand export expr factor false fdisk fg fgrep file find finger fish fmt fold free '
+  + 'g++ gcc gdb getopts ghc ghci git gpg grep groups gsed gunzip gzip hash head help hexdump history host hostname htop id ifconfig info install ip '
+  + 'java javac jobs join journalctl jq kill killall ld ldd less let ln local locate logger ls lsblk lsof make man md5sum mesg mkdir mktemp more '
+  + 'mount mv nano nc nice nl nm node nohup npm objdump od open passwd paste patch perl pgrep ping pip pip3 pkill popd printenv printf ps pushd '
+  + 'pwd python python3 read readelf readlink realpath reboot renice rev rg rm rmdir rsync ruby scp screen sed sendmail seq service set sftp sh '
+  + 'sha256sum shift shopt shuf shutdown sleep sort source split sqlite3 ss ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan stack stat '
+  + 'strace strings stty su sudo systemctl tac tail tar tee test time timeout tldr tmux top touch tr trap tree true type ulimit umask unalias uname '
+  + 'unexpand uniq unset unzip updatedb uptime useradd usermod valgrind vi vim wait wall watch wc wget whatis whereis which who whoami write xargs '
+  + 'xdg-open xxd xz yes zcat zip zsh afl-fuzz').split(' '));
+const SH_KW_START = /^(?:(?:if|while|until|elif)\s+\[|for\s+\w+\s+in\b|case\s+\S+\s+in\b|function\s+\w+)/;   // not C's if (…) / for (…), nor "for many inputs"
+// a word that runs a program: a known command, or a path to one (./prog, /bin/cp, ~/bin/x)
+const isCmd = (w) => SH_CMDS.has(w) || /^(?:\.{1,2}|~)?\/[\w.+/-]*[\w+-]$/.test(w) && !/\/$/.test(w);
+// does some line of this run a program? (first word, or after | && || ; $( , past VAR=x and sudo)
+function hasShellCmd(text) {
+  for (let l of text.split('\n')) {
+    l = l.replace(/^[ \t]*\$[ \t]+/, '').trim();
+    if (!l || /^#/.test(l)) continue;
+    if (SH_KW_START.test(l) || /^[A-Za-z_]\w*\(\)\s*\{/.test(l)) return true;
+    for (const seg of l.split(/\|\|?|&&|;|\$\(|`/)) {
+      const ws = seg.trim().split(/\s+/).filter((w) => !/^[A-Za-z_]\w*=/.test(w));
+      while (ws.length > 1 && /^(?:if|while|until|then|do|else|elif|!|sudo|time|exec|nohup|xargs|env)$/.test(ws[0])) ws.shift();
+      if (ws[0] && isCmd(ws[0])) return true;
+    }
+  }
+  return false;
+}
+// a sentence (an error message, a label) rather than code: "No instance for (Num String) arising from…"
+const isMessage = (l) => /^[A-Z][a-z]+:?(?:\s+[a-z]{2,}[,:]?){2,}/.test(l.trim());
 // one line that is data, not a command
 function isDataLine(l) {
   l = l.trim();
@@ -1013,14 +1045,19 @@ function isDataLine(l) {
 }
 function guessLang(text) {
   const bare = text.replace(/'[^'\n]{2,}'|"(?:[^"\\\n]|\\.)*"/g, '""');   // what's in quotes (an awk program, a message) says nothing
+  if (/^[ \t]*sqlite>/m.test(text)) return 'sql';
+  if (/^\s*(?:SELECT|INSERT|CREATE|UPDATE|DELETE|DROP|ALTER|COMMIT|ROLLBACK|PRAGMA)\b|^\s*BEGIN(?:\s+TRANSACTION)?\s*;|\b(?:PRIMARY|FOREIGN)\s+KEY\b|\bREFERENCES\b|\b(?:WHERE|FROM|ORDER\s+BY|GROUP\s+BY)\s+\w|^\s*(?:ORDER|GROUP)\s+BY\b|^\s*LIMIT\s+\d/m.test(bare)) return 'sql';
   if (/#include|\b(?:int|void|char|float|double|struct|unsigned|bool|size_t)\b[\s*]+\w+\s*[(=;,[]|(?<![\\\s]);\s*(?:\}|$)|(?<![$\w])[A-Za-z_]\w*\([^()\n]*\)(?!\s*\{)|->\w|\b(?:NULL|assert|return)\b/m.test(bare)
-    && !/^\s*[\w-]+\s*\(\)\s*\{/m.test(bare)) return 'c';
-  if (/^\s*\w+\s*::|\bwhere\b|\s->\s.*=|^\s*import\s+[A-Z]|\w+\s*<-\s|\\\w+\s*->/m.test(bare)) return 'hs';
+    && !/^\s*[\w-]+\s*\(\)\s*\{/m.test(bare) && !hasShellCmd(text)) return 'c';
+  if (/^\s*\w+\s*::|\bwhere\b|\s->\s.*=|^\s*import\s+[A-Z]|\w+\s*<-\s|\\\w+\s*->/m.test(bare) && !hasShellCmd(text)) return 'hs';
   const lines = text.split('\n');
   if (/^(?![A-Z][a-z])[\w.%/$()-]+(?:[ \t]+[\w.%/$()-]+)*[ \t]*:(?![=:])(?:[ \t]|$)/m.test(text) && (/\n\t|\n {4}\S|\$[(@<^]/.test(text) || /^[\w.%/-]+[ \t]*:[ \t]*[\w%/-]+\.\w+/.test(text))) return 'make';
   if (/^[A-Za-z_]\w*[ \t]+(?:[:+?]?=|::=)(?:[ \t]|$)/m.test(text)) return 'make';   // CC = gcc (shell allows no spaces round =)
   if (lines.every(isDataLine)) return null;
-  return 'sh';
+  // only colour it as shell when it runs something we know (a regex, a table row or a sentence has no command in it)
+  // (tests like [ "$x" -eq 5 ], $VARs, redirections and && / || are shell even with no command named)
+  return hasShellCmd(text) || /^[ \t]*\$[ \t]/m.test(text) || /^[A-Za-z_]\w*=\S/m.test(text)
+    || /(?:^|\s)\[\[?(?:\s|$)|\$(?:\{|[A-Za-z_]\w*|\d|[(?@*#!$-])|(?:^|\s)\d?>>?(?:&\d)?(?=[\s\w./~]|$)|&&|\|\|/m.test(text) ? 'sh' : null;
 }
 const HL = (() => {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1030,6 +1067,8 @@ const HL = (() => {
   const C_TY = words('int char short long float double void unsigned signed bool size_t ssize_t FILE ptrdiff_t intptr_t uintptr_t');
   const SH_KW = words('if then else elif fi for while until do done case esac in function return export local select time');
   const HS_KW = words('module import qualified as hiding where let in case of if then else do data type newtype class instance deriving infixl infixr infix forall');
+  const SQL_KW = words('SELECT FROM WHERE AND OR NOT NULL IS IN LIKE BETWEEN AS ON JOIN INNER LEFT RIGHT OUTER CROSS NATURAL USING GROUP BY ORDER HAVING LIMIT OFFSET DISTINCT ALL UNION EXCEPT INTERSECT INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE VIEW INDEX DROP ALTER ADD COLUMN PRIMARY FOREIGN KEY REFERENCES UNIQUE DEFAULT CHECK CONSTRAINT BEGIN COMMIT ROLLBACK TRANSACTION PRAGMA ASC DESC CASE WHEN THEN ELSE END EXISTS IF CASCADE');
+  const SQL_TY = words('INTEGER INT TEXT REAL BLOB NUMERIC VARCHAR CHAR BOOLEAN DATE DATETIME FLOAT DOUBLE');
   const OPCH = '-!#$%&*+./<=>?@\\\\^|~:';
   const RE = {
     c: new RegExp([
@@ -1051,6 +1090,12 @@ const HL = (() => {
       String.raw`(?<num>(?<![^\s(])\d+(?=[\s|;&<>)]|$))`,
       String.raw`(?<id>(?:[^\s|;&<>()"'\x60$\\]|\\.)+)`,
     ].join('|'), 'gm'),
+    sql: new RegExp([
+      String.raw`(?<com>--[^\n]*)`,
+      String.raw`(?<str>'(?:[^'\n]|'')*'?|"[^"\n]*"?)`,
+      String.raw`(?<num>(?<![\w.])\d+(?:\.\d+)?(?![\w.]))`,
+      String.raw`(?<id>\.?[A-Za-z_]\w*)`,
+    ].join('|'), 'gm'),
     hs: new RegExp([
       String.raw`(?<com>(?<![${OPCH}])--+(?![${OPCH}])[^\n]*|\{-[\s\S]*?(?:-\}|$))`,
       String.raw`(?<str>"(?:[^"\\\n]|\\.)*"?|(?<![\w'])'(?:[^'\\\n]|\\.)')`,
@@ -1071,7 +1116,14 @@ const HL = (() => {
     if (lang === 'sh') {
       const cmd = SH_CMD.test(before);
       if (SH_KW.has(id) && (cmd || (id === 'in' && /\b(?:for|select|case)\s+\S+\s+$/.test(before)))) return 'k';
-      return cmd && !/^[\[\]{}!]$/.test(id) ? 'f' : '';
+      return cmd && isCmd(id) ? 'f' : '';   // only a program we know: not a word of a sentence, a regex or a table cell
+    }
+    if (lang === 'sql') {
+      if (id[0] === '.') return /^\s*(?:sqlite>\s*)?$/.test(before) ? 'f' : '';   // .tables, .schema: sqlite's own commands
+      const u = id.toUpperCase();
+      if (id === u && SQL_KW.has(u)) return 'k';                                      // keywords as written in capitals only
+      if (id === u && SQL_TY.has(u)) return 't';
+      return /^\s*\(/.test(text.slice(end)) && /^(?:COUNT|SUM|AVG|MIN|MAX|LOWER|UPPER|LENGTH|COALESCE|ROUND)$/i.test(id) ? 'f' : '';
     }
     if (HS_KW.has(id)) return 'k';
     if (/^[A-Z]/.test(id)) return 't';
@@ -1115,8 +1167,33 @@ const HL = (() => {
       return vars(l);
     }).join('\n');
   }
+  // an interactive session (ghci>, sqlite>, $): the prompt is dim, what's typed after it is code, and the
+  // program's replies are left plain unless they are code themselves (ghci's "map :: (a -> b) -> …")
+  function session(text, lang, prompt) {
+    let cont = false;
+    return text.split('\n').map((l) => {
+      let m, note = '';
+      if (!cont && (m = l.match(/^(.*?\S)(\s{2,}#\s.*)$/)) && !/^[ \t]*\$/.test(l)) { l = m[1]; note = span('c', m[2]); }   // "ghci> :r    # reload"
+      if ((m = l.match(/^([ \t]*)\$([ \t]+)(.*)$/))) { cont = /\\$/.test(l); return esc(m[1]) + span('d', '$') + esc(m[2]) + shell(m[3]) + note; }
+      if (cont) { cont = /\\$/.test(l); return lex(l, 'sh') + note; }
+      if ((m = l.match(prompt))) {
+        const [, ws, p, gap, rest] = m, c = (rest.match(/^:\S*/) || [''])[0];
+        const typed = c ? span('d', c) + (/^:(?:t|type|k|kind|i|info)$/.test(c) ? lex(rest.slice(c.length), lang) : esc(rest.slice(c.length))) : lex(rest, lang);
+        return esc(ws) + span('d', p) + esc(gap) + typed + note;
+      }
+      // a reply: ghci's types and definitions are code, its messages ("No instance for …", "*** Exception") and sqlite's rows are not
+      return (lang === 'hs' && !isMessage(l) && !/^\s*(?:\*\*\*|<interactive>)/.test(l) ? lex(l, lang) : esc(l)) + note;
+    }).join('\n');
+  }
+  // a line of a C / Haskell card that is really a terminal command (gcc …, ./prog, ghci File.hs)
+  const toolLine = (l) => /^[ \t]*(?:\$[ \t]+)?(?:gcc|clang|cc|ghc|ghci|cabal|stack|make|valgrind|gdb|lldb|\.{1,2}\/[\w.-]+)(?=\s|$)/.test(l);
+  const plainLines = (text) => text.split('\n').every((l) => !l.trim() || isMessage(l));
   return function hl(text, lang) {
     if (lang === 'auto') lang = guessLang(text);
+    if (lang === 'hs' && /^[ \t]*ghci>/m.test(text)) return session(text, 'hs', /^([ \t]*)(ghci>|λ>|Prelude>)([ \t]?)(.*)$/);
+    if (lang === 'sql' && /^[ \t]*sqlite>/m.test(text)) return session(text, 'sql', /^([ \t]*)(sqlite>|\.\.\.>)([ \t]?)(.*)$/);
+    if ((lang === 'c' || lang === 'hs') && text.split('\n').some(toolLine) && text.split('\n').every((l) => !l.trim() || toolLine(l) || /^\s*#\s/.test(l))) lang = 'sh';
+    if ((lang === 'c' || lang === 'hs' || lang === 'sql') && plainLines(text)) return esc(text);   // an error message, not code
     if (lang === 'sh') return shell(text);
     if (lang === 'make') return make(text);
     return RE[lang] ? lex(text, lang) : esc(text);
