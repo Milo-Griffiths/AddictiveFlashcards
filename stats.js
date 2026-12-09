@@ -1,6 +1,7 @@
 'use strict';
 /* Stats page and learn-by dates. Loaded after app.js and uses its helpers (anki, cfg, SFX, LS, haptic…).
-   Everything comes from Anki's own review log, so reviews done in Anki itself count too.
+   Everything comes from Anki's own review log, so reviews done in Anki itself count too, plus the phone's own
+   record of what it studied, so a day counts as soon as you study, even before the answers reach Anki.
    The last result is kept on the phone, so the page opens instantly and still works offline. */
 
 const ROLL = 4 * 3600e3;                                       // Anki's day starts at 4am
@@ -51,14 +52,22 @@ async function gatherStats() {
   const logs = await anki('getReviewsOfCards', { cards: res[0].map(String) }, 60000);
   const t30 = Date.now() - 30 * 864e5, days = {}, buttons = [0, 0, 0, 0], misses = new Map();
   let reviews = 0, ms = 0;
+  // answers sent to Anki on a later day than they were studied (see noteLate in app.js) go back on their own day
+  const late = new Map();
+  for (const e of LS.get('lateAns', [])) (late.get(e.c) || late.set(e.c, []).get(e.c)).push(e);
+  const realTime = (cid, r) => {
+    const list = late.get(cid), i = list ? list.findIndex((e) => r.id >= e.s0 - 60000 && r.id <= e.s1 + 60000) : -1;
+    return i < 0 ? r.id : list.splice(i, 1)[0].t;
+  };
   const seq = [];                                              // [time, ease] of every answer, for the best combo
   for (const [cid, list] of Object.entries(logs || {})) {
     const row = topicOf.get(+cid), lrow = lecOf.get(+cid);
     let missed = 0;
     for (const r of list) {
       if (!(r.ease >= 1)) continue;                            // manual reschedules aren't reviews
-      reviews++; ms += r.time || 0; seq.push([r.id, r.ease]);
-      const d = days[dayKey(r.id)] || (days[dayKey(r.id)] = [0, 0, 0, 0]);   // [cards, ms, right, answers with no time]
+      const at = realTime(+cid, r);
+      reviews++; ms += r.time || 0; seq.push([at, r.ease]);
+      const d = days[dayKey(at)] || (days[dayKey(at)] = [0, 0, 0, 0]);   // [cards, ms, right, answers with no time]
       d[0]++; d[1] += r.time || 0; if (r.ease > 1) d[2]++; if (!r.time) d[3]++;
       if (r.ease === 1) missed++;
       if (lrow && r.id >= t30 && r.type === 1) { lrow.rev++; if (r.ease > 1) lrow.ok++; }
@@ -121,12 +130,25 @@ function dayMs(k) {
   return d[1] + a[0] + Math.max(0, (d[3] || 0) - a[1]) * EST_MS;
 }
 const allMs = () => [...new Set([...Object.keys(S.days), ...(S.demo ? [] : Object.keys(appTime))])].reduce((t, k) => t + dayMs(k), 0);
-function streaks(days, today, extraToday) {
-  const has = (k) => (days[k] && days[k][0]) || (k === today && extraToday);
+// Cards studied on a day: Anki's log, plus answers still waiting on the phone (not in Anki yet), or the
+// phone's own count if that's more (offline repeats never reach Anki, and older answers sent on a later day
+// were logged on that day). The bigger of the two, never the sum, so nothing is counted twice.
+function pendingByDay() {
+  const by = {};
+  if (!cfg.demo) for (const a of queue) if (!a.suspend && a.t > S.at) by[dayKey(a.t)] = (by[dayKey(a.t)] || 0) + 1;
+  return by;
+}
+function dayN(k, pend) {
+  return Math.max((S.days[k] || [0])[0] + (pend[k] || 0), S.demo ? 0 : (appTime[k] || [0, 0])[1]);
+}
+// Days in a row with any cards studied, whether or not they've reached Anki yet.
+function streaks(today, pend) {
+  const keys = new Set([...Object.keys(S.days), ...Object.keys(pend), ...(S.demo ? [] : Object.keys(appTime))]);
+  const has = (k) => keys.has(k) && dayN(k, pend) > 0;
   let k = has(today) ? today : addDays(today, -1), cur = 0;
   while (has(k)) { cur++; k = addDays(k, -1); }
   let best = 0, run = 0, prev = null;
-  for (const d of Object.keys(days).sort()) {
+  for (const d of [...keys].filter(has).sort()) {
     run = prev && addDays(prev, 1) === d ? run + 1 : 1; prev = d; best = Math.max(best, run);
   }
   return { cur, best: Math.max(best, cur), doneToday: !!has(today) };
@@ -178,14 +200,14 @@ function whenLine() {
 function draw(animate) {
   const today = dayKey(Date.now());
   // answers still waiting on the phone aren't in Anki's log yet, so add them to today
-  const pend = cfg.demo ? [] : queue.filter((a) => a.t > S.at);
+  const pend = pendingByDay();
   const tday = S.days[today] || [0, 0, 0];
-  const todayN = tday[0] + pend.length, todayOk = tday[2] + pend.filter((a) => a.ease > 1).length;
-  const st = streaks(S.days, today, pend.length);
+  const todayN = dayN(today, pend), todayOk = Math.min(todayN, tday[2] + (cfg.demo ? [] : queue).filter((a) => !a.suspend && a.t > S.at && a.ease > 1 && dayKey(a.t) === today).length);
+  const st = streaks(today, pend);
   const bestCombo = Math.max(records.bestCombo || 0, stats.best || 0, S.bestRun || 0);
   const html = [
     secToday(todayN, todayOk, st),
-    secActivity(today, todayN, dayMs(today)),
+    secActivity(today, pend, dayMs(today)),
     secTopics(),
     secLectures(),
     secForecast(),
@@ -224,7 +246,7 @@ function secToday(n, ok, st) {
   </div>`;
 }
 
-function secActivity(today, todayN, todayMs) {
+function secActivity(today, pend, todayMs) {
   // heatmap: the last 26 weeks, one column per week starting Monday
   const wd = (new Date(today + 'T12:00').getDay() + 6) % 7, start = addDays(today, -(25 * 7 + wd));
   const max = Math.max(1, ...Object.values(S.days).map((d) => d[0]));
@@ -239,14 +261,14 @@ function secActivity(today, todayN, todayMs) {
     for (let d = 0; d < 7; d++) {
       const k = addDays(first, d);
       if (k > today) { cells += '<i class="fut"></i>'; continue; }
-      const n = k === today ? todayN : (S.days[k] || [0])[0];
+      const n = dayN(k, pend);
       cells += `<i class="l${lvl(n)}${k === today ? ' now' : ''}" data-day="${k}" style="--d:${w * 18}ms"></i>`;
     }
   }
   // the last 30 days as bars
   let bars = '';
   const last = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
-  const vals = last.map((k) => (k === today ? todayN : (S.days[k] || [0])[0])), bmax = Math.max(1, ...vals);
+  const vals = last.map((k) => dayN(k, pend)), bmax = Math.max(1, ...vals);
   last.forEach((k, i) => { bars += `<i data-day="${k}" class="${k === today ? 'now' : ''}" style="--h:${vals[i] / bmax};--d:${i * 14}ms"></i>`; });
   let week = 0; for (let i = 0; i < 7; i++) week += dayMs(addDays(today, -i));
   return sec('Activity', `
@@ -403,7 +425,7 @@ function badgeState(st, bestCombo) {
   });
 }
 function secRecords(st, bestCombo, todayN) {
-  const bestDay = Math.max(todayN, ...Object.values(S.days).map((d) => d[0]), 0);
+  const bestDay = Math.max(todayN, ...Object.keys(S.days).map((k) => dayN(k, {})), ...(S.demo ? [] : Object.values(appTime).map((a) => a[1])), 0);
   const goals = badgeState(st, bestCombo).map(({ b, v, got, next }) => {
     const prev = got.length ? got[got.length - 1] : 0, k = next ? (v - prev) / (next - prev) : 1;
     return `<div class="goal"><div class="gtop"><b>${b.name}</b><span>${next ? `${fmtN(v)} / ${fmtN(next)}` : 'All done'}</span></div>
@@ -432,7 +454,7 @@ function badgeCheck(st, bestCombo) {
 /* ---------- interaction ---------- */
 function dayInfo(k) {
   const today = dayKey(Date.now()), d = S.days[k] || [0, 0, 0];
-  const n = k === today ? d[0] + (cfg.demo ? 0 : queue.filter((a) => a.t > S.at).length) : d[0];
+  const n = dayN(k, pendingByDay());
   const name = k === today ? 'Today' : new Date(k + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   return n ? `<b>${name}</b> · ${fmtN(n)} card${n === 1 ? '' : 's'} · ${fmtMin(dayMs(k))}${d[0] ? ` · ${pct(d[2], d[0])}% recalled` : ''}` : `<b>${name}</b> · no reviews`;
 }

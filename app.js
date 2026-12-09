@@ -564,10 +564,27 @@ async function flush(all) {
   const done = (list) => { const sent = new Set(list.map((a) => a.uid)); queue = queue.filter((a) => !sent.has(a.uid)); IDB.set('queue', queue); };
   // answers go first and leave the queue as soon as Anki has them, so a failed suspend never sends them twice
   const answers = batch.filter((a) => !a.suspend), sus = batch.filter((a) => a.suspend);
-  if (answers.length) { await anki('answerCards', { answers: answers.map(({ cardId, ease, t }) => (onPhone() ? { cardId, ease, t } : { cardId, ease })) }, 20000); done(answers); }
+  if (answers.length) {
+    const s0 = Date.now();
+    await anki('answerCards', { answers: answers.map(({ cardId, ease, t }) => (onPhone() ? { cardId, ease, t } : { cardId, ease })) }, 20000);
+    done(answers);
+    if (!onPhone()) noteLate(answers, s0, Date.now());
+  }
   if (sus.length) { await anki('suspend', { cards: sus.map((a) => a.cardId) }, 20000); done(sus); }
   if (cfg.ankiweb && !queue.length) anki('sync', {}, 60000).catch(() => {});
   updateUndo();
+}
+
+// AnkiConnect stamps an answer with the moment it arrives, so cards studied offline land in Anki's log on the
+// day they were sent. Answers sent on a later day are noted here (card, when answered, when sent), so the
+// stats page can put each one back on the day it was really studied (see gatherStats), counted once.
+const LATE_KEEP = 400 * 864e5;
+function noteLate(answers, s0, s1) {
+  const late = answers.filter((a) => ankiDay(a.t) !== ankiDay(s0) || ankiDay(a.t) !== ankiDay(s1));
+  if (!late.length) return;
+  const list = LS.get('lateAns', []).filter((e) => e.s0 > s1 - LATE_KEEP);
+  for (const a of late) list.push({ c: a.cardId, t: a.t, s0, s1 });
+  LS.set('lateAns', list.slice(-5000));
 }
 
 // Flags become note tags in Anki (bad explanation, card reports), so a later batch can find them by tag.
@@ -1592,8 +1609,10 @@ function answer(ease, dir, px, py) {
   combo = ease > 2 ? combo + 1 : 0;
   st.best = Math.max(st.best, combo);
   if (!practice) {
-    const k = new Date(Date.now() - 4 * 3600e3).toLocaleDateString('en-CA'), d = appTime[k] || (appTime[k] = [0, 0]);
-    d[0] += Math.min(60000, Date.now() - shownAt); d[1]++;
+    // the phone's own record of each day's study: the day streak and the daily goal count from it, since
+    // Anki only gets these answers once it's reachable, and stamps them with that moment, not this one
+    const k = ankiDay(), d = appTime[k] || (appTime[k] = [0, 0]), ms = Math.min(60000, Date.now() - shownAt);
+    d[0] += ms; d[1]++; h.time = [k, ms];
     const keys = Object.keys(appTime).sort(); if (keys.length > 800) delete appTime[keys[0]];
     LS.set('appTime', appTime);
     if (typeof remindTick === 'function') remindTick();   // daily goal + reminder snapshot (remind.js)
@@ -1891,6 +1910,9 @@ function undo() {
   history.pop();
   if (h.suspend) return undoSuspend(h);
   queue = queue.filter((a) => a.uid !== h.uid);
+  if (h.time && appTime[h.time[0]]) {   // an undone answer doesn't count towards the day
+    const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime);
+  }
   if (h.mistake) dropMistake(h.card.id);
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
   if (h.aheadIn) ahead = ahead.filter((c) => c !== h.aheadIn);
