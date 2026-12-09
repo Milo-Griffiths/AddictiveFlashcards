@@ -270,7 +270,16 @@ function lbLine(r) {
   if (days < 0) return '<p class="lb-line past">Learn-by date has passed · tap to change it</p>';
   if (!r.unseen) return `<p class="lb-line ok">Every card seen · from here it's just reviews</p>`;
   const pace = lbPace(r, d);
-  return `<p class="lb-line">About <b>${pace}</b> new card${pace === 1 ? '' : 's'} a day to see all ${fmtN(r.unseen + r.intro)} left by ${days ? fmtDay(d) : 'tonight'}</p>`;
+  return `<p class="lb-line">About <b>${pace}</b> new card${pace === 1 ? '' : 's'} a day to see all ${fmtN(r.unseen + r.intro)} left by ${days ? fmtDay(d) : 'tonight'}</p>${lbOrder(r.t)}`;
+}
+// with "Weakest lecture first" on: the lectures this topic's new cards come from, weakest first (saved by the last sync)
+function lbOrder(t) {
+  if (!cfg.weakFirst) return '';
+  const lecs = (LS.get('lbOrder', {}) || {})[t] || [];
+  if (!lecs.length) return '<p class="lb-line lb-order">Weakest lecture first · the order shows after the next sync</p>';
+  const name = (l) => `${lecNum(l.k) < 999 ? 'L' + lecNum(l.k) + ' ' : ''}${esc(lecTitle(l.k))}`;
+  const [first, ...next] = lecs;
+  return `<p class="lb-line lb-order">Weakest first: <b>${name(first)}</b> (${first.m}% known)${next.length ? `, then ${next.slice(0, 2).map(name).join(', ')}${next.length > 2 ? ` and ${next.length - 2} more` : ''}` : ''}</p>`;
 }
 // under the date box: how long this topic takes at your usual daily limit, to help pick a date
 function lbHint(r) {
@@ -313,6 +322,7 @@ function secTopics() {
     </div>`;
   }).join('');
   return sec('Topics', `<div class="key"><span><i class="k"></i>Known</span><span><i class="y"></i>Learning</span><span><i class="u"></i>New</span></div><div class="lb-tslot">${lbTotal()}</div>${rows}
+    <label class="tog lb-weak"><input type="checkbox" id="stWeak"${cfg.weakFirst ? ' checked' : ''}> <span><b>Weakest lecture first</b><small>Learn-by topics start with the lecture you know least, instead of course order.</small></span></label>
     <p class="muted fine">Tap a topic to set a learn-by date: its new cards are spread evenly so you've seen them all by then. Known: you'll next see it in 3+ weeks. Recalled: reviews you got right in the last 30 days.</p>`, ' id="stTopics"');
 }
 
@@ -488,6 +498,12 @@ stBody.addEventListener('focusin', (e) => {
   if (inp) inp.dataset.was = (cfg.learnBy || {})[inp.dataset.learn] || '';
 });
 stBody.addEventListener('change', (e) => {
+  if (e.target.id === 'stWeak') {
+    cfg.weakFirst = e.target.checked; saveCfg(); goalChanged = true;
+    SFX.pick(e.target.checked); haptic(1);
+    for (const row of stBody.querySelectorAll('.trow')) { const r = S.topics.find((x) => x.t === row.dataset.topic); if (r) row.querySelector('.lb-slot').innerHTML = lbLine(r); }
+    return;
+  }
   const inp = e.target.closest('[data-learn]');
   if (inp) setGoal(inp.dataset.learn, inp.value, true);
 });

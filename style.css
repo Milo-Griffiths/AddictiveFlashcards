@@ -690,6 +690,11 @@ svg .dot { fill: currentColor; }
 .lb-total { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: var(--dim); background: var(--field); border: 1px solid var(--line); }
 .lb-total b { color: var(--accent); }
 .lb-total.warn { color: var(--text); border-color: rgba(var(--again-rgb),.4); } .lb-total.warn b { color: var(--again); }
+.lb-line.lb-order { margin-top: 4px; color: var(--dim); } .lb-line.lb-order b { color: var(--accent-soft); font-weight: 600; }
+.lb-weak { display: flex; align-items: flex-start; gap: 12px; margin: 14px 0 4px; padding: 12px; border-radius: 14px; background: var(--field); border: 1px solid var(--line); cursor: pointer; }
+.lb-weak input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+.lb-weak span { display: grid; gap: 3px; font-size: 14px; color: var(--text); }
+.lb-weak small { font-size: 12px; color: var(--dim); line-height: 1.4; }
 
 /* struggling cards */
 .hlist { display: grid; gap: 6px; }
