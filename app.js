@@ -1575,7 +1575,8 @@ function heat() { // the card border warms up as a streak builds
 /* Losing a streak hurts more the bigger it was, in step with the milestones it had reached:
    under 5 the combo just drops off the header; from 5 the number cracks in two; from 10 it shatters
    like glass; from 20 it collapses into a black hole; from 35 it burns to ash; and a streak of 50 or
-   more falls like a legend: the screen cracks, the colour drains away and the number glitches apart. */
+   more falls like a legend: the screen cracks, the colour drains away and the number glitches apart.
+   Every theme but Classic tells these five moments its own way (StreakFX.lose in streak.js). */
 const BREAKS = [
   [50, 'fallen', 'Legend fallen'],
   [35, 'ash', 'Burnt out'],
@@ -1591,14 +1592,18 @@ function comboBreak(n) {
   if (!b) return;
   const [, kind, name] = b, W = innerWidth, H = innerHeight, x = W / 2, y = H * 0.42;
   setTimeout(() => {
-    lostText(`×${n}`, name, kind);
+    const themed = typeof StreakFX !== 'undefined';
+    lostText(`×${n}`, (themed && StreakFX.lostName(kind)) || name, kind);
     SFX.lose(kind, n);
+    haptic(kind === 'crack' ? 2 : 3);
+    if (kind === 'fallen') setTimeout(() => haptic(3), 650);
+    if (themed && StreakFX.lose(kind, n, x, y)) return;   // the theme's own version (streak.js)
     ({
-      crack: () => { FX.cracks(x, y, 1); haptic(2); },
-      glass: () => { FX.glass(x, y, 1); drain(900); quake(1); haptic(3); },
-      implode: () => { FX.blackhole(x, y); drain(1400); setTimeout(() => quake(2), 900); haptic(3); },
-      ash: () => { FX.ash(x, y); drain(1800); flash('ember'); quake(2); haptic(3); },
-      fallen: () => { FX.cracks(x, y, 3); setTimeout(() => FX.glass(x, y, 2), 650); drain(2400); flash('fallen'); quake(3); haptic(3); setTimeout(() => haptic(3), 650); },
+      crack: () => FX.cracks(x, y, 1),
+      glass: () => { FX.glass(x, y, 1); drain(900); quake(1); },
+      implode: () => { FX.blackhole(x, y); drain(1400); setTimeout(() => quake(2), 900); },
+      ash: () => { FX.ash(x, y); drain(1800); flash('ember'); quake(2); },
+      fallen: () => { FX.cracks(x, y, 3); setTimeout(() => FX.glass(x, y, 2), 650); drain(2400); flash('fallen'); quake(3); },
     })[kind]();
   }, 140);
 }

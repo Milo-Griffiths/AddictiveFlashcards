@@ -5,7 +5,11 @@
    card, flat poster shapes for Print, ASCII for Terminal, hairlines for Graphite, chalk on the board, drafting
    for Blueprint, two misregistered inks for Riso, engraving and a wax seal for Letterpress, a HUD for Status,
    real pixels for LCD and cut paper and pins for Cork. Colours come from the theme's own inks, so they always
-   read on its background. Each show is about as long as the classic one, and nothing waits on it. */
+   read on its background. Each show is about as long as the classic one, and nothing waits on it.
+   Losing a streak (5+ crack, 10+ glass, 20+ implode, 35+ ash, 50+ fallen) gets the same treatment in L: struck out in red pen
+   and marked "see me" on Paper, a kernel panic and the tube switching off on Terminal, a falling chart on Graphite, the duster
+   on Chalk, REJECTED on Blueprint, slipping drums on Riso, an obituary on Letterpress, a system failure on Status,
+   GAME OVER on LCD, and pins popping out of notes on Cork. */
 const StreakFX = (() => {
   const TAU = Math.PI * 2;
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -167,7 +171,34 @@ const StreakFX = (() => {
     return [W * (0.16 + 0.68 * ((i + 0.5) / n)) + rnd(-14, 14), row ? y + rnd(90, 170) : Math.max(70, y - rnd(110, 190))];
   });
 
+  // a straight line as many points, so a hand's wobble (G.jit) can bend it and a pen can draw part of it
+  const seg = (x0, y0, x1, y1, n = 16) => Array.from({ length: n + 1 }, (_, i) => [x0 + (x1 - x0) * (i / n), y0 + (y1 - y0) * (i / n)]);
+  // a jagged crack as a closed shape about (x, y): thick in the middle, pointed at both ends
+  const crackShape = (x, y, len, th, rot = 0) => {
+    const n = 14, top = [], bot = [];
+    for (let i = 0; i <= n; i++) { const k = i / n, px = x - len / 2 + len * k, w = th * Math.sin(k * Math.PI), py = y + (i % 2 ? -1 : 1) * rnd(4, 12) * Math.sin(k * Math.PI); top.push([px, py - w / 2]); bot.unshift([px, py + w / 2]); }
+    return G.rot([...top, ...bot], x, y, rot);
+  };
+  /* Loose things that fall and tumble (pieces, scraps, sorts, notes): each body has x, y and may have vx, vy, g, drag, rot, vr,
+     wob and t0 (seconds it waits, still, before it falls). draw(c, b, k, t) draws one in its own coordinates. */
+  function bodies(list, dur, draw, o = {}) {
+    const { delay = 0, out = 0.25, inn = 0, floor = 0, bounce = 0.4, onHit } = o;
+    effect(dur, (c, k, t) => {
+      const a = (k > 1 - out ? (1 - k) / out : 1) * (inn ? Math.min(1, k / inn) : 1);
+      for (const b of list) {
+        if (t >= (b.t0 || 0)) {
+          const d = b.drag ?? 0.99; b.vx = (b.vx || 0) * d; b.vy = ((b.vy || 0) + (b.g ?? 0.32)) * d;
+          if (b.wob) b.vx += Math.sin(t * 5 + b.wob) * 0.12;
+          b.x += b.vx; b.y += b.vy; b.rot = (b.rot || 0) + (b.vr || 0);
+          if (floor && b.y > floor - (b.r || 0)) { b.y = floor - (b.r || 0); if (onHit && !b.hit && b.vy > 2) { b.hit = 1; onHit(b); } b.vy *= -bounce; b.vx *= 0.8; b.vr = (b.vr || 0) * 0.7; }
+        }
+        c.save(); c.globalAlpha = a; c.translate(b.x, b.y); c.rotate(b.rot || 0); draw(c, b, k, t); c.restore();
+      }
+    }, delay);
+  }
+
   const S = {};   // S[theme][kind]({ x, y, p }) : x, y is the number's centre, p the lap's power (1 for 5–50)
+  const L = {};   // L[theme][kind]({ x, y, n }) : a streak of n lost (see comboBreak in app.js); L[theme].names can rename the moments
 
   /* ================= PAPER: pen and pencil doodles on the index card ================= */
   {
@@ -329,6 +360,67 @@ const StreakFX = (() => {
         later(1100, () => { const W = innerWidth; for (let i = 0; i < 70 * p; i++) P({ kind: 'rect', x: rnd(0, W), y: rnd(-200, -10), vx: rnd(-0.6, 0.6), vy: rnd(1, 2.6), g: 0.03, drag: 0.99, wob: rnd(0, 6), s: rnd(2.5, 4.5), rot: rnd(0, 6), vr: rnd(-0.15, 0.15), c: pick(INKS), decay: 0.006, blend: 'multiply' }); });
       },
     };
+    // ---- streaks lost on Paper: corrected, torn, scribbled out, spilt on, and marked by the teacher ----
+    L.paper = {
+      // a red pen strikes the number out, and a little sad face is doodled beside it
+      crack({ x, y }) {
+        drawn([G.jit(seg(x - 96, y + 8, x + 96, y - 8, 18), 1.2), G.jit(seg(x - 88, y + 17, x + 92, y + 2, 18), 1.2)], { dur: 1.6, inn: 0.14, out: 0.3, stagger: 0.12, pen: ink(RED, 2.8) });
+        const fx = Math.min(x + 104, innerWidth - 30), fy = y - 66;
+        drawn([G.jit(G.arc(fx, fy, 20, -1.4, -1.4 + TAU * 1.03, 30), 0.8), G.jit(G.arc(fx, fy + 15, 10, Math.PI * 1.15, Math.PI * 1.85, 12), 0.5), seg(fx - 7, fy - 7, fx - 7, fy - 3, 2), seg(fx + 7, fy - 7, fx + 7, fy - 3, 2)],
+          { dur: 1.4, inn: 0.2, out: 0.3, delay: 0.3, stagger: 0.06, pen: ink(NAVY, 2) });
+        later(120, () => flecks(x + 90, y, 8, 'rgba(194,65,45,.7)'));
+      },
+      // the page tears straight across, and scraps of it flutter down
+      glass({ x, y }) {
+        const W = innerWidth, ty = y + 78, tear = mk(Array.from({ length: 27 }, (_, i) => [-10 + (W + 20) * (i / 26), ty + (i % 2 ? -9 : 7) + rnd(-5, 5)]));
+        effect(1.8, (c, k) => {
+          const part = sub(tear, eo(k / 0.22)); c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1; c.lineJoin = 'miter';
+          c.strokeStyle = '#fffdf6'; c.lineWidth = 8; trace(c, part); c.stroke();   // the torn fibres, paler than the page
+          c.globalCompositeOperation = 'multiply'; c.strokeStyle = 'rgba(29,39,64,.85)'; c.lineWidth = 1.6; trace(c, part); c.stroke();
+          c.translate(0, 6); c.strokeStyle = 'rgba(29,39,64,.25)'; c.lineWidth = 1; trace(c, part); c.stroke();
+        });
+        bodies(Array.from({ length: 12 }, (_, i) => { const s = rnd(6, 12); return { x: (W * (i + 0.5)) / 12, y: ty, vx: rnd(-1.5, 1.5), vy: rnd(-3, -0.5), g: 0.12, drag: 0.985, rot: rnd(0, 6), vr: rnd(-0.15, 0.15), wob: rnd(0, 6), t0: (i / 12) * 0.3,
+          pts: [[-s, -s * 0.6], [s * rnd(0.6, 1), -s * 0.7], [s, s * 0.5], [-s * 0.7, s * rnd(0.4, 0.8)]] }; }),
+          1.9, (c, b) => { c.fillStyle = '#fbf8f0'; c.strokeStyle = NAVY; c.lineWidth = 1; trace(c, b.pts, true); c.fill(); c.stroke(); });
+        quake(1); drain(900);
+      },
+      // scribbled out, furiously, in pen and then red
+      implode({ x, y }) {
+        const pts = [];
+        for (let i = 0; i <= 70; i++) { const k = i / 70, w = 120 * (0.6 + 0.4 * Math.sin(k * Math.PI)); pts.push([x + Math.sin(i * 1.35) * w * rnd(0.75, 1), y - 34 + k * 68 + rnd(-5, 5)]); }
+        drawn([G.jit(pts, 1.5)], { dur: 2, inn: 0.42, out: 0.25, pen: ink(NAVY, 2.2, { alpha: 0.8 }) });
+        drawn([G.jit(pts.map(([px, py]) => [px + rnd(-8, 8), py + rnd(-6, 6)]).reverse(), 1.5)], { dur: 1.6, inn: 0.45, out: 0.3, delay: 0.4, pen: ink(RED, 1.6, { alpha: 0.7 }) });
+        later(900, () => { flecks(x, y, 14); quake(1); });
+        drain(1400);
+      },
+      // the ink bottle goes over: ink runs down the page in drips and splats at the bottom
+      ash() {
+        const W = innerWidth, H = innerHeight, drips = Array.from({ length: 9 }, (_, i) => ({ x: W * ((i + 0.5) / 9) + rnd(-14, 14), w: rnd(5, 12), v: rnd(0.45, 0.95), t0: rnd(0, 0.5), col: i % 3 ? NAVY : BLUE }));
+        const edge = Array.from({ length: 30 }, (_, i) => [(W * i) / 29, rnd(18, 46)]);
+        effect(2.4, (c, k, t) => {
+          c.globalCompositeOperation = 'multiply'; c.globalAlpha = (k > 0.78 ? (1 - k) / 0.22 : 1) * 0.88;
+          const spill = eo(k / 0.25); c.fillStyle = NAVY; c.beginPath(); c.moveTo(0, 0); for (const [ex, ey] of edge) c.lineTo(ex, ey * spill); c.lineTo(W, 0); c.closePath(); c.fill();
+          for (const d of drips) {
+            const len = 30 + (H * d.v - 30) * eo(Math.max(0, t - d.t0) / 1.6); c.fillStyle = d.col;
+            c.fillRect(d.x - d.w / 2, 0, d.w, len); c.beginPath(); c.arc(d.x, len, d.w * 0.75, 0, TAU); c.fill();
+          }
+        });
+        quake(1); drain(1800);
+      },
+      // the teacher's red pen: a cross right through it all, and "see me", circled
+      fallen({ x, y }) {
+        const W = innerWidth, H = innerHeight, sy = Math.min(H - 150, y + 215);
+        quake(2);
+        drawn([G.jit(seg(W * 0.08, H * 0.18, W * 0.92, H * 0.7, 24), 2), G.jit(seg(W * 0.92, H * 0.16, W * 0.1, H * 0.72, 24), 2)], { dur: 2.8, inn: 0.1, out: 0.2, stagger: 0.18, pen: ink(RED, 4) });
+        effect(2.3, (c, k) => {
+          c.globalCompositeOperation = 'multiply'; c.globalAlpha = (k > 0.8 ? (1 - k) / 0.2 : 1) * 0.95; c.fillStyle = RED; c.font = 'italic 700 32px "Newsreader", Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.beginPath(); c.rect(x - 70, sy - 30, 140 * Math.min(1, k / 0.2), 60); c.clip(); c.fillText('see me', x, sy);
+        }, 0.55);
+        drawn([G.jit(G.arc(x, sy, 78, -2.6, -2.6 + TAU * 1.08, 50, 30), 1.5)], { dur: 2, inn: 0.25, out: 0.25, delay: 0.95, pen: ink(RED, 2.4) });
+        later(600, () => flecks(x, y, 20, 'rgba(194,65,45,.7)'));
+        drain(2400);
+      },
+    };
   }
 
   /* ================= PRINT: flat poster shapes, hard black shadows, halftone dots ================= */
@@ -469,6 +561,56 @@ const StreakFX = (() => {
         pop(x, y + 8, 3.2, (c, a, k, t) => { c.globalAlpha = a; c.rotate(Math.sin(t * 2) * 0.05); slab(c, G.star(0, 0, 122, 104, 24, t * 0.2), RED, 7, 0); }, { inn: 0.1, out: 0.14 });
         later(400, () => confetti(90 * p, 'sides'));
         later(1200, () => confetti(60 * p, 'top'));
+      },
+    };
+    // ---- streaks lost on Print: flat shapes slammed down, with hard shadows ----
+    const hardShape = (c, pts, col, sh = 4, shc = K) => { c.save(); c.translate(sh, sh); c.fillStyle = shc; trace(c, pts, true); c.fill(); c.restore(); c.fillStyle = col; trace(c, pts, true); c.fill(); };
+    const shards = (x, y, n, power = 1) => bodies(Array.from({ length: n }, (_, i) => { const a = rnd(0, TAU), v = rnd(3, 10) * power, s = rnd(10, 24);
+      return { x: x + rnd(-40, 40), y: y + rnd(-20, 20), vx: Math.cos(a) * v, vy: Math.sin(a) * v - 4, g: 0.38, drag: 0.985, rot: rnd(0, 6), vr: rnd(-0.2, 0.2), col: [RED, BLUE, K, YEL, ORANGE][i % 5], pts: [[-s, -s * 0.4], [s * 0.8, -s * 0.7], [s * rnd(-0.2, 0.6), s]] }; }),
+      1.9, (c, b) => slab(c, b.pts, b.col, 3));
+    L.print = {
+      // a black crack slams through the number
+      crack({ x, y }) {
+        const C1 = crackShape(0, 0, Math.min(280, innerWidth * 0.8), 13, -0.12);
+        pop(x, y, 1.6, (c, a) => { c.globalAlpha = a; hardShape(c, C1, K, 4, RED); }, { inn: 0.06, from: 1.4, ease: eo, out: 0.3 });
+        later(60, () => { dots(x, y, 24, K, [2, 6]); sfx('thud'); });
+      },
+      // it breaks into flat shards of every ink, which drop away
+      glass({ x, y }) { shards(x, y, 26); later(20, () => dots(x, y, 30, RED, [3, 9])); quake(1); drain(900); },
+      // bands of flat colour close in on it like a target, and it's gone with a thump
+      implode({ x, y }) {
+        const R = Math.hypot(innerWidth, innerHeight) * 0.6, cols = [RED, K, YEL, BLUE];
+        effect(1.45, (c, k) => {
+          const sh = eo(k / 0.95); c.lineWidth = 13; c.globalAlpha = Math.min(1, k * 6);
+          for (let i = 0; i < 6; i++) { const r = R * ((i + 1) / 6) * (1 - sh); if (r < 3) continue;
+            c.strokeStyle = K; c.beginPath(); c.arc(x + 4, y + 4, r, 0, TAU); c.stroke(); c.strokeStyle = cols[i % 4]; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
+        });
+        later(1350, () => { pop(x, y, 0.6, (c, a) => { c.globalAlpha = a; c.fillStyle = K; c.beginPath(); c.arc(0, 0, 30, 0, TAU); c.fill(); }, { from: 0.2, inn: 0.3, out: 0.6 }); dots(x, y, 40, K, [3, 9]); quake(2); sfx('thud'); });
+        drain(1500);
+      },
+      // the colour runs out: grey halftone climbs up the poster, and grey flakes fall
+      ash({ x, y }) {
+        const W = innerWidth, H = innerHeight, g = 14;
+        effect(2.4, (c, k) => {
+          const top = H - H * 0.62 * eo(k / 0.6); c.globalAlpha = (k > 0.7 ? (1 - k) / 0.3 : 1) * 0.5; c.fillStyle = '#8a8680'; c.beginPath();
+          for (let yy = H, row = 0; yy > top; yy -= g, row++) { const r = g * 0.48 * Math.min(1, (yy - top) / 160); for (let xx = (row % 2) * g / 2; xx < W + g; xx += g) { c.moveTo(xx + r, yy); c.arc(xx, yy, r, 0, TAU); } }
+          c.fill();
+        });
+        for (let i = 0; i < 60; i++) later(rnd(0, 1200), () => P({ kind: pick(['rect', 'sq']), x: x + rnd(-90, 90), y: y + rnd(-25, 25), vx: rnd(-0.6, 0.6), vy: rnd(-1, 0.5), g: 0.06, drag: 0.98, c: pick(['#8a8680', '#5e5a55', K]), s: rnd(2.5, 5), rot: rnd(0, 6), vr: rnd(-0.1, 0.1), wob: rnd(0, 6), decay: rnd(0.008, 0.012), flat: true }));
+        drain(1800);
+      },
+      // cancelled: a black bar slams across the poster, and everything else breaks up and falls
+      fallen({ x, y }) {
+        const W = innerWidth, by = Math.min(innerHeight - 70, y + 112);
+        quake(3);
+        pop(x, by, 2.6, (c, a) => {
+          c.globalAlpha = a; c.rotate(-0.16); const w = W * 1.4, h = 62;
+          c.fillStyle = RED; c.fillRect(-w / 2 + 6, -h / 2 + 6, w, h); c.fillStyle = K; c.fillRect(-w / 2, -h / 2, w, h);
+          c.fillStyle = '#fff'; c.font = '900 34px "Archivo", "Helvetica Neue", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('CANCELLED', 0, 2);
+        }, { inn: 0.06, from: 2.2, ease: eo, out: 0.18 });
+        later(80, () => sfx('thud'));
+        later(600, () => { shards(x, y, 34, 1.3); dots(x, y, 50, K, [3, 10]); });
+        drain(2400);
       },
     };
   }
@@ -641,6 +783,63 @@ const StreakFX = (() => {
         later(1300, () => { for (let i = 0; i < 90 * p; i++) later(rnd(0, 900), () => glyph({ t: pick(['1', '0', '*', '+', '#']), c: pick([AMB, GRN, CYN, PUR, RED]), size: 14, x: rnd(0, innerWidth), y: -10, vx: 0, vy: rnd(3, 6), g: 0.02, drag: 1, decay: 0.007 })); });
       },
     };
+    // ---- streaks lost on Terminal: the process dies, louder each time ----
+    const hx = (n) => Array.from({ length: n }, () => '0123456789abcdef'[(Math.random() * 16) | 0]).join('');
+    const crackCh = (sl) => { const s = Math.abs(Math.sin(sl)); return s < 0.35 ? '-' : s > 0.85 ? '|' : Math.sin(sl) * Math.cos(sl) > 0 ? '\\' : '/'; };
+    // lines of text printed down the screen, scrolling once they reach the bottom
+    const printout = (lines, dur, o = {}) => effect(dur, (c, k, t) => {
+      const H = innerHeight, lh = o.lh || 15, top = o.top || 64, shown = Math.min(lines.length, Math.floor(t * (o.rate || 30))), over = Math.max(0, top + shown * lh - (H - 30));
+      c.globalCompositeOperation = 'lighter'; c.globalAlpha = (o.alpha || 0.85) * (o.fade === false ? 1 : 1 - Math.max(0, (k - 0.8) / 0.2)); c.font = MONO(o.size || 11); c.textAlign = 'left'; c.textBaseline = 'top';
+      for (let i = 0; i < shown; i++) { const yy = top + i * lh - over; if (yy < 40) continue; c.fillStyle = typeof o.col === 'function' ? o.col(i) : o.col || AMB; c.fillText(lines[i], 10, yy); }
+    }, o.delay || 0);
+    L.terminal = {
+      names: { crack: 'Process killed', glass: 'Segmentation fault', implode: 'Stack overflow', ash: 'Core dumped', fallen: 'Kernel panic' },
+      // a crack types itself out of the number to both edges of the screen, in red
+      crack({ x, y }) {
+        for (const s of [-1, 1]) typed(G.zig(x + s * 62, y + rnd(-6, 6), x + s * (innerWidth * 0.5 + 10), y + rnd(-40, 40), 3, 0.5), { col: RED, size: 16, dur: 1.5, type: 0.35, step: 10, ch: crackCh });
+        later(40, () => sprayG(x, y, 14, [RED, AMB], ['.', ',', "'", '`'], [1, 4], { g: 0.2 }));
+        scan(0.4, 'rgba(255,95,74,1)');
+      },
+      // the number bursts into stray characters that rain down the screen
+      glass({ x, y }) {
+        sprayG(x, y, 80, [AMB, AMB, RED, TXT], ['0', '1', '#', '%', '&', '$', '@', '*', '/', '\\', '?'], [2, 9], { g: 0.28, drag: 0.985, decay: 0.012 });
+        scan(0.5, 'rgba(255,95,74,1)'); quake(1); drain(900);
+      },
+      // code from all over the screen is pulled into the number until the stack gives way
+      implode({ x, y }) {
+        const R = Math.max(innerWidth, innerHeight) * 0.6;
+        for (let i = 0; i < 150; i++) { const a = rnd(0, TAU), r = rnd(80, R);
+          later(rnd(0, 500), () => glyph({ t: pick(['{', '}', '(', ')', ';', '0', '1', '<', '>', '[', ']']), x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * 0.9, c: pick([AMB, AMB, ORG, TXT]), size: rnd(12, 18),
+            vx: -Math.sin(a) * 2, vy: Math.cos(a) * 2, g: 0, drag: 0.92, home: [x, y, 0.012], decay: 0.008, step: (q) => Math.hypot(q.x - x, q.y - y) > 12 })); }
+        later(1150, () => { scan(0.5, 'rgba(255,95,74,1)'); sprayG(x, y, 30, [RED, AMB], ['x', '#', '!'], [2, 7]); quake(2); });
+        drain(1400);
+      },
+      // a memory dump scrolls past while the number's characters cool from white-hot to nothing
+      ash({ x, y }) {
+        printout(Array.from({ length: 70 }, () => `0x${hx(8)}  ${Array.from({ length: 8 }, () => hx(2)).join(' ')}  ${hx(4)}`), 2.3, { col: '#8a6418', alpha: 0.6, rate: 32 });
+        for (let i = 0; i < 60; i++) later(rnd(0, 1200), () => glyph({ t: pick(['#', '%', '*', '+', '.', '0']), x: x + rnd(-80, 80), y: y + rnd(-20, 20), vx: rnd(-0.5, 0.5), vy: rnd(-1.5, 0.3), g: 0.05, drag: 0.98, size: rnd(12, 18),
+          cs: ['#fff3da', AMB, ORG, RED, '#7a2a1a', '#3a1a10'], decay: rnd(0.008, 0.013) }));
+        drain(1800);
+      },
+      // kernel panic: the trace prints down the screen, then the tube switches off
+      fallen({ x, y, n }) {
+        const W = innerWidth, H = innerHeight, fns = ['combo_break', 'streak_free', 'answer_again', 'do_exit', 'sched_lose', 'memory_fade', 'flow_stop'];
+        const lines = ['Kernel panic - not syncing: streak lost', `CPU: 0 PID: 1 Comm: flow Tainted: x${n}`, 'Call Trace:', ...Array.from({ length: 34 }, () => ` [<${hx(12)}>] ${pick(fns)}+0x${hx(2)}/0x${hx(3)}`), '---[ end Kernel panic ]---'];
+        printout(lines, 1.35, { col: (i) => (i < 2 ? RED : AMB), rate: 34, fade: false });
+        scan(0.4, 'rgba(255,95,74,1)'); quake(2);
+        effect(1.2, (c, k) => {
+          // the picture squeezes to a white line, the line to a dot, the dot fades; then the screen comes back
+          const hk = eo(Math.min(1, k / 0.28)), wk = eo(Math.max(0, (k - 0.28) / 0.22)), bh = Math.max(2, H * (1 - hk)), bw = Math.max(3, W * (1 - wk));
+          c.globalAlpha = k > 0.82 ? (1 - k) / 0.18 : 1; c.fillStyle = '#050403';
+          c.fillRect(0, 0, W, y - bh / 2); c.fillRect(0, y + bh / 2, W, H); c.fillRect(0, y - bh / 2, x - bw / 2, bh); c.fillRect(x + bw / 2, y - bh / 2, W, bh);
+          const glow = hk * hk * (1 - Math.max(0, (k - 0.5) / 0.25));
+          if (glow > 0) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, glow); const g = c.createRadialGradient(x, y, 0, x, y, Math.max(12, bw * 0.6));
+            g.addColorStop(0, '#fff3da'); g.addColorStop(0.3, 'rgba(255,176,0,.7)'); g.addColorStop(1, 'rgba(255,176,0,0)'); c.fillStyle = g; c.fillRect(x - bw / 2 - 20, y - bh / 2 - 6, bw + 40, bh + 12); }
+        }, 1.35);
+        later(1350, () => sfx('thud'));
+        drain(2400);
+      },
+    };
   }
 
   /* ================= GRAPHITE: quiet hairlines, one ring at a time, no shaking ================= */
@@ -718,6 +917,51 @@ const StreakFX = (() => {
           c.beginPath(); for (let i = 0; i < 18; i++) { const an = t * 0.3 + (i / 18) * TAU; c.moveTo(x + Math.cos(an) * 80, y + Math.sin(an) * 80); c.lineTo(x + Math.cos(an) * L, y + Math.sin(an) * L); } c.stroke();
         });
         later(900, () => this.graphite.fireworks({ x, y, p: 2 + p }));
+      },
+    };
+    // ---- streaks lost on Graphite: quiet, hairline, and never shaking ----
+    L.graphite = {
+      // one hairline splits the number, and the halves slide apart
+      crack({ x, y }) {
+        effect(1.6, (c, k) => {
+          const w = innerWidth * 0.46 * eo(k / 0.3), s = eo(Math.max(0, (k - 0.3) / 0.7)) * 10; c.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
+          c.strokeStyle = ACC; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x - w, y - s); c.lineTo(x - 8, y - s); c.moveTo(x + 8, y + s); c.lineTo(x + w, y + s); c.stroke();
+        });
+      },
+      // a ring round the number breaks into arcs, which drift apart and fall
+      glass({ x, y }) {
+        const n = 10, R = 84, segs = Array.from({ length: n }, (_, i) => ({ a: (i / n) * TAU, v: rnd(0.6, 1.4), sp: rnd(-0.6, 0.6) }));
+        effect(1.9, (c, k) => {
+          const out = eo(Math.max(0, (k - 0.15) / 0.85)); c.globalAlpha = k < 0.08 ? k / 0.08 : 1 - out; c.strokeStyle = TX; c.lineWidth = 1.2;
+          for (const s of segs) { const mid = s.a + Math.PI / n, gap = 0.04 + out * 0.05;
+            c.save(); c.translate(x + Math.cos(mid) * out * 90 * s.v, y + Math.sin(mid) * out * 90 * s.v + out * out * 80); c.rotate(out * s.sp); c.beginPath(); c.arc(0, 0, R, s.a + gap, s.a + TAU / n - gap); c.stroke(); c.restore(); }
+        });
+        drain(900);
+      },
+      // rings close in on the number, one after another, to a single point
+      implode({ x, y }) {
+        const R = Math.max(innerWidth, innerHeight) * 0.6;
+        for (let i = 0; i < 4; i++) effect(1.1, (c, k) => { c.globalAlpha = Math.min(1, k * 3) * (1 - k * 0.4); c.strokeStyle = i % 2 ? DIM : TX; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, R * (1 - eo(k)) + 4, 0, TAU); c.stroke(); }, i * 0.22);
+        effect(0.9, (c, k) => { c.globalAlpha = 1 - k; c.fillStyle = ACC; c.beginPath(); c.arc(x, y, 3, 0, TAU); c.fill(); c.strokeStyle = ACC; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 6 + eo(k) * 60, 0, TAU); c.stroke(); }, 1.6);
+        drain(1400);
+      },
+      // the underline recedes and the number turns to fine dust that settles
+      ash({ x, y }) {
+        effect(1.6, (c, k) => { const l = eo(k / 0.8); c.globalAlpha = 1 - k * 0.5; c.strokeStyle = ACC; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x - 80 + 160 * l, y + 34); c.lineTo(x + 80, y + 34); c.stroke(); });
+        for (let i = 0; i < 120; i++) later(rnd(0, 900), () => P({ x: x + rnd(-80, 80), y: y + rnd(-22, 22), vx: rnd(-0.3, 0.3), vy: rnd(-0.4, 0.4), g: 0.03, drag: 0.98, s: rnd(0.6, 1.6), c: pick([TX, DIM, DIM, ACC]), decay: rnd(0.007, 0.012), wob: rnd(0, 6) }));
+        drain(1800);
+      },
+      // the streak as a chart: a long climb to its peak, then straight off the bottom
+      fallen({ x, y, n }) {
+        const W = innerWidth, H = innerHeight, base = Math.min(H - 60, y + 150), peak = [Math.min(W - 70, x + 40), y - 92], rise = [];
+        for (let i = 0; i <= 24; i++) { const k = i / 24; rise.push([16 + (peak[0] - 16) * k, base - (base - peak[1]) * Math.pow(k, 1.6) + rnd(-5, 5) * (1 - k) * (i ? 1 : 0)]); }
+        rise[24] = peak;
+        drawn([seg(16, base, W - 16, base, 2)], { dur: 2.7, inn: 0.1, out: 0.2, pen: hair(DIM, 1) });
+        drawn([rise], { dur: 2.7, inn: 0.32, out: 0.2, pen: hair(TX, 1.3) });
+        drawn([[peak, [peak[0] + 24, H + 20]]], { dur: 1.8, inn: 0.22, out: 0.25, delay: 0.9, pen: hair(ACC, 1.6) });
+        effect(1.9, (c, k) => { c.globalAlpha = env(k, 0.1, 0.7); c.fillStyle = ACC; c.beginPath(); c.arc(peak[0], peak[1], 3, 0, TAU); c.fill();
+          c.fillStyle = DIM; c.font = '500 11px "IBM Plex Sans", system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(`${n}`, peak[0] + 8, peak[1] - 8); }, 0.85);
+        drain(2400);
       },
     };
   }
@@ -831,6 +1075,57 @@ const StreakFX = (() => {
         drawn([G.jit(G.wave(x - 110, x + 110, y + 70, 3, 50, 0, 30), 0.8)], { dur: 2.8, inn: 0.12, out: 0.2, delay: 0.45, pen: chalk(PNK, 5) });
         spots(5 + p, x, y).forEach(([bx, by], i) => burst(bx, by, COLS[i % COLS.length], rnd(36, 52), i % 2 ? 'dash' : 'rays', 0.5 + i * 0.2));
         later(1500, () => { clap(innerWidth * 0.2, innerHeight * 0.75, 18 * p); clap(innerWidth * 0.8, innerHeight * 0.75, 18 * p); });
+      },
+    };
+    // ---- streaks lost on Chalk: the chalk snaps, it's crossed out, wiped off, and the board is cleaned ----
+    const stick = (c, b) => { c.fillStyle = WH; c.fillRect(b.l, -5, b.w, 10); c.fillStyle = 'rgba(0,0,0,.1)'; c.fillRect(b.l, 1, b.w, 4); c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(b.l + (b.l ? b.w - 5 : 0), -5, 5, 10); };
+    // a board duster: a wooden back over a felt pad, wiping along a path and leaving a smear
+    const duster = (path, dur, delay = 0) => {
+      const P0 = mk(path);
+      effect(dur, (c, k) => {
+        const f = eo(k / 0.65), [hx, hy, a] = at(P0, f), al = k > 0.78 ? (1 - k) / 0.22 : 1;
+        c.globalAlpha = al * 0.15; c.strokeStyle = WH; c.lineCap = 'round'; c.lineWidth = 60; trace(c, sub(P0, f)); c.stroke(); c.globalAlpha = al * 0.08; c.lineWidth = 76; c.stroke();
+        if (f < 1 && Math.random() < 0.7) dust(hx + rnd(-36, 36), hy + 14, 1, { vy: rnd(0, 1) });
+        c.globalAlpha = al; c.translate(hx, hy); c.rotate(a * 0.3 - 0.08);
+        c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-38, -12, 80, 32);
+        c.fillStyle = '#9a6a3c'; c.fillRect(-42, -18, 84, 24); c.fillStyle = 'rgba(60,30,10,.35)'; for (let i = -30; i < 40; i += 13) c.fillRect(i, -16, 2, 20);
+        c.fillStyle = '#d9d5c9'; c.fillRect(-42, 6, 84, 10); c.fillStyle = 'rgba(238,237,228,.6)'; c.fillRect(-42, 14, 84, 3);
+      }, delay);
+    };
+    L.chalk = {
+      // a stick of chalk snaps in two above the number and the halves drop, in a puff of dust
+      crack({ x, y }) {
+        const sy = y - 86;
+        bodies([{ x: x - 1, y: sy, vx: -1.6, vy: -2.5, vr: -0.12, l: -40, w: 40, t0: 0.25, g: 0.4 }, { x: x + 1, y: sy, vx: 1.4, vy: -2, vr: 0.15, l: 0, w: 38, t0: 0.25, g: 0.4 }], 1.6, stick, { floor: innerHeight - 30, bounce: 0.3, inn: 0.05 });
+        later(250, () => { for (let i = 0; i < 14; i++) dust(x, sy, 1, { vx: rnd(-1.5, 1.5), vy: rnd(-1.5, 0.5) }); clap(x, sy, 4); });
+      },
+      // a big chalk cross over it
+      glass({ x, y }) {
+        drawn([G.jit(seg(x - 92, y - 52, x + 92, y + 52, 14), 1.5), G.jit(seg(x + 92, y - 52, x - 92, y + 52, 14), 1.5)], { dur: 1.8, inn: 0.16, out: 0.3, stagger: 0.16, pen: chalk(PNK, 6, { dust: 0.6 }) });
+        later(500, () => clap(x, y, 6));
+        drain(900);
+      },
+      // the duster wipes it off the board
+      implode({ x, y }) {
+        const W = innerWidth; duster(Array.from({ length: 41 }, (_, i) => [-60 + (W + 120) * (i / 40), y + Math.sin((i / 40) * TAU * 1.5) * 26]), 1.9);
+        later(1300, () => clap(x, y, 10));
+        drain(1400);
+      },
+      // the number crumbles to chalk dust, which pours down the board
+      ash({ x, y }) {
+        clap(x, y, 20); later(300, () => clap(x, y + 20, 14));
+        for (let i = 0; i < 160; i++) later(rnd(0, 1100), () => dust(x + rnd(-90, 90), y + rnd(-25, 25), 1, { vy: rnd(0, 1.2), g: 0.06, decay: rnd(0.006, 0.012), s: rnd(0.8, 2.6) }));
+        drain(1800);
+      },
+      // a big sad face is drawn round the number, and then the whole board is wiped
+      fallen({ x, y }) {
+        const W = innerWidth, R = Math.min(150, W * 0.42), fy = y - 6;
+        quake(2);
+        drawn([G.jit(G.arc(x, fy, R, -1.4, -1.4 + TAU * 1.04, 64), 2), G.jit(G.arc(x, fy + R * 0.95, R * 0.4, Math.PI * 1.2, Math.PI * 1.8, 20), 1.4), G.jit(seg(x - R * 0.32, fy - R * 0.55, x - R * 0.3, fy - R * 0.3, 4), 0.6), G.jit(seg(x + R * 0.32, fy - R * 0.55, x + R * 0.3, fy - R * 0.3, 4), 0.6)],
+          { dur: 2.4, inn: 0.2, out: 0.18, stagger: 0.08, pen: chalk([YEL, PNK, WH, WH], 5) });
+        duster(Array.from({ length: 61 }, (_, i) => { const k = i / 60; return [-60 + (W + 120) * (k < 0.5 ? k * 2 : 2 - k * 2), fy - R * 0.6 + R * 1.4 * k + Math.sin(k * TAU * 2) * 20]; }), 1.6, 1.1);
+        later(2200, () => clap(x, y, 16));
+        drain(2400);
       },
     };
   }
@@ -976,6 +1271,70 @@ const StreakFX = (() => {
         later(500, () => this.blueprint.fireworks({ x, y, p: 2 + p }));
       },
     };
+    // ---- streaks lost on Blueprint: a fault marked on the drawing, an exploded view, a collapse, a revision, a rejection ----
+    const balloon = (c, x, y, t, col = YEL) => { c.strokeStyle = col; c.lineWidth = 1; c.beginPath(); c.arc(x, y, 8, 0, TAU); c.stroke(); c.fillStyle = col; c.font = '500 10px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y + 0.5); };
+    const exploded = (x, y, n = 7, spread = 1) => {
+      const parts = Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU + rnd(-0.2, 0.2), s = rnd(14, 24); return { a, d: rnd(90, 150) * spread, pts: [[-s, -s * 0.5], [s * 0.9, -s * 0.8], [s * rnd(0.1, 0.7), s]], r: rnd(-0.6, 0.6) }; });
+      effect(2, (c, k) => {
+        const f = eo(Math.min(1, k / 0.5)); c.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : Math.min(1, k * 6);
+        parts.forEach((p, i) => {
+          const px = x + Math.cos(p.a) * p.d * f, py = y + Math.sin(p.a) * p.d * f * 0.85;
+          c.setLineDash([3, 3]); c.strokeStyle = CY; c.lineWidth = 1; c.beginPath(); c.moveTo(x + Math.cos(p.a) * 30, y + Math.sin(p.a) * 22); c.lineTo(px, py); c.stroke(); c.setLineDash([]);
+          c.save(); c.translate(px, py); c.rotate(p.r * f); c.strokeStyle = WH; c.lineWidth = 1.4; c.lineJoin = 'miter'; trace(c, p.pts, true); c.stroke(); c.restore();
+          if (f > 0.6) balloon(c, px + Math.cos(p.a) * 32, py + Math.sin(p.a) * 28, String.fromCharCode(65 + i));
+        });
+      });
+    };
+    L.blueprint = {
+      // a fracture is drafted through the number and marked with a leader and a note
+      crack({ x, y }) {
+        const Z = G.zig(x - 130, y + 4, x + 130, y - 6, 4, 0.35), [px, py] = Z[Math.floor(Z.length * 0.35)];
+        drawn([Z], { dur: 1.7, inn: 0.25, out: 0.3, pen: line(ORG, 1.8) });
+        drawn([[[px, py], [px + 20, py - 56], [px + 92, py - 56]]], { dur: 1.4, inn: 0.25, delay: 0.3, pen: line(CY, 1) });
+        label(px + 56, py - 66, 'FRACTURE', ORG, 1.4, 0.4);
+      },
+      // an exploded view: the pieces drawn apart along dashed leaders, each with its callout
+      glass({ x, y }) { exploded(x, y); drain(900); },
+      // a frame drafted round the number buckles under the load and comes down
+      implode({ x, y }) {
+        const w = Math.min(150, innerWidth * 0.4), h = 72;
+        effect(2, (c, k) => {
+          const b = eo(Math.max(0, (k - 0.3) / 0.4)), top = y - h + b * h * 1.6, bot = y + h, a = (k > 0.8 ? (1 - k) / 0.2 : 1) * Math.min(1, k / 0.12);
+          c.globalAlpha = a; c.strokeStyle = WH; c.lineWidth = 1.5; c.lineCap = 'butt';
+          c.beginPath(); c.moveTo(x - w - 10, top); c.lineTo(x + w + 10, top); c.moveTo(x - w - 20, bot); c.lineTo(x + w + 20, bot); c.stroke();
+          for (const [u, dir] of [[-1, -1], [-0.6, 1], [0.6, -1], [1, 1]]) { c.beginPath(); for (let j = 0; j <= 12; j++) { const v = j / 12, yy = top + (bot - top) * v, xx = x + u * w + Math.sin(v * Math.PI) * b * 34 * dir; j ? c.lineTo(xx, yy) : c.moveTo(xx, yy); } c.stroke(); }
+          c.setLineDash([2, 4]); c.strokeStyle = CY; c.lineWidth = 1; c.beginPath(); for (let gx = x - w - 20; gx < x + w + 20; gx += 8) { c.moveTo(gx, bot); c.lineTo(gx - 6, bot + 8); } c.stroke(); c.setLineDash([]);   // the ground
+          for (let i = 0; i < 4; i++) { const ax = x - w * 0.75 + i * w * 0.5; arrow(c, ax, top - 44, ax, top - 6, ORG); }
+          c.fillStyle = ORG; c.font = '500 11px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LOAD > LIMIT', x, top - 56);
+        });
+        later(1350, () => { quake(2); for (let i = 0; i < 30; i++) P({ x: x + rnd(-w, w), y: y + h, vx: rnd(-2, 2), vy: rnd(-3, -0.5), g: 0.15, c: pick([CY, WH]), s: rnd(1, 2), decay: 0.03, glow: false }); });
+        drain(1400);
+      },
+      // a revision cloud is drawn round it, marked and hatched out
+      ash({ x, y }) {
+        const rx = Math.min(150, innerWidth * 0.4), ry = 70, cloud = [];
+        for (let i = 0; i <= 160; i++) { const th = (i / 160) * TAU, b = 1 + 0.07 * Math.abs(Math.sin(th * 11)); cloud.push([x + Math.cos(th) * rx * b, y + 6 + Math.sin(th) * ry * b]); }
+        drawn([cloud], { dur: 2.3, inn: 0.3, out: 0.25, pen: line(ORG, 1.6) });
+        effect(1.8, (c, k) => {
+          const f = eo(k / 0.5); c.globalAlpha = (k > 0.7 ? (1 - k) / 0.3 : 1) * 0.7; trace(c, cloud, true); c.clip(); c.strokeStyle = CY; c.lineWidth = 1; c.beginPath();
+          for (let h = -rx * 2; h < -rx * 2 + rx * 4 * f; h += 9) { c.moveTo(x + h, y - ry - 10); c.lineTo(x + h + ry * 2 + 20, y + ry + 30); } c.stroke();
+        }, 0.6);
+        effect(2, (c, k) => { const tx = x + rx * 0.82, ty = y - ry + 2; c.globalAlpha = env(k, 0.1, 0.75); c.strokeStyle = ORG; c.lineWidth = 1.4; trace(c, [[tx, ty - 12], [tx + 12, ty + 9], [tx - 12, ty + 9]], true); c.stroke();
+          c.fillStyle = ORG; c.font = '600 10px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('1', tx, ty + 3); }, 0.3);
+        label(x - rx * 0.15, y - ry - 14, 'REV 1: DELETED', ORG, 2, 0.5);
+        drain(1800);
+      },
+      // stamped REJECTED, while the drawing comes apart into an exploded view
+      fallen({ x, y }) {
+        quake(2); exploded(x, y, 9, 1.25);
+        pop(x, y - 112, 2.6, (c, a) => {
+          c.globalAlpha = a * 0.92; c.rotate(-0.14); c.strokeStyle = ORG; c.fillStyle = ORG; c.lineWidth = 3; c.strokeRect(-104, -26, 208, 52); c.lineWidth = 1; c.strokeRect(-98, -20, 196, 40);
+          c.font = '700 26px "Archivo", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('REJECTED', 0, 1);
+        }, { delay: 0.35, inn: 0.08, from: 1.8, ease: eo, out: 0.2 });
+        later(380, () => sfx('thud'));
+        drain(2400);
+      },
+    };
   }
 
   /* ================= RISO: two inks, slightly out of register, in dots and flat shapes ================= */
@@ -1090,6 +1449,53 @@ const StreakFX = (() => {
         later(700, () => this.riso.fireworks({ x, y, p: 2 + p }));
       },
     };
+    // ---- streaks lost on Riso: the two inks slip, scatter, swirl away, run dry and jam ----
+    L.riso = {
+      // a crack printed in both inks, its passes drifting further out of register
+      crack({ x, y }) {
+        const C1 = crackShape(0, 0, Math.min(270, innerWidth * 0.78), 11, -0.1);
+        effect(1.7, (c, k) => { const off = 2 + eo(k) * 12; c.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : Math.min(1, k * 8); c.translate(x, y); two(c, (c2, col) => { c2.fillStyle = col; trace(c2, C1, true); c2.fill(); }, [off, off * 0.6]); });
+        later(60, () => dotsP(x, y, 14));
+      },
+      // the halftone breaks up: dots of both inks spill out and fall
+      glass({ x, y }) {
+        effect(0.6, (c, k) => { c.globalAlpha = 1 - k; two(c, (c2, col) => halftone(c2, x, y, 60 + k * 80, col, 10), [4, 3]); });
+        dotsP(x, y, 70, [2, 9], { g: 0.3, drag: 0.985, decay: 0.01 });
+        quake(1); drain(900);
+      },
+      // a halftone whirlpool closes in on the number and takes it
+      implode({ x, y }) {
+        const R = Math.max(innerWidth, innerHeight) * 0.55;
+        effect(1.5, (c, k, t) => {
+          const r = R * (1 - eo(k)) + 8; c.globalAlpha = Math.min(1, k * 5);
+          two(c, (c2, col, j) => { c2.fillStyle = col; for (let ring = 1; ring <= 9; ring++) { const rr = (r * ring) / 9, m = 6 + ring * 4; for (let q = 0; q < m; q++) { const an = (q / m) * TAU + t * (2 + ring * 0.3) + j * 0.3; c2.beginPath(); c2.arc(x + Math.cos(an) * rr, y + Math.sin(an) * rr, 2 + ring * 0.5, 0, TAU); c2.fill(); } } }, [5, 3]);
+        });
+        later(1400, () => { dotsP(x, y, 40, [3, 9]); quake(2); sfx('thud'); });
+        drain(1500);
+      },
+      // the drum runs dry: streaky, broken bands of thinning ink roll down the page
+      ash({ x, y }) {
+        const W = innerWidth, H = innerHeight, lines = Array.from({ length: 16 }, (_, i) => ({ dy: i * 6, al: rnd(0.15, 0.6), dash: [rnd(20, 90), rnd(4, 30)], off: rnd(0, 60) }));
+        effect(2.3, (c, k) => {
+          const yy = -100 + (H + 200) * (k / 0.9), a = env(k, 0.05, 0.75);
+          two(c, (c2, col) => { c2.strokeStyle = col; c2.lineWidth = 3.5; for (const l of lines) { c2.globalAlpha = a * l.al; c2.setLineDash(l.dash); c2.lineDashOffset = l.off; c2.beginPath(); c2.moveTo(0, yy + l.dy); c2.lineTo(W, yy + l.dy); c2.stroke(); } }, [0, 5]);
+        });
+        for (let i = 0; i < 40; i++) later(rnd(0, 1400), () => { const base = { x: x + rnd(-100, 100), y: y + rnd(-30, 30), vx: rnd(-0.3, 0.3), vy: rnd(0, 0.6), g: 0.04, drag: 0.98, s: rnd(1, 2.4), decay: rnd(0.008, 0.014), blend: 'multiply', alpha: 0.7 };
+          P({ ...base, c: PNK }); P({ ...base, x: base.x + 3, y: base.y + 2, c: BLU }); });
+        drain(1800);
+      },
+      // the drums slip completely: a huge print in both inks slides apart as the paper jams
+      fallen({ x, y }) {
+        quake(3);
+        effect(2.6, (c, k, t) => {
+          const off = eo(k / 0.55) * 70 + Math.sin(t * 30) * 3 * (1 - k); c.globalAlpha = (k > 0.8 ? (1 - k) / 0.2 : Math.min(1, k * 8)) * 0.7;
+          two(c, (c2, col, j) => { c2.fillStyle = col; trace(c2, G.star(x, y, Math.min(170, innerWidth * 0.45), 96, 12, t * 0.3 * (j ? -1 : 1)), true); c2.moveTo(x + 78, y); c2.arc(x, y, 78, 0, TAU, true); c2.fill('evenodd'); }, [off, off * 0.45], [PNK, BLU], 0.6);   // a hole in the middle keeps the number readable
+        });
+        later(300, () => dotsP(x, y, 60, [3, 11], { g: 0.25, decay: 0.012 }));
+        later(1000, () => { dotsP(x - 90, y + 60, 25); dotsP(x + 90, y - 60, 25); sfx('thud'); quake(1); });
+        drain(2400);
+      },
+    };
   }
 
   /* ================= LETTERPRESS: pressed ornaments, fine engraving, a wax seal ================= */
@@ -1193,6 +1599,61 @@ const StreakFX = (() => {
         later(400, () => sfx('thud'));
         later(700, () => this.letterpress.fireworks({ x, y, p: 2 + p }));
         later(1000, () => { const W = innerWidth; for (let i = 0; i < 50 * p; i++) P({ kind: 'rect', x: rnd(0, W), y: rnd(-200, -10), vx: rnd(-0.5, 0.5), vy: rnd(1, 2.5), g: 0.03, drag: 0.99, wob: rnd(0, 6), s: rnd(2.5, 5), rot: rnd(0, 6), vr: rnd(-0.12, 0.12), c: pick(['#c9a24e', '#b8862e', '#e0c27a']), decay: 0.006 }); });
+      },
+    };
+    // ---- streaks lost on Letterpress: the plate cracks, the type spills, a mourning border, a broken seal, an obituary ----
+    const mourning = (x, y, dur = 2.1) => {
+      const fw = Math.min(150, innerWidth * 0.42), fh = 80;
+      effect(dur, (c, k) => {
+        const W = innerWidth, H = innerHeight, f = eo(Math.min(1, k / 0.5)), lerp = (a, b) => a + (b - a) * f, L0 = lerp(8, x - fw), R0 = lerp(W - 8, x + fw), T0 = lerp(8, y - fh), B0 = lerp(H - 8, y + fh);
+        c.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : Math.min(1, k * 6);
+        press(c, (c2, cl) => { c2.strokeStyle = cl; c2.fillStyle = cl; c2.lineWidth = 6; c2.strokeRect(L0, T0, R0 - L0, B0 - T0); c2.lineWidth = 1.2; c2.strokeRect(L0 + 9, T0 + 9, R0 - L0 - 18, B0 - T0 - 18);
+          for (const [px, py] of [[L0, T0], [R0, T0], [R0, B0], [L0, B0]]) { trace(c2, [[px, py - 10], [px + 10, py], [px, py + 10], [px - 10, py]], true); c2.fill(); } }, INK);
+      });
+      later(dur * 240, () => sfx('thud'));
+    };
+    // a red wax seal that cracks into three and falls
+    const sealBreak = (sx, sy, t0 = 0.55, dur = 2.3) => {
+      const R = 40, edge = G.arc(0, 0, R, 0, TAU, 28).map(([px, py], i) => { const s = i % 3 ? rnd(0.96, 1.05) : rnd(1.08, 1.17); return [px * s, py * s]; }), cuts = [0, 2.1, 4.2].map((a) => a + rnd(-0.25, 0.25));
+      const seal = (c) => {
+        c.fillStyle = 'rgba(60,10,15,.25)'; c.save(); c.translate(1, 3); trace(c, edge, true); c.fill(); c.restore();
+        c.fillStyle = '#9b2f35'; trace(c, edge, true); c.fill();
+        c.strokeStyle = '#6e1f26'; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, R * 0.68, 0, TAU); c.stroke(); c.strokeStyle = 'rgba(255,200,190,.3)'; c.lineWidth = 1; c.beginPath(); c.arc(-0.5, -1, R * 0.68 + 2, 0, TAU); c.stroke();
+        c.font = '800 30px "Fraunces", Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = 'rgba(255,200,190,.3)'; c.fillText('F', -1, 0); c.fillStyle = '#5e1820'; c.fillText('F', 0, 1.5);
+      };
+      bodies(cuts.map((a0, i) => { const a1 = i < 2 ? cuts[i + 1] : cuts[0] + TAU, mid = (a0 + a1) / 2; return { x: sx, y: sy, a0, a1, vx: Math.cos(mid) * 1.8, vy: -1 + Math.sin(mid) * 1.5, vr: rnd(-0.08, 0.08), g: 0.32, t0 }; }), dur, (c, b, k, t) => {
+        c.save(); c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, R * 1.3, b.a0, b.a1); c.closePath(); c.clip(); seal(c); c.restore();
+      }, { inn: 0.06 });
+      later(t0 * 1000, () => sfx('thud'));
+    };
+    L.letterpress = {
+      // the plate cracks: a crack pressed into the paper through the number, chips flying off it
+      crack({ x, y }) {
+        const Z = G.zig(x - 140, y + 2, x + 140, y - 4, 4, 0.3), m = Z[Math.floor(Z.length * 0.6)];
+        drawn([Z, G.zig(m[0], m[1], m[0] + rnd(10, 40), m[1] + 46, 3, 0.4)], { dur: 1.7, inn: 0.18, out: 0.3, stagger: 0.1, pen: inkLine(INK, 2.2) });
+        later(80, () => { for (let i = 0; i < 12; i++) { const a = rnd(Math.PI, TAU), v = rnd(1, 4); P({ kind: 'sq', x: x + rnd(-40, 40), y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c: INK, s: rnd(2, 3.5), rot: rnd(0, 6), vr: 0.2, g: 0.3, decay: 0.025, flat: true }); } });
+      },
+      // the forme gives way and its metal type spills out, letters back to front
+      glass({ x, y }) {
+        bodies(Array.from({ length: 16 }, () => { const a = rnd(-Math.PI * 0.9, -Math.PI * 0.1), v = rnd(3, 9); return { x: x + rnd(-50, 50), y: y + rnd(-10, 10), vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.4, rot: rnd(0, 6), vr: rnd(-0.2, 0.2), ch: pick('STREAKLOSTFLOW&?'.split('')), w: rnd(16, 22) }; }), 1.9, (c, b) => {
+          const w = b.w, h = w * 1.25; c.fillStyle = '#8d8a85'; c.fillRect(-w / 2, -h / 2, w, h); c.fillStyle = '#b5b1aa'; c.fillRect(-w / 2, -h / 2, w, 3); c.fillStyle = '#5d5a56'; c.fillRect(-w / 2, h * 0.25, w, 1.5);
+          c.scale(-1, 1); c.fillStyle = '#2e2a2b'; c.font = `800 ${w * 0.8}px "Fraunces", Georgia, serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(b.ch, 0, 1);
+        }, { floor: innerHeight - 24, bounce: 0.3, onHit: () => { if (Math.random() < 0.3) sfx('thud'); } });
+        drain(900);
+      },
+      // a black mourning border closes in from the edges of the page to frame it
+      implode({ x, y }) { mourning(x, y); later(1100, () => quake(1)); drain(1400); },
+      // a wax seal above it cracks into three and falls
+      ash({ x, y }) { sealBreak(x, y - 124); drain(1800); },
+      // an obituary: framed in black, "In memoriam" over it, a rule beneath, and the seal broken
+      fallen({ x, y }) {
+        quake(2); mourning(x, y, 2.7); sealBreak(x, y - 128, 1, 2.7);
+        effect(2.5, (c, k) => {
+          c.globalAlpha = env(k, 0.12, 0.8); c.textAlign = 'center'; c.textBaseline = 'middle';
+          press(c, (c2, cl) => { c2.fillStyle = cl; c2.strokeStyle = cl; c2.font = 'italic 600 19px "Fraunces", Georgia, serif'; c2.fillText('In memoriam', x, y - 52);
+            c2.lineWidth = 1.2; c2.beginPath(); c2.moveTo(x - 46, y + 62); c2.lineTo(x - 8, y + 62); c2.moveTo(x + 8, y + 62); c2.lineTo(x + 46, y + 62); c2.stroke(); trace(c2, [[x, y + 57], [x + 5, y + 62], [x, y + 67], [x - 5, y + 62]], true); c2.fill(); }, INK);
+        }, 0.6);
+        drain(2400);
       },
     };
   }
@@ -1302,6 +1763,72 @@ const StreakFX = (() => {
         later(1100, () => { const W = innerWidth; for (let i = 0; i < 90 * p; i++) later(rnd(0, 1000), () => P({ kind: 'sq', x: rnd(0, W), y: -10, vy: rnd(2, 5), vx: 0, s: rnd(3, 5), rot: 0.785, c: pick([GD, GD, CY, WH]), g: 0.02, drag: 1, decay: 0.007, glow: true })); });
       },
     };
+    // ---- streaks lost on Status: warnings, a broken shield, lost signal, a terminated process, a system failure ----
+    const panel = (c, L0, T0, w, h, cut = 12, fill = 'rgba(92,16,32,.35)', col = RD) => { c.fillStyle = fill; trace(c, [[L0 + cut, T0], [L0 + w, T0], [L0 + w, T0 + h - cut], [L0 + w - cut, T0 + h], [L0, T0 + h], [L0, T0 + cut]], true); c.fill(); c.strokeStyle = col; glowStroke(c, 1.6); };
+    L.status = {
+      names: { crack: 'Warning', glass: 'Shield broken', implode: 'Signal lost', ash: 'Streak terminated', fallen: 'System failure' },
+      // a red warning triangle flickers up over the number
+      crack({ x, y }) {
+        pop(x, y - 92, 1.6, (c, a, k, t) => {
+          c.globalCompositeOperation = 'lighter'; c.globalAlpha = a * (k < 0.3 && Math.floor(t * 14) % 2 ? 0.35 : 1); c.strokeStyle = RD; c.lineJoin = 'round';
+          trace(c, [[0, -26], [28, 22], [-28, 22]], true); glowStroke(c, 2.5); c.fillStyle = RD; c.font = '700 26px "Chakra Petch", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('!', 0, 7);
+        }, { inn: 0.1, from: 0.6, ease: eo });
+        slices(0.3, RD, 6); later(40, () => dia(x, y, 14, [RD, WH], [1, 4]));
+      },
+      // the hex shield round the number shows, cracks and breaks apart
+      glass({ x, y }) {
+        const hx6 = hex(x, y, 92, Math.PI / 6);
+        effect(0.5, (c, k) => { c.globalCompositeOperation = 'lighter'; c.globalAlpha = k < 0.5 ? 1 : (1 - k) * 2; c.strokeStyle = CY; trace(c, hx6, true); glowStroke(c, 2); c.strokeStyle = RD; trace(c, G.zig(x - 70, y - 40, x + 60, y + 50, 3, 0.4)); glowStroke(c, 1.5); });
+        later(420, () => {
+          bodies(hx6.slice(0, 6).map(([ax, ay], i) => { const [bx, by] = hx6[i + 1], mx = (ax + bx) / 2, my = (ay + by) / 2, a = Math.atan2(my - y, mx - x);
+            return { x: mx, y: my, len: Math.hypot(bx - ax, by - ay), rot: Math.atan2(by - ay, bx - ax), vx: Math.cos(a) * 3, vy: Math.sin(a) * 3 - 2, vr: rnd(-0.1, 0.1), g: 0.2 }; }), 1.4, (c, b) => {
+            c.globalCompositeOperation = 'lighter'; c.strokeStyle = CY; c.beginPath(); c.moveTo(-b.len / 2 + 4, 0); c.lineTo(b.len / 2 - 4, 0); glowStroke(c, 2); });
+          dia(x, y, 50, [CY, RD, WH], [2, 8], { g: 0.18 }); hexRing(x, y, 140, RD, 0.6); slices(0.35, RD, 8); quake(1);
+        });
+        drain(900);
+      },
+      // the signal meter loses its bars one by one while hex rings fall in on the number
+      implode({ x, y }) {
+        effect(2, (c, k) => {
+          const left = Math.max(0, 4 - Math.floor(k * 6)), bx = x - 26, by = y - 66; c.globalCompositeOperation = 'lighter'; c.globalAlpha = env(k, 0.05, 0.85);
+          for (let i = 0; i < 4; i++) { const h = 8 + i * 8, on = i < left; c.fillStyle = on ? (left <= 1 ? RD : CY) : 'rgba(94,194,255,.18)'; c.fillRect(bx + i * 14, by - h, 9, h); }
+          if (!left && k % 0.2 < 0.12) { c.fillStyle = RD; c.font = '600 11px "Chakra Petch", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('NO SIGNAL', x, by + 10); }
+        });
+        for (let i = 0; i < 4; i++) effect(1, (c, k) => { c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, k * 4) * (1 - k * 0.5); c.strokeStyle = i % 2 ? VI : CY; trace(c, hex(x, y, 6 + 320 * (1 - eo(k)), Math.PI / 6), true); glowStroke(c, 2); }, 0.2 + i * 0.2);
+        later(1400, () => { dia(x, y, 40, [CY, VI, WH], [2, 7]); slices(0.4, VI, 8); quake(2); });
+        drain(1400);
+      },
+      // a monitor window opens and the streak's meter drains from full to nothing, then the window shuts
+      ash({ x, y, n }) {
+        effect(2.3, (c, k) => {
+          const open = k < 0.12 ? eo(k / 0.12) : k > 0.86 ? 1 - eo((k - 0.86) / 0.14) : 1, w = Math.min(innerWidth - 30, 300) * open, h = 182 * Math.min(1, open * 1.3), L0 = x - w / 2, T0 = y - 72;
+          if (w < 4) return;
+          c.globalCompositeOperation = 'lighter'; panel(c, L0, T0, w, h);
+          const f = 1 - eo(Math.max(0, (k - 0.15) / 0.55)), mw = w - 24, mx = L0 + 12, my = T0 + h - 24;
+          c.fillStyle = RD; c.font = '600 11px "Chakra Petch", sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillText('STREAK MONITOR', L0 + 14, T0 + 14);
+          c.textAlign = 'right'; c.fillText(`${Math.round(n * f)} / ${n}`, L0 + w - 12, T0 + 14);
+          c.strokeStyle = RD; c.lineWidth = 1; c.strokeRect(mx, my, mw, 10); c.fillStyle = f > 0.3 ? GD : RD; c.fillRect(mx + 2, my + 2, Math.max(0, (mw - 4) * f), 6);
+        });
+        later(1300, () => slices(0.35, RD, 6));
+        drain(1800);
+      },
+      // red alert: the screen pulses red, error windows pile up, then the HUD shuts down with a sweep
+      fallen({ x, y }) {
+        const W = innerWidth, H = innerHeight;
+        quake(3);
+        effect(2.6, (c, k, t) => { const pulse = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2.4)), 2) * (1 - k); c.globalCompositeOperation = 'lighter'; c.globalAlpha = pulse * 0.4;
+          const g = c.createRadialGradient(x, y, 40, x, y, Math.max(W, H) * 0.8); g.addColorStop(0, 'rgba(255,94,126,0)'); g.addColorStop(1, RD); c.fillStyle = g; c.fillRect(0, 0, W, H); });
+        for (let i = 0; i < 6; i++) {
+          const wx = rnd(W * 0.25, W * 0.75), wy = i % 2 ? rnd(y + 95, Math.max(y + 100, H - 90)) : rnd(110, Math.max(115, y - 100)), code = `ERR 0x${Math.floor(rnd(4096, 65535)).toString(16).toUpperCase()}`;
+          pop(wx, wy, 2.3 - i * 0.15, (c, a) => { c.globalCompositeOperation = 'lighter'; c.globalAlpha = a; panel(c, -64, -22, 128, 44, 8);
+            c.fillStyle = RD; c.font = '600 11px "Chakra Petch", sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(code, -54, -8); c.fillStyle = WH; c.fillText('PROCESS FAILED', -54, 8); c.textAlign = 'right'; c.fillStyle = RD; c.fillText('×', 56, -8); },
+            { delay: 0.15 + i * 0.15, inn: 0.06, from: 0.3, ease: eo, out: 0.15 });
+          later(150 + i * 150, () => sfx('pop'));
+        }
+        later(1700, () => { sweep(0.8, RD); slices(0.5, RD, 12); });
+        drain(2400);
+      },
+    };
   }
 
   /* ================= LCD: real pixels, on the screen only, in steps ================= */
@@ -1407,6 +1934,57 @@ const StreakFX = (() => {
           if (s % 6 < 4) sprite(set, CROWN, g.cx, g.cy - 17, 1, 2);
           for (let i = 0; i < 4 + p; i++) { const st = (s - 4 - i * 4) % 14; if (st >= 0) burst(set, Math.round(g.GW * (0.16 + 0.68 * (i / (3 + p)))), g.cy + (i % 2 ? 16 : -26) + (i > 3 ? 30 : 0), st, 5); }
         });
+      },
+    };
+    // ---- streaks lost on LCD: pixels crack, scatter, are sucked in, drop like sand, and it's game over ----
+    const F35 = { G: ['XXX', 'X..', 'X.X', 'X.X', 'XXX'], A: ['.X.', 'X.X', 'XXX', 'X.X', 'X.X'], M: ['X.X', 'XXX', 'XXX', 'X.X', 'X.X'], E: ['XXX', 'X..', 'XX.', 'X..', 'XXX'],
+      O: ['XXX', 'X.X', 'X.X', 'X.X', 'XXX'], V: ['X.X', 'X.X', 'X.X', 'X.X', '.X.'], R: ['XX.', 'X.X', 'XX.', 'X.X', 'X.X'] };
+    const SKULL = ['.XXXXX.', 'XXXXXXX', 'X..X..X', 'X..X..X', 'XXX.XXX', '.XXXXX.', '.X.X.X.'];
+    L.lcd = {
+      // a crack of pixels steps out of the number to both edges
+      crack() {
+        const Z = G.zig(0, 0, 1, 0, 3, 0.5);
+        lcd(1.5, (s, set, g) => {
+          if (s > 13 && s % 2) return; const reach = Math.min(1, s / 6), half = g.GW / 2;
+          for (const side of [-1, 1]) for (let i = 1; i < Z.length; i++) { if (Z[i][0] > reach) break; const P0 = (p) => [g.cx + side * (7 + p[0] * half), g.cy + p[1] * half * 0.5]; const [ax, ay] = P0(Z[i - 1]), [bx, by] = P0(Z[i]); line(set, ax, ay, bx, by); }
+        });
+      },
+      // the screen flashes and a block of pixels flies apart and falls
+      glass() {
+        const px = Array.from({ length: 70 }, () => ({ x: rnd(-9, 9), y: rnd(-4, 4), vx: rnd(-1.6, 1.6), vy: rnd(-2.2, 0.2) }));
+        lcd(1.8, (s, set, g) => { if (s === 0) return 'invert'; const t = s - 1; for (const p of px) set(g.cx + p.x + p.vx * t, g.cy + p.y + p.vy * t + 0.18 * t * t, t > 14 ? 2 : 1); });
+        drain(900);
+      },
+      // pixels spiral in from all round and vanish into the number, which goes off with a flash
+      implode() {
+        const px = Array.from({ length: 160 }, () => ({ a: rnd(0, TAU), r: rnd(8, 60) }));
+        lcd(2, (s, set, g) => {
+          const t = s / 24; for (const p of px) { const r = p.r * Math.max(0, 1 - t * 1.3), a = p.a + t * 4; if (r >= 1) set(g.cx + Math.cos(a) * r, g.cy + Math.sin(a) * r * 0.8, r < 6 ? 1 : 2); }
+          if (s >= 19) burst(set, g.cx, g.cy, s - 19, 6);
+          if (s === 19) return 'invert';
+        });
+        drain(1400);
+      },
+      // the number's pixels drop to the bottom of the screen like sand and pile up
+      ash() {
+        const px = Array.from({ length: 120 }, () => ({ x: rnd(-14, 14), y: rnd(-4, 4), d: (rnd(0, 10) | 0), v: rnd(0.8, 1.6) })); let land;
+        lcd(2.4, (s, set, g) => {
+          if (!land) { const cols = {}; land = px.map((p) => { const cx = Math.round(g.cx + p.x); cols[cx] = (cols[cx] || 0) + 1; return [cx, g.GH - 1 - cols[cx]]; }); }
+          px.forEach((p, i) => { const t = Math.max(0, s - p.d), yy = Math.min(land[i][1], g.cy + p.y + t * t * 0.12 * p.v + t * 0.3); set(land[i][0], yy, yy >= land[i][1] ? 2 : 1); });
+        });
+        drain(1800);
+      },
+      // GAME OVER: the screen blinks, a skull, and the words spelt out a letter at a time
+      fallen() {
+        quake(1);
+        lcd(2.8, (s, set, g) => {
+          if (s < 3) return s % 2 ? undefined : 'invert';
+          if (s > 26 && s % 4 >= 2) return;
+          sprite(set, SKULL, g.cx, g.cy - 27, 1, 2);
+          const word = 'GAME OVER', shown = Math.min(word.length, s - 5);
+          for (let i = 0; i < shown; i++) if (F35[word[i]]) sprite(set, F35[word[i]], g.cx + (i - (word.length - 1) / 2) * 4, g.cy - 12);
+        });
+        drain(2400);
       },
     };
   }
@@ -1520,6 +2098,61 @@ const StreakFX = (() => {
         later(900, () => this.cork.fireworks({ x, y, p: 1 + p }));
       },
     };
+    // ---- streaks lost on Cork: pins pop, notes tear and fall, the string winds up and snaps ----
+    const note = (w) => [[-w / 2, 0], [w / 2, 0], [w / 2, w], [-w / 2, w]];
+    const scrawl = (c, text, x0, y0, px = 18) => { c.fillStyle = 'rgba(42,36,24,.8)'; c.font = `700 ${px}px "Shantell Sans", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, x0, y0); };
+    const pinsOff = (pts, t0) => bodies(pts.map(([px, py]) => ({ x: px, y: py, vx: rnd(-3, 3), vy: rnd(-7, -4), g: 0.38, vr: 0.3, t0 })), 1.6, (c, b, k, t) => { if (t >= t0) pin(c, 0, 0, '#d2452f', 6); });
+    const ball = (c, r) => { paper(c, G.arc(0, 0, r, 0, TAU, 24), YARN, 'rgba(80,20,10,.7)'); c.strokeStyle = 'rgba(80,20,10,.55)'; c.lineWidth = 1.2; for (let i = 0; i < 5; i++) { c.beginPath(); c.ellipse(0, 0, r * 0.95, r * (0.25 + i * 0.15), i * 0.6, 0, TAU); c.stroke(); } };
+    L.cork = {
+      // the pin pops out of the note with the streak on it, and the note falls off the board
+      crack({ x, y, n }) {
+        const w = 70, nx = Math.min(x + 96, innerWidth - w / 2 - 8), ny = y - 104;
+        bodies([{ x: nx, y: ny, g: 0.25, t0: 0.35, vr: 0.05, rot: 0.06, wob: 2, drag: 0.985 }], 1.7, (c, b, k, t) => { paper(c, note(w), PAPERS[0]); scrawl(c, `×${n}`, 0, w * 0.58); if (t < 0.35) pin(c, 0, 9, '#d2452f', 6); }, { inn: 0.05 });
+        pinsOff([[nx, ny + 9]], 0.35);
+      },
+      // a note with the streak on it tears in two, and the halves fall apart
+      glass({ x, y, n }) {
+        const w = 96, top = Math.max(70, y - 160), tear = Array.from({ length: 9 }, (_, i) => [rnd(-6, 6), (w * i) / 8]);
+        const half = (s) => [[s * w / 2, 0], ...tear, [s * w / 2, w]];
+        bodies([{ x, y: top, pts: half(-1), vx: -1.8, vy: -1, vr: -0.06, t0: 0.3, g: 0.33 }, { x, y: top, pts: half(1), vx: 1.6, vy: -1.2, vr: 0.07, t0: 0.3, g: 0.33 }], 1.9, (c, b) => {
+          paper(c, b.pts, PAPERS[2]); c.save(); trace(c, b.pts, true); c.clip(); scrawl(c, `×${n}`, 0, w * 0.55, 26); c.restore();
+        }, { inn: 0.04 });
+        pinsOff([[x - w / 2 + 10, top + 9], [x + w / 2 - 10, top + 9]], 0.3);
+        later(300, () => confetti(x, top + w / 2, 10, [1, 4], false));
+        drain(900);
+      },
+      // the red string is wound in to the number into a ball, which drops and rolls away
+      implode({ x, y }) {
+        const rev = mk(G.spiral(x, y, Math.min(innerWidth * 0.45, 170), 6, rnd(0, 6), 3.2, 160, 0.8).reverse());
+        effect(1.3, (c, k) => {
+          const f = eo(k / 0.85); c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2.2; c.lineCap = 'round'; trace(c, sub(rev, 1 - f)); c.stroke(); c.restore();
+          c.translate(x, y); ball(c, 6 + 22 * f);
+        });
+        later(1300, () => bodies([{ x, y, vx: 2.4, vy: -2, g: 0.45, vr: 0.12, r: 28 }], 1.4, (c) => ball(c, 28), { floor: innerHeight - 40, bounce: 0.45, onHit: () => { sfx('thud'); quake(1); } }));
+        drain(1400);
+      },
+      // one by one every note on the board loses its pin and falls
+      ash() {
+        const W = innerWidth, H = innerHeight;
+        bodies(Array.from({ length: 7 }, (_, i) => ({ x: W * (0.12 + 0.76 * (i / 6)) + rnd(-10, 10), y: i % 2 ? rnd(H * 0.6, H * 0.72) : rnd(100, 160), w: rnd(48, 62), col: PAPERS[i % PAPERS.length], rot: rnd(-0.15, 0.15), t0: 0.15 + i * 0.18, vr: rnd(-0.05, 0.05), wob: rnd(0, 6), g: 0.2, drag: 0.98 })),
+          2.4, (c, b, k, t) => { paper(c, note(b.w), b.col); c.strokeStyle = 'rgba(42,36,24,.35)'; c.lineWidth = 1.4; c.beginPath(); for (let j = 1; j < 4; j++) { c.moveTo(-b.w * 0.32, b.w * 0.2 * j + 6); c.lineTo(b.w * (0.32 - j * 0.06), b.w * 0.2 * j + 6); } c.stroke(); if (t < b.t0) pin(c, 0, 8, '#2a6bb8', 6); }, { inn: 0.06 });
+        for (let i = 0; i < 7; i++) later(150 + i * 180, () => { if (i % 2 === 0) sfx('pop'); });
+        drain(1800);
+      },
+      // the string across the board snaps, both ends swing down, every note falls, and the crumpled balls come in
+      fallen({ x, y }) {
+        const W = innerWidth, sy = Math.max(80, y - 140), Lw = W / 2 - 14;
+        quake(2); this.cork.ash({ x, y });
+        effect(2.4, (c, k, t) => {
+          const tt = Math.max(0, t - 0.25), th = t < 0.25 ? 0 : Math.PI / 2 - (Math.PI / 2) * Math.cos(tt * 5) * Math.exp(-tt * 2.2); c.globalAlpha = k > 0.85 ? (1 - k) / 0.15 : 1;
+          for (const s of [-1, 1]) { const ax = s < 0 ? 14 : W - 14, ex = ax - s * Math.cos(th) * Lw, ey = sy + Math.sin(th) * Lw;
+            c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2.2; c.beginPath(); c.moveTo(ax, sy); c.quadraticCurveTo((ax + ex) / 2, (sy + ey) / 2 + 14 * Math.cos(th), ex, ey); c.stroke(); c.restore(); pin(c, ax, sy, '#f7c948', 7); }
+        });
+        later(250, () => sfx('pop'));
+        later(600, () => S.cork.meteors.call(S, { p: 1 }));
+        drain(2400);
+      },
+    };
   }
 
   return {
@@ -1530,6 +2163,15 @@ const StreakFX = (() => {
       set[kind].call(S, { x, y, p: power });
       return true;
     },
+    // the theme's own show for a lost streak (crack 5+, glass 10+, implode 20+, ash 35+, fallen 50+); false means Classic's
+    lose(kind, n, x, y) {
+      const theme = document.documentElement.dataset.theme, set = theme && L[theme];
+      if (!set || !set[kind]) return false;
+      set[kind].call(L, { x, y, n });
+      return true;
+    },
+    // the theme's own words for that moment, if it has them (Terminal's "Segmentation fault", Status's "System failure")
+    lostName(kind) { const set = L[document.documentElement.dataset.theme]; return (set && set.names && set.names[kind]) || ''; },
     themes: Object.keys(S),
     kinds: ['comet', 'fireworks', 'lightning', 'supernova', 'galaxy', 'aurora', 'inferno', 'storm', 'meteors', 'legend'],
   };

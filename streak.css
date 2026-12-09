@@ -146,3 +146,68 @@ html[data-theme=status] body.legend .card:not(.next) { border-color: #ffc85e; an
 @keyframes sBlaze { 0%, 100% { box-shadow: 0 0 0 1px rgba(108,242,194,.3), 0 0 30px rgba(108,242,194,.6), inset 0 0 50px rgba(108,242,194,.15); } 50% { box-shadow: 0 0 0 1px rgba(108,242,194,.2), 0 0 14px rgba(108,242,194,.35), inset 0 0 30px rgba(108,242,194,.1); } }
 @keyframes sLegend { 0%, 100% { box-shadow: 0 0 0 1px rgba(255,200,94,.35), 0 0 34px rgba(255,200,94,.65), inset 0 0 50px rgba(255,200,94,.16); } 50% { box-shadow: 0 0 0 1px rgba(255,200,94,.2), 0 0 16px rgba(255,200,94,.4), inset 0 0 30px rgba(255,200,94,.1); } }
 @media (prefers-reduced-motion: reduce) { html[data-theme] body:is(.blaze, .legend) .card:not(.next) { animation: none; } }
+
+/* ---------- a lost streak (the "×12 STREAK BROKEN" that cracks and falls, see comboBreak) ----------
+   In the themes it sits just under the effects canvas, so a show can strike it out, scribble over it, wipe it off the board
+   or switch the screen off over it (streak.js). The number and caption take the theme's own type: --lc and --lcc are their
+   colours, --lhot the colour a burnt-out number glows before it cools. */
+html[data-theme] #lost { z-index: 29; }
+html[data-theme] #lost.go[class] .num b { color: var(--lc, var(--text)); text-shadow: var(--lsh, none); }
+html[data-theme] #lost.go[class] small { color: var(--lcc, var(--again)); text-shadow: var(--lcsh, none); }
+html[data-theme] #lost.l-ash.go .num b { animation: burnT 2.2s ease-in both; }
+@keyframes burnT { 0%, 18% { color: var(--lhot, var(--lc)); } 60% { color: var(--lc); filter: none; transform: none; opacity: 1; } 100% { color: var(--lc); filter: blur(4px); transform: translateY(40px) scaleY(.6); opacity: 0; } }
+html[data-theme] #lost.l-fallen.go .num b { animation: piece2 2.6s cubic-bezier(.55,0,.85,.5) both; }
+
+html[data-theme=paper] #lost { --lc: #1d2740; --lcc: #c2412d; --lhot: #c2412d; }
+html[data-theme=paper] #lost .num b { font-family: "Newsreader", Georgia, serif; font-style: italic; font-weight: 700; }
+html[data-theme=paper] #lost small { font-family: "Courier Prime", monospace; font-weight: 700; }
+
+html[data-theme=print] #lost { --lc: #111; --lsh: 4px 4px 0 #e2341d; --lcc: #fff; --lhot: #e2341d; }
+html[data-theme=print] #lost small { background: #111; padding: 3px 9px 2px; font-weight: 800; font-stretch: 110%; }
+
+html[data-theme=terminal] #lost { --lc: #ff5f4a; --lsh: 0 0 14px rgba(255,95,74,.7); --lcc: #eadfc8; --lhot: #fff3da; }
+html[data-theme=terminal] #lost .num b { font-family: "IBM Plex Mono", monospace; font-weight: 700; letter-spacing: -.04em; }
+html[data-theme=terminal] #lost small { font-family: "IBM Plex Mono", monospace; font-weight: 500; letter-spacing: .1em; }
+html[data-theme=terminal] #lost small::before { content: "> "; color: #ff5f4a; }
+html[data-theme=terminal] #lost small::after { content: "_"; color: #ff5f4a; animation: tCursor .5s steps(1) infinite; }
+
+html[data-theme=graphite] #lost { --lc: #e8e8e6; --lcc: #f07858; --lhot: #f07858; }
+html[data-theme=graphite] #lost .num b { font-family: "IBM Plex Sans", system-ui, sans-serif; font-weight: 300; letter-spacing: -.03em; }
+html[data-theme=graphite] #lost small { font-family: "IBM Plex Sans", system-ui, sans-serif; font-weight: 500; font-size: 13px; letter-spacing: .3em; }
+
+html[data-theme=chalk] #lost { --lc: #f49ab0; --lcc: #eeede6; --lhot: #f6b26b; --lsh: 0 0 1px rgba(255,255,255,.5), 1px 1px 0 rgba(255,255,255,.12), -1px 0 2px rgba(255,255,255,.1); }
+html[data-theme=chalk] #lost::before { background: radial-gradient(closest-side, rgba(31,51,41,.82), rgba(31,51,41,.4) 60%, transparent); }
+html[data-theme=chalk] #lost .num b { font-family: "Patrick Hand", cursive; font-weight: 400; font-size: 58px; letter-spacing: 0; }
+html[data-theme=chalk] #lost small { font-family: "Patrick Hand", cursive; font-weight: 400; font-size: 18px; letter-spacing: .14em; }
+
+html[data-theme=blueprint] #lost { --lc: #fff; --lcc: #ff9d6c; --lhot: #ffd38a; }
+html[data-theme=blueprint] #lost::before { background: radial-gradient(closest-side, rgba(22,58,107,.9), rgba(22,58,107,.5) 60%, transparent); }
+html[data-theme=blueprint] #lost .num b { font-family: "Archivo", sans-serif; font-stretch: 80%; font-weight: 600; letter-spacing: .02em; }
+html[data-theme=blueprint] #lost small { font-family: "IBM Plex Mono", monospace; font-weight: 500; font-size: 13px; letter-spacing: .2em; }
+
+html[data-theme=riso] #lost { --lc: #c8157f; --lsh: 3px 2px 0 rgba(0,120,191,.7); --lcc: #0a4a9e; --lhot: #ff48b0; }
+html[data-theme=riso] #lost .num b { font-family: "Archivo", sans-serif; font-weight: 900; font-stretch: 105%; }
+html[data-theme=riso] #lost small { font-family: "Archivo", sans-serif; font-weight: 800; }
+
+html[data-theme=letterpress] #lost { --lc: #2e2a2b; --lcc: #8c2f39; --lhot: #8c2f39; --lsh: 0 1px 0 rgba(255,255,255,.85), 0 -1px 0 rgba(0,0,0,.22); --lcsh: 0 1px 0 rgba(255,255,255,.8); }
+html[data-theme=letterpress] #lost .num b { font-family: "Fraunces", Georgia, serif; font-weight: 800; letter-spacing: -.01em; }
+html[data-theme=letterpress] #lost small { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-spacing: .26em; }
+
+html[data-theme=status] #lost { --lc: #ffe3ea; --lsh: 0 0 10px rgba(255,94,126,.9), 0 0 26px rgba(255,94,126,.5); --lcc: #ff5e7e; --lcsh: 0 0 8px rgba(255,94,126,.8); --lhot: #ffc85e; }
+html[data-theme=status] #lost::before { background: radial-gradient(closest-side, rgba(4,7,15,.85), rgba(4,7,15,.45) 60%, transparent); }
+html[data-theme=status] #lost .num b { font-family: "Chakra Petch", sans-serif; font-weight: 700; font-style: italic; }
+html[data-theme=status] #lost small { font-family: "Chakra Petch", sans-serif; font-weight: 600; }
+html[data-theme=status] #lost small::before { content: "[ "; } html[data-theme=status] #lost small::after { content: " ]"; }
+
+/* LCD: pixel type in the screen's one ink, moving in steps like everything else on it */
+html[data-theme=lcd] #lost { --lc: #1e3412; --lcc: #1e3412; --lhot: #1e3412; }
+html[data-theme=lcd] #lost::before { background: radial-gradient(closest-side, #9bb43a 70%, rgba(155,180,58,0)); }
+html[data-theme=lcd] #lost .num b { font-family: "Silkscreen", monospace; font-weight: 700; font-size: 44px; letter-spacing: 0; }
+html[data-theme=lcd] #lost small { font-family: "Silkscreen", monospace; font-weight: 400; font-size: 13px; letter-spacing: .08em; }
+html[data-theme=lcd] #lost.go, html[data-theme=lcd] #lost.go small, html[data-theme=lcd] #lost.go[class] .num b { animation-timing-function: steps(6, end); }
+
+html[data-theme=cork] #lost { --lc: #2a2418; --lcc: #d2452f; --lhot: #d2452f; }
+html[data-theme=cork] #lost .num b { font-family: "Shantell Sans", sans-serif; font-weight: 700; letter-spacing: -.01em; }
+html[data-theme=cork] #lost small { font-family: "Shantell Sans", sans-serif; font-weight: 700; letter-spacing: .14em; }
+
+@media (prefers-reduced-motion: reduce) { html[data-theme] #lost.go[class] .num b { animation: none; } }
