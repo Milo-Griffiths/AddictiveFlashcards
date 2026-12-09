@@ -931,3 +931,8 @@ html[data-theme=cork] .ld b { border-radius: 1px; background: #fde98b; box-shado
 html[data-theme=cork] .ld.sm b { background: #d2452f; box-shadow: none; }
 html[data-theme=cork] .ld b::after { display: none; }
 html[data-theme=cork] .ldTxt, html[data-theme=cork] .ldCnt { color: #3e2c18; }
+/* the small bar on the done screen sits on the bezel / the cork, not on a sheet */
+html[data-theme=lcd] #dLoad { color: #9aa092; font-family: "Silkscreen", monospace; font-size: 11px; }
+html[data-theme=lcd] #dLoad .ld.sm { background: #1d1f1c; }
+html[data-theme=lcd] #dLoad .ld.sm b { background-color: #9bb43a; background-image: linear-gradient(90deg, transparent 4px, #1d1f1c 4px 5px); }
+html[data-theme=cork] #dLoad { color: #3e2c18; }
