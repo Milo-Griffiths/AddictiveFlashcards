@@ -812,6 +812,10 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
 function render(force, arrive) {
   const stage = $('#stage');
   const v = view(), now = Date.now();
+  // Rebuilding the stage (a background sync finishing, the new day's cards arriving at 4am) must not turn
+  // a card you've already flipped back to its question: if the same card stays on top, keep it revealed.
+  const prev = cur, wasRevealed = !!(curEl && curEl.isConnected && curEl.classList.contains('revealed'));
+  const scrolled = wasRevealed ? curEl.querySelector('.body').scrollTop : 0;
   let ready = v.filter((c) => !c.notBefore || c.notBefore <= now);
   if (!ready.length) ready = v.filter((c) => c.notBefore <= now + 20 * 60e3).sort((a, b) => a.notBefore - b.notBefore);
   if (force || !cur) { const was = cur; cur = ready[0] || null; if (cur !== was) { shownAt = Date.now(); tone++; } }
@@ -832,7 +836,10 @@ function render(force, arrive) {
     c.classList.add('arrive');
     setTimeout(() => c.classList.remove('arrive'), 800);   // after the shine has crossed
   }
-  fit(curEl);
+  if (wasRevealed && cur === prev && !arrive) {
+    curEl.classList.add('revealed'); revealedUI(curEl, cur);   // revealedUI ends with fit()
+    curEl.querySelector('.body').scrollTop = scrolled;
+  } else fit(curEl);
   $('#hint').hidden = LS.get('hinted', false);
   updateBar(); setStatus();
 }
