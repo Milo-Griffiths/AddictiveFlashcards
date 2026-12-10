@@ -426,6 +426,20 @@ const Local = (() => {
       if (changed.length) await write((s) => { for (const n of changed) s('notes').put(n); }, ['notes']);
       return null;
     },
+    // Only the note's text changes: its cards keep their schedule and history.
+    updateNoteFields: async ({ note }) => {
+      const n = note && col.notes.get(+note.id);
+      if (!n) throw new Error('note was not found');
+      const names = (col.models[n.mid] || { flds: [] }).flds, flds = n.flds.slice();
+      for (const [k, v] of Object.entries(note.fields || {})) {
+        const i = names.indexOf(k);
+        if (i < 0) throw new Error(`field ${k} was not found`);
+        flds[i] = String(v);
+      }
+      n.flds = flds;
+      await write((s) => s('notes').put(n), ['notes']);
+      return null;
+    },
     removeTags: async ({ notes, tags }) => {
       const drop = new Set(tagsOf(tags).map((t) => t.toLowerCase())), changed = [];
       for (const id of notes || []) { const n = col.notes.get(+id); if (!n) continue; n.tags = n.tags.filter((x) => !drop.has(x.toLowerCase())); changed.push(n); }

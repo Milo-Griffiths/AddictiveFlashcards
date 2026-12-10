@@ -215,6 +215,21 @@
   </div>
 </div>
 
+<div id="edit" hidden>
+  <div class="scrim"></div>
+  <form class="panel" autocomplete="off" onsubmit="return false">
+    <div class="grab"></div>
+    <div class="head"><div><small id="edWhere"></small><h2>Edit card</h2></div><button id="edClose" class="icon" type="button" aria-label="Close without saving">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div id="edFields"></div>
+    <p id="edMsg" class="muted" hidden></p>
+    <div class="edBtns">
+      <button id="edHtml" class="ghost" type="button" aria-pressed="false">HTML</button>
+      <button id="edSave" class="primary" type="button">Save</button>
+    </div>
+  </form>
+</div>
+
 <div id="zoom" hidden>
   <div class="zscrim"></div>
   <div class="zbox"></div>
