@@ -467,6 +467,13 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
   overflow-wrap: break-word;
 }
 code .nb { white-space: nowrap; }
+/* maths in card text (formatMath): a sum's limits stacked over and under the sign; short bracketed expressions kept whole */
+.mnb { white-space: nowrap; }
+.lim { display: inline-grid; grid-template-areas: "up" "op" "lo"; justify-items: center; vertical-align: middle; line-height: 1; margin: 0 .08em; }
+.lim .op { grid-area: op; font-size: 1.25em; line-height: .95; }
+.lim .lo, .lim .up { font-size: .55em; line-height: 1.1; white-space: nowrap; }
+.lim .lo { grid-area: lo; } .lim .up { grid-area: up; }
+.lim .up:empty, .lim .lo:empty { display: none; }
 .card pre.code, #exCard pre.code {
   display: block; width: fit-content; max-width: 100%; margin: .3em auto; text-align: left;
   font: .66em/1.5 ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--line);
@@ -931,6 +938,9 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 /* every tappable word ends in a small raised dot in its own colour, like a footnote mark, so it reads as "more here" in any theme */
 .gl-nw { white-space: nowrap; }
 .gl.gl-end .gl-nw::after, [data-note] .gl-nw::after, [data-note]:not(:has(.gl-nw))::after { content: ''; display: inline-block; width: .3em; height: .3em; margin-left: .1em; border-radius: 50%; background: currentColor; vertical-align: .55em; pointer-events: none; }
+/* a note on a formula: dotted underline under the sign and terms (a raised dot would read as an exponent) */
+.gl-m { text-decoration: underline dotted; text-decoration-thickness: max(1.5px, .07em); text-underline-offset: .22em; }
+.lim .gl-m { text-decoration: none; }
 .gl.gl-on, [data-note].gl-on { background: rgba(var(--accent-rgb),.18); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),.18); }
 #gloss {
   position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;

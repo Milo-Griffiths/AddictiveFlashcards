@@ -233,6 +233,14 @@ const Interact = (() => {
     const nw = document.createElement('span'); nw.className = 'gl-nw';
     piece.replaceWith(nw); nw.appendChild(piece);
   }
+  // Unicode sub/superscripts (ᵢ₌₁, ⁿ) and their plain letters, one for one, so a note written as "Σᵢ₌₁ⁿ i" still
+  // finds a sum whose limits the app has set as real small text (formatMath in app.js)
+  const SUB = '₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₔₕₖₗₘₙₚₛₜᵢᵣᵤᵥⱼ', SUB_P = '0123456789+−=()aeoxəhklmnpstiruvj';
+  const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ', SUP_P = '0123456789+−=()niabcdefghjklmoprstuvwxyz';
+  const SCRIPT = new RegExp(`[${SUB}${SUP}]`, 'g');
+  const unscript = (s) => s.replace(SCRIPT, (ch) => { const i = SUB.indexOf(ch); return i >= 0 ? SUB_P[i] : SUP_P[SUP.indexOf(ch)]; });
+  // a note on a formula gets a dotted underline, not the raised dot, which would read as an exponent
+  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
   function gloss(root, list) {
     if (root) root.querySelectorAll('[data-note]').forEach(tailDot);
     if (!root || !Array.isArray(list) || !list.length) return;
@@ -243,7 +251,7 @@ const Interact = (() => {
       while (tw.nextNode()) nodes.push(tw.currentNode);
       let full = '';
       const at = nodes.map((n) => { const s = full.length; full += n.data; return s; });
-      const norm = (s) => s.replace(/\u00a0/g, ' ');
+      const norm = (s) => unscript(s.replace(/\u00a0/g, ' '));
       const hay = norm(full), needle = norm(text), W = /[A-Za-z0-9_]/;
       // whole words only: tr must not light up inside string
       const whole = (i) => (!W.test(needle[0]) || !W.test(hay[i - 1] || '')) && (!W.test(needle[needle.length - 1]) || !W.test(hay[i + needle.length] || ''));
@@ -254,6 +262,7 @@ const Interact = (() => {
       if (idx < 0) return;
       const id = root.__notes.push(note) - 1, end = idx + text.length;
       let last = null;
+      const math = isMath(text) && !nodes.some((n, j) => at[j] < end && at[j] + n.data.length > idx && n.parentElement.closest('code, pre'));
       nodes.forEach((n, j) => {
         const s = at[j], e = s + n.data.length;
         if (e <= idx || s >= end) return;
@@ -261,10 +270,10 @@ const Interact = (() => {
         if (idx > s) mid = mid.splitText(idx - s);
         if (end < e) mid.splitText(end - Math.max(s, idx));
         const span = document.createElement('span');
-        span.className = 'gl'; span.dataset.gl = id;
+        span.className = math ? 'gl gl-m' : 'gl'; span.dataset.gl = id;
         mid.replaceWith(span); span.appendChild(mid); last = span;
       });
-      if (last) { last.classList.add('gl-end'); tailDot(last); }   // the note's dot goes after its last piece only
+      if (last && !math) { last.classList.add('gl-end'); tailDot(last); }   // the note's dot goes after its last piece only
     });
   }
   let bub = null, bubFor = null;
@@ -330,5 +339,5 @@ const Interact = (() => {
   const firstStepper = (root) => [...(root ? root.querySelectorAll('svg, [data-steps]') : [])].find((el) => el.__st);
   const hasAny = (html) => /data-(step|steps|in|note)\b/.test(html || '');
 
-  return { setup, gloss, note, hideNote, toggle, go, zoomed, unzoom, zoomStep, firstStepper, hasAny, ev, compile };
+  return { setup, gloss, note, hideNote, toggle, go, zoomed, unzoom, zoomStep, firstStepper, hasAny, ev, compile, unscript, SUB, SUP };
 })();
