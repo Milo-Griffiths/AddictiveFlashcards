@@ -96,13 +96,13 @@ html[data-theme=paper] #toast { background: var(--ink); color: #f5efe2; border: 
 html[data-theme=paper] .hl-k { color: #a3367a; } html[data-theme=paper] .hl-t { color: #2f5d9a; } html[data-theme=paper] .hl-f { color: #8a5a00; }
 html[data-theme=paper] .hl-s { color: #3d7a4f; } html[data-theme=paper] .hl-n { color: #b8501f; } html[data-theme=paper] .hl-p { color: #6a4bb0; } html[data-theme=paper] .hl-o { color: #a3367a; }
 /* sheets are a stack of loose leaf */
-html[data-theme=paper] #sheet .panel, html[data-theme=paper] #ex .panel, html[data-theme=paper] #topics .panel, html[data-theme=paper] #report .panel, html[data-theme=paper] #stPanel {
+html[data-theme=paper] #sheet .panel, html[data-theme=paper] #ex .panel, html[data-theme=paper] #topics .panel, html[data-theme=paper] #report .panel, html[data-theme=paper] #edit .panel, html[data-theme=paper] #stPanel {
   background: var(--grain), var(--card); border: 0; border-radius: 4px 4px 0 0; box-shadow: 0 -10px 30px -10px rgba(60,45,20,.35);
 }
 html[data-theme=paper] #ex .head, html[data-theme=paper] #stats .head { background: var(--card); }
 html[data-theme=paper] h2, html[data-theme=paper] #done .big, html[data-theme=paper] #load .big { font-family: "Newsreader", Georgia, serif; font-weight: 600; letter-spacing: -.01em; }
-html[data-theme=paper] #sheet input:not([type=checkbox]), html[data-theme=paper] #sheet select { padding-left: 0; }
-html[data-theme=paper] #sheet input:not([type=checkbox]), html[data-theme=paper] #sheet select, html[data-theme=paper] .chip, html[data-theme=paper] .seg button,
+html[data-theme=paper] #sheet input:not([type=checkbox]), html[data-theme=paper] #edit .fld, html[data-theme=paper] #sheet select { padding-left: 0; }
+html[data-theme=paper] #sheet input:not([type=checkbox]), html[data-theme=paper] #edit .fld, html[data-theme=paper] #sheet select, html[data-theme=paper] .chip, html[data-theme=paper] .seg button,
 html[data-theme=paper] #search, html[data-theme=paper] .sres, html[data-theme=paper] .repopt, html[data-theme=paper] .hrow, html[data-theme=paper] #exCard, html[data-theme=paper] .lec {
   background: transparent; border: 0; border-bottom: 1.5px solid var(--line); border-radius: 0;
 }
@@ -166,7 +166,7 @@ html[data-theme=print] .card .foot { padding: 0 24px 16px; color: #111; font-siz
 html[data-theme=print] .card .foot .tag { background: none; border-radius: 0; padding: 0; border-top: 2px solid #111; padding-top: 4px; }
 html[data-theme=print] .card .exb { align-self: flex-start; margin-left: 24px; border-radius: 0; background: none; border: 2px solid #111; color: #111; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; font-weight: 800; }
 html[data-theme=print] #toast { background: #111; color: #fff; border: 0; border-radius: 0; font-weight: 600; }
-html[data-theme=print] #sheet .panel, html[data-theme=print] #ex .panel, html[data-theme=print] #topics .panel, html[data-theme=print] #report .panel, html[data-theme=print] #stPanel {
+html[data-theme=print] #sheet .panel, html[data-theme=print] #ex .panel, html[data-theme=print] #topics .panel, html[data-theme=print] #report .panel, html[data-theme=print] #edit .panel, html[data-theme=print] #stPanel {
   background: var(--card); border: 0; border-top: 3px solid #111; border-radius: 0;
 }
 html[data-theme=print] #ex .head, html[data-theme=print] #stats .head { background: var(--card); }
@@ -174,7 +174,7 @@ html[data-theme=print] .grab { border-radius: 0; background: #111; height: 3px; 
 html[data-theme=print] h2, html[data-theme=print] #done .big, html[data-theme=print] #load .big { font-weight: 850; font-stretch: 112%; text-transform: uppercase; letter-spacing: -.01em; }
 html[data-theme=print] .primary { background: #111; color: #fff; border-radius: 0; text-transform: uppercase; letter-spacing: .04em; font-weight: 800; }
 html[data-theme=print] .ghost { border: 2px solid #111; border-radius: 0; text-transform: uppercase; letter-spacing: .04em; font-weight: 800; }
-html[data-theme=print] #sheet input:not([type=checkbox]), html[data-theme=print] #sheet select, html[data-theme=print] .chip, html[data-theme=print] .seg button,
+html[data-theme=print] #sheet input:not([type=checkbox]), html[data-theme=print] #edit .fld, html[data-theme=print] #sheet select, html[data-theme=print] .chip, html[data-theme=print] .seg button,
 html[data-theme=print] #search, html[data-theme=print] .sres, html[data-theme=print] .repopt, html[data-theme=print] .hrow, html[data-theme=print] #exCard, html[data-theme=print] .lec,
 html[data-theme=print] .st-sec, html[data-theme=print] .tile { border-radius: 0; border: 2px solid #111; background: var(--card); }
 html[data-theme=print] .hl-k { color: #ff6b8a; } html[data-theme=print] .hl-t { color: #7fb4ff; } html[data-theme=print] .hl-f { color: #ffd75e; }
@@ -222,9 +222,9 @@ html[data-theme=terminal] .card .foot .tag { background: none; padding: 0; borde
 html[data-theme=terminal] .card .foot .tag::before { content: "#"; color: var(--accent); }
 html[data-theme=terminal] .card .exb { border-radius: 0; background: none; border: 1px solid var(--accent); font-weight: 500; }
 html[data-theme=terminal] #toast { border-radius: 0; background: var(--bg); border-color: var(--accent); color: var(--accent); }
-html[data-theme=terminal] #sheet .panel, html[data-theme=terminal] #ex .panel, html[data-theme=terminal] #topics .panel, html[data-theme=terminal] #report .panel, html[data-theme=terminal] #stPanel { border-radius: 0; border: 0; border-top: 1px solid var(--accent); }
+html[data-theme=terminal] #sheet .panel, html[data-theme=terminal] #ex .panel, html[data-theme=terminal] #topics .panel, html[data-theme=terminal] #report .panel, html[data-theme=terminal] #edit .panel, html[data-theme=terminal] #stPanel { border-radius: 0; border: 0; border-top: 1px solid var(--accent); }
 html[data-theme=terminal] .grab { border-radius: 0; }
-html[data-theme=terminal] #sheet input:not([type=checkbox]), html[data-theme=terminal] #sheet select, html[data-theme=terminal] .chip, html[data-theme=terminal] .seg button, html[data-theme=terminal] #search,
+html[data-theme=terminal] #sheet input:not([type=checkbox]), html[data-theme=terminal] #edit .fld, html[data-theme=terminal] #sheet select, html[data-theme=terminal] .chip, html[data-theme=terminal] .seg button, html[data-theme=terminal] #search,
 html[data-theme=terminal] .sres, html[data-theme=terminal] .repopt, html[data-theme=terminal] .hrow, html[data-theme=terminal] #exCard, html[data-theme=terminal] .lec, html[data-theme=terminal] .st-sec, html[data-theme=terminal] .tile,
 html[data-theme=terminal] .primary, html[data-theme=terminal] .ghost, html[data-theme=terminal] .mistakes { border-radius: 0; }
 html[data-theme=terminal] .primary { background: var(--accent); color: #140f00; }
@@ -262,10 +262,10 @@ html[data-theme=graphite] .card b, html[data-theme=graphite] .card strong { colo
 html[data-theme=graphite] .card .foot .tag { background: none; padding: 0; }
 html[data-theme=graphite] .card .exb { border-radius: 8px; background: var(--card2); border: 0; color: var(--text); font-weight: 500; }
 html[data-theme=graphite] #toast { border-radius: 8px; border: 0; }
-html[data-theme=graphite] #sheet .panel, html[data-theme=graphite] #ex .panel, html[data-theme=graphite] #topics .panel, html[data-theme=graphite] #report .panel, html[data-theme=graphite] #stPanel { border: 0; border-radius: 16px 16px 0 0; }
+html[data-theme=graphite] #sheet .panel, html[data-theme=graphite] #ex .panel, html[data-theme=graphite] #topics .panel, html[data-theme=graphite] #report .panel, html[data-theme=graphite] #edit .panel, html[data-theme=graphite] #stPanel { border: 0; border-radius: 16px 16px 0 0; }
 html[data-theme=graphite] .primary { background: var(--accent); color: #1a0d08; border-radius: 10px; }
 html[data-theme=graphite] .ghost, html[data-theme=graphite] .chip, html[data-theme=graphite] .seg button, html[data-theme=graphite] #search, html[data-theme=graphite] .sres,
-html[data-theme=graphite] .repopt, html[data-theme=graphite] .hrow, html[data-theme=graphite] .lec, html[data-theme=graphite] #sheet input:not([type=checkbox]), html[data-theme=graphite] #sheet select { border-radius: 10px; }
+html[data-theme=graphite] .repopt, html[data-theme=graphite] .hrow, html[data-theme=graphite] .lec, html[data-theme=graphite] #sheet input:not([type=checkbox]), html[data-theme=graphite] #edit .fld, html[data-theme=graphite] #sheet select { border-radius: 10px; }
 
 /* --------------------------------------------------------------------------
    Light themes: streak milestones and losses sit on a pale halo instead of a
@@ -632,57 +632,57 @@ html[data-theme=status] body:is(.warm,.hot) .card:not(.next) { box-shadow: 0 0 0
 
 /* sheets in the newer themes */
 html[data-theme=status] { --sheet: #0a1633; --field: #050c1e; }
-html[data-theme=status] #sheet .panel, html[data-theme=status] #ex .panel, html[data-theme=status] #topics .panel, html[data-theme=status] #report .panel, html[data-theme=status] #stPanel {
+html[data-theme=status] #sheet .panel, html[data-theme=status] #ex .panel, html[data-theme=status] #topics .panel, html[data-theme=status] #report .panel, html[data-theme=status] #edit .panel, html[data-theme=status] #stPanel {
   border-radius: 4px 4px 0 0; border: 1px solid var(--accent); border-bottom: 0; box-shadow: 0 0 30px rgba(94,194,255,.35); }
 html[data-theme=status] h2 { letter-spacing: .14em; text-transform: uppercase; font-size: 18px; text-shadow: var(--glow); }
 html[data-theme=status] .primary { background: rgba(94,194,255,.18); color: #fff; border: 1px solid var(--accent); border-radius: 2px; text-transform: uppercase; letter-spacing: .1em; text-shadow: var(--glow); box-shadow: var(--glow); }
 html[data-theme=status] .ghost, html[data-theme=status] .chip, html[data-theme=status] .seg button, html[data-theme=status] #search, html[data-theme=status] .sres, html[data-theme=status] .repopt,
 html[data-theme=status] .hrow, html[data-theme=status] .lec, html[data-theme=status] .st-sec, html[data-theme=status] .tile, html[data-theme=status] #exCard,
-html[data-theme=status] #sheet input:not([type=checkbox]), html[data-theme=status] #sheet select { border-radius: 2px; }
+html[data-theme=status] #sheet input:not([type=checkbox]), html[data-theme=status] #edit .fld, html[data-theme=status] #sheet select { border-radius: 2px; }
 html[data-theme=lcd] { --sheet: #9bb43a; --field: #a7c04a; --scrim: rgba(20,22,18,.55); }
-html[data-theme=lcd] #sheet .panel, html[data-theme=lcd] #ex .panel, html[data-theme=lcd] #topics .panel, html[data-theme=lcd] #report .panel, html[data-theme=lcd] #stPanel {
+html[data-theme=lcd] #sheet .panel, html[data-theme=lcd] #ex .panel, html[data-theme=lcd] #topics .panel, html[data-theme=lcd] #report .panel, html[data-theme=lcd] #edit .panel, html[data-theme=lcd] #stPanel {
   border-radius: 0; border: 0; box-shadow: 0 0 0 4px #1e3412, 0 -10px 0 4px #5d6158; }
 html[data-theme=lcd] #stPanel, html[data-theme=lcd] #stats .head { background: #9bb43a; }
 html[data-theme=lcd] h2, html[data-theme=lcd] .shead { font-family: "Silkscreen", monospace; font-weight: 400; }
 html[data-theme=lcd] .primary { background: #1e3412; color: #9bb43a; border-radius: 0; font-family: "Silkscreen", monospace; font-weight: 400; }
 html[data-theme=lcd] .ghost, html[data-theme=lcd] .chip, html[data-theme=lcd] .seg button, html[data-theme=lcd] #search, html[data-theme=lcd] .sres, html[data-theme=lcd] .repopt,
 html[data-theme=lcd] .hrow, html[data-theme=lcd] .lec, html[data-theme=lcd] .st-sec, html[data-theme=lcd] .tile, html[data-theme=lcd] #exCard, html[data-theme=lcd] .mistakes,
-html[data-theme=lcd] #sheet input:not([type=checkbox]), html[data-theme=lcd] #sheet select { border-radius: 0; border: 2px solid #1e3412; }
+html[data-theme=lcd] #sheet input:not([type=checkbox]), html[data-theme=lcd] #edit .fld, html[data-theme=lcd] #sheet select { border-radius: 0; border: 2px solid #1e3412; }
 html[data-theme=lcd] .grab { border-radius: 0; background: #1e3412; }
 html[data-theme=cork] { --sheet: #fdf3c4; --field: #fffbe6; }
 /* the explanation sheet is a paler piece of the note it explains (app.js copies the card's data-tone onto #ex) */
-html[data-theme=cork] #ex[data-tone="1"] { --sheet: #ddf2fa; --field: #f3fafd; }
-html[data-theme=cork] #ex[data-tone="2"] { --sheet: #ffe5ec; --field: #fff5f8; }
-html[data-theme=cork] #ex[data-tone="3"] { --sheet: #e8f7dc; --field: #f6fcf1; }
+html[data-theme=cork] #ex[data-tone="1"], html[data-theme=cork] #edit[data-tone="1"] { --sheet: #ddf2fa; --field: #f3fafd; }
+html[data-theme=cork] #ex[data-tone="2"], html[data-theme=cork] #edit[data-tone="2"] { --sheet: #ffe5ec; --field: #fff5f8; }
+html[data-theme=cork] #ex[data-tone="3"], html[data-theme=cork] #edit[data-tone="3"] { --sheet: #e8f7dc; --field: #f6fcf1; }
 html[data-theme=cork] #stPanel, html[data-theme=cork] #stats .head { background: #f3e3a0; }
-html[data-theme=cork] #sheet .panel, html[data-theme=cork] #ex .panel, html[data-theme=cork] #topics .panel, html[data-theme=cork] #report .panel, html[data-theme=cork] #stPanel { border: 0; border-radius: 3px 3px 0 0; box-shadow: 0 -8px 24px rgba(40,20,0,.35); }
+html[data-theme=cork] #sheet .panel, html[data-theme=cork] #ex .panel, html[data-theme=cork] #topics .panel, html[data-theme=cork] #report .panel, html[data-theme=cork] #edit .panel, html[data-theme=cork] #stPanel { border: 0; border-radius: 3px 3px 0 0; box-shadow: 0 -8px 24px rgba(40,20,0,.35); }
 html[data-theme=cork] .primary { background: #2a2418; color: #fde98b; border-radius: 3px; }
 html[data-theme=cork] .ghost { border-radius: 3px; border-color: #8a6a3a; }
 html[data-theme=chalk] { --sheet: #243b30; --field: #1c3027; }
-html[data-theme=chalk] #sheet .panel, html[data-theme=chalk] #ex .panel, html[data-theme=chalk] #topics .panel, html[data-theme=chalk] #report .panel, html[data-theme=chalk] #stPanel { background: var(--dust), var(--sheet); border: 0; border-top: 8px solid #5a3d26; border-radius: 0; }
+html[data-theme=chalk] #sheet .panel, html[data-theme=chalk] #ex .panel, html[data-theme=chalk] #topics .panel, html[data-theme=chalk] #report .panel, html[data-theme=chalk] #edit .panel, html[data-theme=chalk] #stPanel { background: var(--dust), var(--sheet); border: 0; border-top: 8px solid #5a3d26; border-radius: 0; }
 html[data-theme=chalk] #stPanel { background: var(--dust), var(--bg); }
 html[data-theme=chalk] .primary { background: #eeede6; color: #1f3329; border-radius: 8px 12px 9px 11px; }
 html[data-theme=chalk] .ghost, html[data-theme=chalk] .chip, html[data-theme=chalk] .seg button, html[data-theme=chalk] .repopt, html[data-theme=chalk] .lec { border-style: dashed; }
 html[data-theme=blueprint] { --sheet: #163a6b; --field: #1a4277; }
-html[data-theme=blueprint] #sheet .panel, html[data-theme=blueprint] #ex .panel, html[data-theme=blueprint] #topics .panel, html[data-theme=blueprint] #report .panel, html[data-theme=blueprint] #stPanel {
+html[data-theme=blueprint] #sheet .panel, html[data-theme=blueprint] #ex .panel, html[data-theme=blueprint] #topics .panel, html[data-theme=blueprint] #report .panel, html[data-theme=blueprint] #edit .panel, html[data-theme=blueprint] #stPanel {
   background: var(--grid), var(--sheet); background-size: 10px 10px, 10px 10px, 50px 50px, 50px 50px; border: 0; border-top: 1.5px solid #fff; border-radius: 0; }
 html[data-theme=blueprint] #ex .head, html[data-theme=blueprint] #stats .head { background: var(--sheet); }
 html[data-theme=blueprint] h2 { text-transform: uppercase; letter-spacing: .1em; font-size: 17px; }
 html[data-theme=blueprint] .primary { background: #fff; color: #163a6b; border-radius: 0; text-transform: uppercase; letter-spacing: .08em; }
 html[data-theme=blueprint] .ghost, html[data-theme=blueprint] .chip, html[data-theme=blueprint] .seg button, html[data-theme=blueprint] #search, html[data-theme=blueprint] .sres, html[data-theme=blueprint] .repopt,
 html[data-theme=blueprint] .hrow, html[data-theme=blueprint] .lec, html[data-theme=blueprint] .st-sec, html[data-theme=blueprint] .tile, html[data-theme=blueprint] #exCard, html[data-theme=blueprint] .grab,
-html[data-theme=blueprint] #sheet input:not([type=checkbox]), html[data-theme=blueprint] #sheet select { border-radius: 0; }
+html[data-theme=blueprint] #sheet input:not([type=checkbox]), html[data-theme=blueprint] #edit .fld, html[data-theme=blueprint] #sheet select { border-radius: 0; }
 html[data-theme=riso] { --sheet: #f8f5ec; --field: #f3efe4; }
-html[data-theme=riso] #sheet .panel, html[data-theme=riso] #ex .panel, html[data-theme=riso] #topics .panel, html[data-theme=riso] #report .panel, html[data-theme=riso] #stPanel { background: var(--grain2), var(--sheet); border: 2.5px solid #0078bf; border-bottom: 0; }
+html[data-theme=riso] #sheet .panel, html[data-theme=riso] #ex .panel, html[data-theme=riso] #topics .panel, html[data-theme=riso] #report .panel, html[data-theme=riso] #edit .panel, html[data-theme=riso] #stPanel { background: var(--grain2), var(--sheet); border: 2.5px solid #0078bf; border-bottom: 0; }
 html[data-theme=riso] h2 { font-weight: 900; font-stretch: 115%; }
 html[data-theme=riso] .primary { background: #0078bf; color: #fff; border-radius: 99px; box-shadow: 3px 3px 0 var(--accent); }
 html[data-theme=riso] .ghost { border: 2px solid #0078bf; border-radius: 99px; color: var(--text); }
 html[data-theme=letterpress] { --sheet: #f7f2e8; --field: #efe8da; }
-html[data-theme=letterpress] #sheet .panel, html[data-theme=letterpress] #ex .panel, html[data-theme=letterpress] #topics .panel, html[data-theme=letterpress] #report .panel, html[data-theme=letterpress] #stPanel { background: var(--felt), var(--sheet); border: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -8px 24px rgba(60,45,20,.25); }
+html[data-theme=letterpress] #sheet .panel, html[data-theme=letterpress] #ex .panel, html[data-theme=letterpress] #topics .panel, html[data-theme=letterpress] #report .panel, html[data-theme=letterpress] #edit .panel, html[data-theme=letterpress] #stPanel { background: var(--felt), var(--sheet); border: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -8px 24px rgba(60,45,20,.25); }
 html[data-theme=letterpress] h2 { font-weight: 600; text-shadow: var(--press); }
 html[data-theme=letterpress] .primary { background: var(--accent); color: #f7f2e8; border-radius: 10px; box-shadow: inset 0 -2px 0 rgba(0,0,0,.2); }
 html[data-theme=letterpress] .ghost, html[data-theme=letterpress] .chip, html[data-theme=letterpress] .seg button, html[data-theme=letterpress] .repopt, html[data-theme=letterpress] .lec, html[data-theme=letterpress] #search,
-html[data-theme=letterpress] #sheet input:not([type=checkbox]), html[data-theme=letterpress] #sheet select { border: 0; box-shadow: inset 0 1px 2px rgba(0,0,0,.14), 0 1px 0 rgba(255,255,255,.8); }
+html[data-theme=letterpress] #sheet input:not([type=checkbox]), html[data-theme=letterpress] #edit .fld, html[data-theme=letterpress] #sheet select { border: 0; box-shadow: inset 0 1px 2px rgba(0,0,0,.14), 0 1px 0 rgba(255,255,255,.8); }
 html[data-theme=terminal] { --sheet: var(--card); }
 html[data-theme=paper] { --sheet: var(--card); }
 /* Patrick Hand has one weight: keep it at that weight everywhere (no fake bold), and size up instead */

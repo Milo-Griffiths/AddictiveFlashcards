@@ -141,6 +141,16 @@ const Search = (() => {
   list.addEventListener('click', (e) => { const b = e.target.closest('.sres'); if (b) open(list._hits[+b.dataset.i]); });
   function reset() { inp.value = ''; localCache = null; run(); }
 
+  // a card edited in the app: its note's row takes the new text (first two fields, as in build)
+  async function noteChanged(n, fields) {
+    localCache = null;
+    if (!index) return;
+    const r = index.find((x) => x.n === n); if (!r) return;
+    r.qh = fields[0] || ''; r.ah = fields[1] || ''; r.q = r.a = '';
+    prep([r], exAll || (await IDB.get('ex')) || {});
+    IDB.set('searchIndex', index.map(({ n, c, t, qh, ah }) => ({ n, c, t, qh, ah })));
+  }
+
   IDB.get('searchIndex').then(async (rows) => { if (rows && rows.length && !index) index = prep(rows, exAll || (await IDB.get('ex')) || {}); });
-  return { build, reset, run, focus: () => setTimeout(() => inp.focus(), 60) };
+  return { build, reset, run, noteChanged, focus: () => setTimeout(() => inp.focus(), 60) };
 })();

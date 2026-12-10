@@ -806,6 +806,40 @@ svg .dot { fill: currentColor; }
   color: var(--dim); opacity: .4; transition: opacity .2s, background .2s; animation: fadein .3s .25s both; }
 .card .sus:active { opacity: 1; background: var(--card2); }
 .card .foot .iv + .sus { margin-left: 6px; }
+/* Edit: a faint pencil beside the pause button, then a sheet with the note's fields */
+.card .edt { width: 30px; height: 30px; margin: -6px -4px -6px 2px; display: grid; place-items: center; border-radius: 99px; flex-shrink: 0;
+  color: var(--dim); opacity: .4; transition: opacity .2s, background .2s; animation: fadein .3s .25s both; }
+.card .edt:active { opacity: 1; background: var(--card2); }
+.card .foot .iv + .edt { margin-left: 6px; }
+#edit { position: fixed; inset: 0; z-index: 42; }
+#edit .scrim { position: absolute; inset: 0; background: var(--scrim); animation: fadein .2s; }
+#edit .panel { position: absolute; left: 0; right: 0; bottom: var(--kb, 0px); max-width: 560px; margin: 0 auto; display: grid; gap: 12px;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 24px 24px 0 0; padding: 10px 20px calc(var(--safe-b) + 20px);
+  animation: up .28s cubic-bezier(.2,.9,.3,1); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  max-height: calc(100vh - var(--kb, 0px) - var(--safe-t) - 12px); }
+@supports (height: 100dvh) { #edit .panel { max-height: calc(100dvh - var(--kb, 0px) - var(--safe-t) - 12px); } }
+#edit.kb .panel { padding-bottom: 14px; }
+#edit .head { display: flex; align-items: flex-start; justify-content: space-between; }
+#edit h2 { margin: 0; font-size: 19px; }
+#edWhere { color: var(--accent); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+#edFields { display: grid; gap: 12px; }
+#edFields:empty { display: none; }
+.edf { display: grid; gap: 6px; min-width: 0; }
+.edl { font-size: 13px; color: var(--dim); }
+#edit .fld { font: inherit; font-size: 16px; line-height: 1.45; color: var(--text); background: var(--field); border: 1px solid var(--line);
+  border-radius: 12px; padding: 11px 12px; width: 100%; min-height: 48px; max-height: 38vh; overflow-y: auto; overflow-wrap: anywhere;
+  -webkit-user-select: text; user-select: text; outline: none; -webkit-appearance: none; appearance: none; }
+#edit .fld:focus { border-color: rgba(var(--accent-rgb), .7); }
+#edit .fld.src { display: block; resize: none; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; line-height: 1.4; }
+#edit .fld[hidden] { display: none; }
+#edit .fld img { max-width: 100%; height: auto; vertical-align: middle; }
+#edit .fld code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; background: rgba(127,127,127,.2); border-radius: 4px; padding: 0 3px; }
+#edit .fld ul, #edit .fld ol { padding-left: 22px; margin: 4px 0; }
+#edMsg { margin: 0; font-size: 13px; line-height: 1.4; }
+#edMsg.bad { color: var(--again); }
+.edBtns { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+#edHtml.on { color: var(--accent); border-color: var(--accent); }
+#edHtml:disabled, #edSave:disabled { opacity: .45; }
 
 /* ---------- lectures, nested under a topic ---------- */
 #lecList, #pLectures { margin-top: 12px; }
@@ -961,7 +995,7 @@ html[data-theme=cork] .card.unpin::before { visibility: hidden; }
    every sheet scrolls, and on short screens the review/practice sheet tightens up and may grow
    to just under the status bar so it fits without scrolling. */
 @supports (height: 100dvh) {
-  #sheet, #ex, #topics, #stats, #report { inset: 0 0 auto 0; height: 100dvh; }
+  #sheet, #ex, #topics, #stats, #report, #edit { inset: 0 0 auto 0; height: 100dvh; }
   #sheet .panel { max-height: 88dvh; }
   #ex .panel, #topics .panel { max-height: 82dvh; }
   #stPanel { height: min(92dvh, calc(100dvh - var(--safe-t) - 8px)); }
