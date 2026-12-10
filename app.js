@@ -225,6 +225,32 @@ function recolourSvg(txt) {
     .replace(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/gi, (m, r, g, b, a) => map([+r, +g, +b], a))
     .replace(/(fill|stroke|stop-color|color)(\s*[=:]\s*["']?)(white|black)\b/gi, (m, p, q, w) => p + q + map(w.toLowerCase() === 'white' ? [255, 255, 255] : [0, 0, 0]));
 }
+// a diagram's |B|^|A| or 2^n drawn as a raised, smaller exponent (tspans), like the card text around it
+function svgPowers(txt) {
+  if (!/<text[\s\S]*\^/.test(txt)) return txt;
+  try {
+    const doc = new DOMParser().parseFromString(txt, 'image/svg+xml'), NS = 'http://www.w3.org/2000/svg';
+    if (doc.querySelector('parsererror')) return txt;
+    const tw = doc.createTreeWalker(doc.documentElement, NodeFilter.SHOW_TEXT), ns = [];
+    while (tw.nextNode()) if (tw.currentNode.data.includes('^') && tw.currentNode.parentNode.closest('text')) ns.push(tw.currentNode);
+    let hit = false;
+    for (const n of ns) {
+      const ps = findPows(n.data); if (!ps.length) continue;
+      hit = true; const out = []; let at = 0;
+      ps.forEach(([c, e0, e1, end], i) => {
+        out.push(doc.createTextNode(n.data.slice(at, c)));
+        const up = doc.createElementNS(NS, 'tspan'); up.setAttribute('dy', '-0.45em'); up.setAttribute('font-size', '72%'); up.textContent = n.data.slice(e0, e1);
+        out.push(up);
+        at = end;
+        const rest = n.data.slice(at, i + 1 < ps.length ? ps[i + 1][0] : undefined);
+        const down = doc.createElementNS(NS, 'tspan'); down.setAttribute('dy', '0.324em'); down.textContent = rest || '\u200b';
+        out.push(down); at += rest.length;
+      });
+      n.replaceWith(...out);
+    }
+    return hit ? new XMLSerializer().serializeToString(doc) : txt;
+  } catch { return txt; }
+}
 function themeSvgImg(img) {
   const src = img.dataset.osrc || img.getAttribute('src') || '';
   if (!SVG_SRC.test(src)) return false;
@@ -235,7 +261,8 @@ function themeSvgImg(img) {
       const i = src.indexOf(','), head = src.slice(0, i), body = src.slice(i + 1);
       const txt = /;base64/i.test(head) ? new TextDecoder().decode(Uint8Array.from(atob(body), (ch) => ch.charCodeAt(0))) : decodeURIComponent(body);
       // only diagrams drawn in the app's own dark style; any other SVG is shown as it is
-      out = /#1c1c24|#15151b/i.test(txt) ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(recolourSvg(txt)) : src;
+      const pw = svgPowers(txt), own = /#1c1c24|#15151b/i.test(txt);
+      out = own || pw !== txt ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(own ? recolourSvg(pw) : pw) : src;
     } catch { out = src; }
     svgCache.set(key, out);
   }
@@ -1526,6 +1553,18 @@ function findFracs(s) {
   }
   return out;
 }
+// x^y, x^{…}, x^(…) and x^|A| as [base end, caret, exponent start, exponent end, closing mark length]: a caret
+// straight after a value, never XOR written with spaces (x ^ y), a unary ^x or a regex [^abc]
+const POW = /(?<=[A-Za-z0-9)|}\]′'²³ⁿᵢ])\^(?:\{([^{}]{1,24})\}|\(([^()]{1,24})\)|(\|[^|\s]{1,10}\|)|([−-]?[A-Za-z0-9′ᵢⁿ₀-₉]+))/g;
+function findPows(s) {
+  const out = [];
+  for (const m of s.matchAll(POW)) {
+    if (s[m.index - 1] === ']' && !/[A-Za-z0-9]\[/.test(s.slice(0, m.index))) continue;
+    const wrap = m[1] != null || m[2] != null ? 1 : 0;   // { } and ( ) are hidden; | | stay, they are part of |A|
+    out.push([m.index, m.index + 1 + wrap, m.index + m[0].length - wrap, m.index + m[0].length]);
+  }
+  return out;
+}
 function formatMath(root) {
   const skip = (n) => n.parentElement.closest('code, pre, svg, .lim, .mnb, .nb, .frac, [data-in], [data-val]');
   const texts = () => { const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = []; while (tw.nextNode()) if (!skip(tw.currentNode)) r.push(tw.currentNode); return r; };
@@ -1563,6 +1602,21 @@ function formatMath(root) {
       const bar = document.createElement('span'); bar.className = 'fx'; bar.textContent = '/';
       f.append(part('fn', n.data.slice(a, sl)), bar, part('fd', n.data.slice(sl + 1, b)));
       out.push(f);
+    }
+    n.replaceWith(...out, n.data.slice(at));
+  }
+  // powers written with a caret (|B|^{|A|}, 2^(n−1)) as real superscripts; the caret and brackets stay, hidden
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), pts = [];
+  while (tw.nextNode()) if (tw.currentNode.data.includes('^') && !tw.currentNode.parentElement.closest('code, pre, svg, sup, sub, [data-in], [data-val]')) pts.push(tw.currentNode);
+  for (const n of pts) {
+    const ps = findPows(n.data); if (!ps.length) continue;
+    const out = []; let at = 0;
+    const hid = (t) => { const h = document.createElement('span'); h.className = 'fx'; h.textContent = t; return h; };
+    for (const [c, e0, e1, end] of ps) {
+      out.push(n.data.slice(at, c), hid(n.data.slice(c, e0)));
+      const sup = document.createElement('sup'); sup.className = 'pw'; sup.textContent = n.data.slice(e0, e1); out.push(sup);
+      if (end > e1) out.push(hid(n.data.slice(e1, end)));
+      at = end;
     }
     n.replaceWith(...out, n.data.slice(at));
   }

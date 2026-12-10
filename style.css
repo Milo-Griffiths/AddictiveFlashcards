@@ -477,7 +477,8 @@ code .nb { white-space: nowrap; }
 .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; font-size: .8em; line-height: 1.1; white-space: nowrap; margin: 0 .12em; }
 .frac .fn { border-bottom: max(1px, .075em) solid currentColor; padding: 0 .15em .06em; align-self: stretch; text-align: center; }
 .frac .fd { padding-top: .08em; }
-.frac .fx { display: none; }
+.frac .fx, .fx { display: none; }
+sup.pw { font-size: .68em; line-height: 0; vertical-align: .62em; margin-left: .04em; }
 .card pre.code, #exCard pre.code {
   display: block; width: fit-content; max-width: 100%; margin: .3em auto; text-align: left;
   font: .66em/1.5 ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--line);
