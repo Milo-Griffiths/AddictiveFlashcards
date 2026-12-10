@@ -214,6 +214,9 @@ body.demo #statsBtn { display: none; }
 .srcbox .muted.fine { font-size: 12px; }
 .srcbox a { color: var(--accent); }
 #sDecks { display: grid; gap: 8px; }
+#sShareBox { gap: 8px; }
+#shMsg.ok { color: var(--good); }
+#shMsg.err { color: var(--again); }
 #sDecks .pnone { font-size: 14px; }
 .pdeck { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 10px 10px 14px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--field); }

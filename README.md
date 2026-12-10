@@ -44,6 +44,7 @@ You only need the phone and a deck file. Nothing to install from the App Store, 
 1. **Open the app in Safari:** go to <https://milo-griffiths.github.io/AddictiveFlashcards/>.
 2. **Add it to your Home Screen:** tap the **Share** button (the square with an arrow), scroll down, tap **Add to Home Screen**, then **Add**. Open it from the new **Flow** icon from now on. This matters: Safari can clear a website's saved data if you don't visit it for a while, but it keeps everything for apps on the Home Screen.
 3. **Get a deck file** and save it to the Files app:
+   - A friend who uses Flow can send you theirs: in settings they pick the deck and tap **Share**, then **Send**, and choose AirDrop, Messages, WhatsApp or anything else. See [Sharing a deck](#sharing-a-deck).
    - Someone with Anki on a computer can send you one: in Anki, **File → Export…**, choose **Anki Deck Package (.apkg)**, tick **Include scheduling information** if you want their progress too, and send it by AirDrop, Messages or email. On the iPhone, open it and tap **Save to Files**.
    - Or download a free shared deck from [AnkiWeb](https://ankiweb.net/shared/decks): open a deck, tap **Download**, and it goes to **Files → Downloads**.
    - Or make your own list: a text or CSV file (from Notes, Numbers, Google Sheets, or a Quizlet export) with the question, a tab or comma, then the answer, one card per line.
@@ -59,6 +60,12 @@ To add more decks, tap ⚙︎ → **Import another deck**. Importing a newer cop
 - Pictures on cards are imported. Sound and video aren't (the app doesn't play them), and **Image Occlusion** cards are left out because they need Anki's own drawing code.
 - Your progress stays on the phone and doesn't sync anywhere. Deleting the Home Screen app, or clearing Safari's website data, deletes it.
 - You can switch between **Anki on a computer** and **On this phone** in settings at any time. Each keeps its own cards, progress and stats.
+
+### Sharing a deck
+
+Settings → pick a deck under **Deck** → **Share “…”**. Flow packs that deck's cards, explanations, key-word notes and pictures into one Anki file (.apkg); then tap **Send “….apkg”** to open the share sheet (on a computer it downloads instead). Your schedule, answers, stats and reports stay with you: in the file every card is new. Suspended cards are left out.
+
+Your friend saves the file, opens Flow, and taps ⚙︎ → **On this phone** → **Import a deck file**. It also imports into Anki itself. Each card is sent as it looks in Flow (its question and its answer), so it works whatever note type it came from. If you edit the deck and share it again, importing the new file updates the text of the cards your friend already has and keeps their progress.
 
 ---
 

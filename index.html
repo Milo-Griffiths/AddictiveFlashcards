@@ -112,6 +112,10 @@
     <label>Deck
       <select id="sDeck"><option value="">All decks</option></select>
     </label>
+    <div id="sShareBox" class="srcbox" hidden>
+      <button id="sShare" class="ghost" type="button">Share this deck</button>
+      <p id="shMsg" class="muted fine">Sends the cards, explanations and pictures as one file. Your progress stays here.</p>
+    </div>
     <div class="two">
       <label>New cards
         <input id="sNew" type="number" min="0" max="200" inputmode="numeric">
@@ -287,6 +291,7 @@
 <script src="local.js"></script>
 <script src="apkg.js"></script>
 <script src="app.js"></script>
+<script src="share.js"></script>
 <script src="answer.js"></script>
 <script src="streak.js"></script>
 <script src="stats.js"></script>
