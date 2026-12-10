@@ -1529,12 +1529,13 @@ function drawReviewLectures() {
   }
 }
 const esc2 = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Choosing a topic with lectures keeps the sheet open so you can narrow it to one; otherwise it closes.
+// Choosing a topic starts it straight away with all its lectures, and closes the sheet. (It used to stay
+// open on the lecture chips with "All" already lit, so you had to tap All again to start.) Its lectures
+// show under the topics the next time the sheet opens, to narrow it to one.
 function setTopic(t) {
   cfg.topic = t; cfg.lecture = ''; saveCfg();
-  cur = null; render(true); haptic(1); SFX.pick();
-  if (t && deck.some((c) => c.topic === t && c.lec)) { openTopics(); return; }
   $('#topics').hidden = true;
+  cur = null; render(true); haptic(1); SFX.pick();
 }
 function setLecture(k) {
   cfg.lecture = k; saveCfg();
