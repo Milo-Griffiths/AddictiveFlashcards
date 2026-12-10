@@ -1516,7 +1516,7 @@ function formatCode(root, lang, isCard) {
 const BIG_OP = new RegExp(`([Σ∑∏⋃⋂])([${Interact.SUB}]*)([${Interact.SUP}]*) ?`, 'g');
 const MATH_OP = /(?<=\S) (?=[=+−×÷·≤≥≠<>→⇒⇔↔∧∨∪∩∈≡] )/g;
 const BRACKETED = /[^\s()]*\([^()]{1,20}\)(?:\([^()]{1,20}\)|[^\s(),;:!?])*/g;
-// a/b in maths text, as [start, slash, end] spans: the numerator runs back from the / over a term like n(n + 1)
+// a/b in maths text, as [start, numerator end, denominator start, end] spans: the numerator runs back from the / over a term like n(n + 1)
 // or (n² + 3n + 2), the denominator forward over a number, letter or bracketed group. Prose with a slash (and/or,
 // I/O, truth table/behaviour), paths, dates and chains like 12/10/2026 are left alone.
 const FRAC_STOP = new Set([...' \u00a0\t\n,;:=+−-<>≤≥≠→⇒⇔↔∧∨∈∪∩≡±|[]{}"\'']);
@@ -1526,30 +1526,33 @@ function findFracs(s) {
   const close = (i) => { let d = 0; for (let k = i; k < s.length; k++) { if (s[k] === '(') d++; else if (s[k] === ')' && --d === 0) return k; } return -1; };
   const open = (i) => { let d = 0; for (let k = i; k >= 0; k--) { if (s[k] === ')') d++; else if (s[k] === '(' && --d === 0) return k; } return -1; };
   for (let sl = s.indexOf('/'); sl >= 0; sl = s.indexOf('/', sl + 1)) {
-    if (s[sl - 1] === '/' || s[sl + 1] === '/' || out.length && sl < out[out.length - 1][2]) continue;   // a slash inside the last fraction
-    let a = sl - 1;
+    if (s[sl - 1] === '/' || s[sl + 1] === '/' || out.length && sl < out[out.length - 1][3]) continue;   // a slash inside the last fraction
+    // n! / (k!(n−k)!) is written with spaces: allowed when a side is clearly a formula (a factorial or brackets)
+    const sp = s[sl - 1] === ' ' && s[sl + 1] === ' ', ne = sp ? sl - 1 : sl, ds = sp ? sl + 2 : sl + 1;
+    let a = ne - 1;
     while (a >= 0) {
       if (s[a] === ')') { const o = open(a); if (o < 0) break; a = o - 1; }
       else if (s[a] === '(' || s[a] === '/' || FRAC_STOP.has(s[a])) break;
       else a--;
     }
     a++;
-    let b = sl + 1;
+    let b = ds;
     while (b < s.length) {
       if (s[b] === '(') { const c = close(b); if (c < 0) break; b = c + 1; }
       else if (s[b] === '.' && /\d/.test(s[b - 1] || '') && /\d/.test(s[b + 1] || '')) b++;
-      else if (s[b] === ')' || s[b] === '/' || s[b] === '.' || s[b] === '·' || s[b] === '×' || FRAC_STOP.has(s[b]) || /[!?]/.test(s[b])) break;
+      else if (s[b] === ')' || s[b] === '/' || s[b] === '.' || s[b] === '·' || s[b] === '×' || FRAC_STOP.has(s[b]) || s[b] === '?' || s[b] === '!' && !/[\w)]/.test(s[b - 1] || '')) break;
       else b++;
     }
-    const num = s.slice(a, sl), den = s.slice(sl + 1, b), both = num + ' ' + den;
+    const num = s.slice(a, ne), den = s.slice(ds, b), both = num + ' ' + den;
     if (!num || !den || s[b] === '/' || s[a - 1] === '/') continue;               // chains: dates, paths
+    if (sp && (!/[!(]/.test(both) || / \/ /.test(s.slice(Math.max(0, a - 12), a)) || / \/ /.test(s.slice(b, b + 12)))) continue;  // 119 / 2 in C prose, Pascal rows 1 / 1 1 / 1 2 1
     if (/[A-Za-z]{2,}/.test(both.replace(/[A-Za-z]+(?=\()/g, (w) => (FRAC_FN.test(w) && w.length <= 4 ? '' : w)).replace(/\b(log|ln|sin|cos|tan|exp|mod|max|min)\b/g, ''))) continue;  // words: and/or, km/h
     if (!/[\d()√π²³ⁿ]/.test(both) && !(num.length === 1 && den.length === 1 && /[a-z]/.test(both))) continue;  // I/O, A/B
     if (/^\d{4}$/.test(num) && /^\d+$/.test(den)) continue;                                   // 2026/27
     if (s[a - 1] === '[' && s[b] === ']' || s[b] === ':' || /%$/.test(num) && /%$/.test(den) || num === '0' && den === '1') continue;  // P[t/x], T1/T2: labels, 10%/5%, 0/1 bits
     if (/[:.]$/.test(num)) continue;
     while (out.length && out[out.length - 1][0] >= a) out.pop();   // (5/12)/(7/12) is one fraction; the inner slashes stay inline
-    out.push([a, sl, b]);
+    out.push([a, ne, ds, b]);
   }
   return out;
 }
@@ -1596,11 +1599,11 @@ function formatMath(root) {
     if (!n.data.includes('/') || n.parentElement.closest('sup, sub, a')) continue;
     const fr = findFracs(n.data); if (!fr.length) continue;
     const out = []; let at = 0;
-    for (const [a, sl, b] of fr) {
+    for (const [a, ne, ds, b] of fr) {
       out.push(n.data.slice(at, a)); at = b;
       const f = document.createElement('span'); f.className = 'frac';
-      const bar = document.createElement('span'); bar.className = 'fx'; bar.textContent = '/';
-      f.append(part('fn', n.data.slice(a, sl)), bar, part('fd', n.data.slice(sl + 1, b)));
+      const bar = document.createElement('span'); bar.className = 'fx'; bar.textContent = n.data.slice(ne, ds);
+      f.append(part('fn', n.data.slice(a, ne)), bar, part('fd', n.data.slice(ds, b)));
       out.push(f);
     }
     n.replaceWith(...out, n.data.slice(at));
