@@ -801,6 +801,7 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
   let fs = parseFloat(getComputedStyle(body).fontSize) || 24;   // start from the theme's own size, so every theme shrinks the same way
+  unglueWide(body);
   while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; }
   if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
   // a diagram that hasn't loaded yet has no height, so measure again once it has
@@ -1477,6 +1478,57 @@ function formatCode(root, lang, isCard) {
       if (bits.length < 2) continue;
       n.replaceWith(...bits.flatMap((t, i) => (i ? [document.createElement('wbr'), t] : [t])));
     }
+  }
+  formatMath(root);
+}
+
+// Maths in card text, outside code. Cards write sums with Unicode limits (Σᵢ₌₁ⁿ i): those tiny letters come from a
+// fallback font in most themes and sit squashed beside the Σ, so a big operator with limits is set as a small stack,
+// upper limit over the sign and lower limit under it, glued to the term after it. A line also never breaks inside a
+// short bracketed expression like n(n + 1)/2, and breaks after an = or + rather than before it.
+const BIG_OP = new RegExp(`([Σ∑∏⋃⋂])([${Interact.SUB}]*)([${Interact.SUP}]*) ?`, 'g');
+const MATH_OP = /(?<=\S) (?=[=+−×÷·≤≥≠<>→⇒⇔↔∧∨∪∩∈≡] )/g;
+const BRACKETED = /[^\s()]*\([^()]{1,20}\)(?:\([^()]{1,20}\)|[^\s(),;:!?])*/g;
+function formatMath(root) {
+  const skip = (n) => n.parentElement.closest('code, pre, svg, .lim, .mnb, .nb, [data-in], [data-val]');
+  const texts = () => { const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = []; while (tw.nextNode()) if (!skip(tw.currentNode)) r.push(tw.currentNode); return r; };
+  for (const n of texts()) {
+    if (!/[Σ∑∏⋃⋂]/.test(n.data)) continue;
+    const out = []; let at = 0;
+    for (const m of n.data.matchAll(BIG_OP)) {
+      if (!m[2] && !m[3]) { if (m[0].endsWith(' ')) { out.push(n.data.slice(at, m.index) + m[1] + '\u00a0'); at = m.index + m[0].length; } continue; }
+      out.push(n.data.slice(at, m.index)); at = m.index + m[0].length;
+      const lim = document.createElement('span'); lim.className = 'lim';
+      for (const [cls, t] of [['op', m[1]], ['lo', Interact.unscript(m[2])], ['up', Interact.unscript(m[3])]]) {
+        const c = document.createElement('span'); c.className = cls; c.textContent = t; lim.appendChild(c);
+      }
+      out.push(lim);
+      if (m[0].endsWith(' ')) out.push('\u00a0');   // the sum stays on the line with what it sums
+    }
+    if (out.length) n.replaceWith(...out, n.data.slice(at));
+  }
+  for (const n of texts()) {
+    if (n.parentElement.closest('table')) continue;   // table cells are narrow already: let them wrap anywhere
+    let d = n.data.replace(MATH_OP, '\u00a0');
+    const out = []; let at = 0;
+    for (const m of d.matchAll(BRACKETED)) {
+      const inner = m[0].slice(m[0].indexOf('('));
+      // maths, not a remark in brackets: short, and no words of four letters or more inside
+      if (m[0].length > 22 || /[A-Za-z]{4,}/.test(inner) || !(m[0].indexOf('(') > 0 || /[+−×=·/*^<>≤≥]/.test(inner))) continue;
+      out.push(d.slice(at, m.index)); at = m.index + m[0].length;
+      const sp = document.createElement('span'); sp.className = 'mnb'; sp.textContent = m[0]; out.push(sp);
+    }
+    if (out.length) n.replaceWith(...out, d.slice(at));
+    else if (d !== n.data) n.data = d;
+  }
+}
+
+// a kept-whole expression wider than its line (a wide theme font on a small phone) may wrap after all
+function unglueWide(root) {
+  for (const g of root.querySelectorAll('.mnb')) {
+    const box = g.closest('li, p, td') || root, cs = getComputedStyle(box);
+    const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (w > 0 && g.getBoundingClientRect().width > w - 4) g.classList.remove('mnb');
   }
 }
 
