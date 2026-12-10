@@ -3243,12 +3243,14 @@ const FX = (() => {
 })();
 
 /* ---------- settings ---------- */
+let shared = null;   // the deck file packed by Share this deck: {deck, file} (see shareUI)
 function fillDecks(names) {
   const sel = $('#sDeck');
   const list = [...new Set([...(names || []), ...(cfg.deck ? [cfg.deck] : [])])].sort();
   sel.innerHTML = '<option value="">All decks</option>' + list.map(() => '<option></option>').join('');
   list.forEach((n, i) => { sel.options[i + 1].value = n; sel.options[i + 1].textContent = n.replace(/::/g, ' › '); });
   sel.value = cfg.deck;
+  shareUI();
 }
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
@@ -3258,6 +3260,7 @@ function openSheet(msg, cls) {
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
   const m = $('#sMsg'); m.textContent = msg || ''; m.className = cls || '';
+  shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
   $('#sheet').hidden = false;
   syncSourceUI();
@@ -3343,6 +3346,7 @@ function syncSourceUI() {
   $('#sPhone').hidden = !phone; $('#sAnki').hidden = phone; $('#sWebRow').hidden = phone;
   $('#sSave').textContent = phone ? 'Save' : 'Save & sync';
   if (phone) drawPhoneDecks();
+  shareUI();
 }
 function sourceTexts() {
   const phone = onPhone();
@@ -3378,6 +3382,7 @@ async function drawPhoneDecks() {
     : '<p class="muted pnone">No decks on this phone yet.</p>';
   box._list = list;
   $('#sImport').textContent = list.length ? 'Import another deck' : 'Import a deck file';
+  shareUI();
 }
 // Remove takes two taps, so a stray one can't delete a deck and its progress.
 $('#sDecks').onclick = async (e) => {
@@ -3429,6 +3434,45 @@ $('#sFile').onchange = async (e) => {
     haptic(2);
   } finally { btn.disabled = false; }
 };
+/* ---------- sharing a deck with a friend (share.js) ---------- */
+// Two taps: the first packs the deck chosen above (which can take a while with lots of pictures), the second
+// opens the share sheet, which iOS only allows straight from a tap. Changing the deck starts again.
+const SHARE_NOTE = 'Sends the cards, explanations and pictures as one file. Your progress stays here.';
+function shareMsg(t = SHARE_NOTE, cls = '') { const m = $('#shMsg'); m.textContent = t; m.className = 'muted fine' + (cls ? ' ' + cls : ''); }
+function shareUI() {
+  const box = $('#sShareBox'), b = $('#sShare'), d = $('#sDeck').value;
+  box.hidden = !!cfg.demo || !hasSource() || (onPhone() && !phoneCards);
+  if (b.disabled) return;   // still packing
+  if (shared && shared.deck !== d) { shared = null; shareMsg(); }
+  b.className = shared ? 'primary' : 'ghost';
+  b.textContent = shared ? `Send “${shared.file.name}”` : d ? `Share “${d.split('::').pop()}”` : 'Share all decks';
+}
+$('#sDeck').addEventListener('change', shareUI);
+const fileSize = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+$('#sShare').onclick = async () => {
+  const b = $('#sShare'), d = $('#sDeck').value, n = (x) => x.toLocaleString('en-GB');
+  if (shared && shared.deck === d) {
+    try {
+      const r = await Share.send(shared.file, d);
+      if (r === 'shared') { shareMsg('Sent. Your friend opens the file with Flow Cards: Settings → On this phone → Import a deck file.', 'ok'); haptic(2); SFX.pick(true); }
+      else if (r === 'downloaded') shareMsg(`Saved ${shared.file.name}. Send it to your friend, who imports it in Settings → On this phone.`, 'ok');
+    } catch (e) { console.warn('share failed', e); shareMsg("Couldn't open the share sheet. " + ((e && e.message) || ''), 'err'); }
+    return;
+  }
+  b.disabled = true; b.textContent = 'Packing…'; haptic(1); SFX.pick(true);
+  try {
+    const r = await Share.build(d, (t, i, of) => shareMsg(of ? `${t} ${n(i)} of ${n(of)}` : t));
+    shared = { deck: d, file: r.file };
+    const bits = [`${n(r.cards)} card${r.cards === 1 ? '' : 's'}`];
+    if (r.explained) bits.push(`${n(r.explained)} explanation${r.explained === 1 ? '' : 's'}`);
+    if (r.pictures) bits.push(`${n(r.pictures)} picture${r.pictures === 1 ? '' : 's'}`);
+    shareMsg(`Ready: ${bits.join(', ')} (${fileSize(r.file.size)}).${r.missing ? ` ${r.missing} picture${r.missing === 1 ? " couldn't" : "s couldn't"} be found.` : ''} Tap Send, then pick AirDrop, Messages, WhatsApp or anything else.`, 'ok');
+    haptic(2);
+  } catch (e) {
+    console.warn('pack failed', e);
+    shareMsg((e && e.message && !/fetch|abort/i.test(e.message)) ? e.message : (onPhone() ? "Couldn't pack this deck." : "Couldn't reach Anki to pack this deck. Check it's open, then try again."), 'err');
+  } finally { b.disabled = false; shareUI(); }
+};
 function startDemo() {
   if (practice) endPractice();
   if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
@@ -3438,7 +3482,7 @@ function startDemo() {
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
   toast('Demo deck · tap Exit demo to go back');
 }
-const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; };
+const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; shareUI(); };
 // Back to your own deck: reload everything the demo kept in memory from what's saved on the phone.
 async function loadSaved() {
   deck = ((await IDB.get('deck')) || []).filter((c) => c.deck !== 'Demo');   // drop demo cards older versions saved
