@@ -1489,8 +1489,45 @@ function formatCode(root, lang, isCard) {
 const BIG_OP = new RegExp(`([Σ∑∏⋃⋂])([${Interact.SUB}]*)([${Interact.SUP}]*) ?`, 'g');
 const MATH_OP = /(?<=\S) (?=[=+−×÷·≤≥≠<>→⇒⇔↔∧∨∪∩∈≡] )/g;
 const BRACKETED = /[^\s()]*\([^()]{1,20}\)(?:\([^()]{1,20}\)|[^\s(),;:!?])*/g;
+// a/b in maths text, as [start, slash, end] spans: the numerator runs back from the / over a term like n(n + 1)
+// or (n² + 3n + 2), the denominator forward over a number, letter or bracketed group. Prose with a slash (and/or,
+// I/O, truth table/behaviour), paths, dates and chains like 12/10/2026 are left alone.
+const FRAC_STOP = new Set([...' \u00a0\t\n,;:=+−-<>≤≥≠→⇒⇔↔∧∨∈∪∩≡±|[]{}"\'']);
+const FRAC_FN = /^(log|ln|sin|cos|tan|exp|max|min|mod|lim|gcd|lcm|deg|var)/i;
+function findFracs(s) {
+  const out = [];
+  const close = (i) => { let d = 0; for (let k = i; k < s.length; k++) { if (s[k] === '(') d++; else if (s[k] === ')' && --d === 0) return k; } return -1; };
+  const open = (i) => { let d = 0; for (let k = i; k >= 0; k--) { if (s[k] === ')') d++; else if (s[k] === '(' && --d === 0) return k; } return -1; };
+  for (let sl = s.indexOf('/'); sl >= 0; sl = s.indexOf('/', sl + 1)) {
+    if (s[sl - 1] === '/' || s[sl + 1] === '/' || out.length && sl < out[out.length - 1][2]) continue;   // a slash inside the last fraction
+    let a = sl - 1;
+    while (a >= 0) {
+      if (s[a] === ')') { const o = open(a); if (o < 0) break; a = o - 1; }
+      else if (s[a] === '(' || s[a] === '/' || FRAC_STOP.has(s[a])) break;
+      else a--;
+    }
+    a++;
+    let b = sl + 1;
+    while (b < s.length) {
+      if (s[b] === '(') { const c = close(b); if (c < 0) break; b = c + 1; }
+      else if (s[b] === '.' && /\d/.test(s[b - 1] || '') && /\d/.test(s[b + 1] || '')) b++;
+      else if (s[b] === ')' || s[b] === '/' || s[b] === '.' || s[b] === '·' || s[b] === '×' || FRAC_STOP.has(s[b]) || /[!?]/.test(s[b])) break;
+      else b++;
+    }
+    const num = s.slice(a, sl), den = s.slice(sl + 1, b), both = num + ' ' + den;
+    if (!num || !den || s[b] === '/' || s[a - 1] === '/') continue;               // chains: dates, paths
+    if (/[A-Za-z]{2,}/.test(both.replace(/[A-Za-z]+(?=\()/g, (w) => (FRAC_FN.test(w) && w.length <= 4 ? '' : w)).replace(/\b(log|ln|sin|cos|tan|exp|mod|max|min)\b/g, ''))) continue;  // words: and/or, km/h
+    if (!/[\d()√π²³ⁿ]/.test(both) && !(num.length === 1 && den.length === 1 && /[a-z]/.test(both))) continue;  // I/O, A/B
+    if (/^\d{4}$/.test(num) && /^\d+$/.test(den)) continue;                                   // 2026/27
+    if (s[a - 1] === '[' && s[b] === ']' || s[b] === ':' || /%$/.test(num) && /%$/.test(den) || num === '0' && den === '1') continue;  // P[t/x], T1/T2: labels, 10%/5%, 0/1 bits
+    if (/[:.]$/.test(num)) continue;
+    while (out.length && out[out.length - 1][0] >= a) out.pop();   // (5/12)/(7/12) is one fraction; the inner slashes stay inline
+    out.push([a, sl, b]);
+  }
+  return out;
+}
 function formatMath(root) {
-  const skip = (n) => n.parentElement.closest('code, pre, svg, .lim, .mnb, .nb, [data-in], [data-val]');
+  const skip = (n) => n.parentElement.closest('code, pre, svg, .lim, .mnb, .nb, .frac, [data-in], [data-val]');
   const texts = () => { const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = []; while (tw.nextNode()) if (!skip(tw.currentNode)) r.push(tw.currentNode); return r; };
   for (const n of texts()) {
     if (!/[Σ∑∏⋃⋂]/.test(n.data)) continue;
@@ -1506,6 +1543,28 @@ function formatMath(root) {
       if (m[0].endsWith(' ')) out.push('\u00a0');   // the sum stays on the line with what it sums
     }
     if (out.length) n.replaceWith(...out, n.data.slice(at));
+  }
+  // a/b → numerator over a bar over denominator. The slash and any brackets the stack makes redundant stay in the
+  // text, hidden, so copying and key-word notes still see "n(n + 1)/2"
+  const part = (cls, t) => {
+    const sp = document.createElement('span'); sp.className = cls;
+    const c = t[0] === '(' && t.endsWith(')') && (() => { let d = 0; for (let k = 0; k < t.length; k++) { if (t[k] === '(') d++; else if (t[k] === ')' && --d === 0) return k === t.length - 1; } return false; })();
+    if (c) { const o = document.createElement('span'), e = document.createElement('span'); o.className = e.className = 'fx'; o.textContent = '('; e.textContent = ')'; sp.append(o, t.slice(1, -1), e); }
+    else sp.textContent = t;
+    return sp;
+  };
+  for (const n of texts()) {
+    if (!n.data.includes('/') || n.parentElement.closest('sup, sub, a')) continue;
+    const fr = findFracs(n.data); if (!fr.length) continue;
+    const out = []; let at = 0;
+    for (const [a, sl, b] of fr) {
+      out.push(n.data.slice(at, a)); at = b;
+      const f = document.createElement('span'); f.className = 'frac';
+      const bar = document.createElement('span'); bar.className = 'fx'; bar.textContent = '/';
+      f.append(part('fn', n.data.slice(a, sl)), bar, part('fd', n.data.slice(sl + 1, b)));
+      out.push(f);
+    }
+    n.replaceWith(...out, n.data.slice(at));
   }
   for (const n of texts()) {
     if (n.parentElement.closest('table')) continue;   // table cells are narrow already: let them wrap anywhere

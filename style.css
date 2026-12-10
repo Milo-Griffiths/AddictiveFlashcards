@@ -474,6 +474,10 @@ code .nb { white-space: nowrap; }
 .lim .lo, .lim .up { font-size: .55em; line-height: 1.1; white-space: nowrap; }
 .lim .lo { grid-area: lo; } .lim .up { grid-area: up; }
 .lim .up:empty, .lim .lo:empty { display: none; }
+.frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; font-size: .8em; line-height: 1.1; white-space: nowrap; margin: 0 .12em; }
+.frac .fn { border-bottom: max(1px, .075em) solid currentColor; padding: 0 .15em .06em; align-self: stretch; text-align: center; }
+.frac .fd { padding-top: .08em; }
+.frac .fx { display: none; }
 .card pre.code, #exCard pre.code {
   display: block; width: fit-content; max-width: 100%; margin: .3em auto; text-align: left;
   font: .66em/1.5 ui-monospace, Menlo, monospace; background: var(--field); border: 1px solid var(--line);
@@ -938,8 +942,9 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 /* every tappable word ends in a small raised dot in its own colour, like a footnote mark, so it reads as "more here" in any theme */
 .gl-nw { white-space: nowrap; }
 .gl.gl-end .gl-nw::after, [data-note] .gl-nw::after, [data-note]:not(:has(.gl-nw))::after { content: ''; display: inline-block; width: .3em; height: .3em; margin-left: .1em; border-radius: 50%; background: currentColor; vertical-align: .55em; pointer-events: none; }
-/* a note on a formula: dotted underline under the sign and terms (a raised dot would read as an exponent) */
-.gl-m { text-decoration: underline dotted; text-decoration-thickness: max(1.5px, .07em); text-underline-offset: .22em; }
+/* a note on a formula: a soft underline under the sign and terms (a raised dot would read as an exponent) */
+.gl-m { text-decoration: underline solid; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-decoration-thickness: max(1.5px, .06em); text-underline-offset: .2em; }
+.frac .gl-m { text-decoration: none; }
 .lim .gl-m { text-decoration: none; }
 .gl.gl-on, [data-note].gl-on { background: rgba(var(--accent-rgb),.18); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),.18); }
 #gloss {

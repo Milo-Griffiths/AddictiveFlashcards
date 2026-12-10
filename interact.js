@@ -239,8 +239,8 @@ const Interact = (() => {
   const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ', SUP_P = '0123456789+−=()niabcdefghjklmoprstuvwxyz';
   const SCRIPT = new RegExp(`[${SUB}${SUP}]`, 'g');
   const unscript = (s) => s.replace(SCRIPT, (ch) => { const i = SUB.indexOf(ch); return i >= 0 ? SUB_P[i] : SUP_P[SUP.indexOf(ch)]; });
-  // a note on a formula gets a dotted underline, not the raised dot, which would read as an exponent
-  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
+  // a note on a formula gets a soft underline, not the raised dot, which would read as an exponent
+  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊⇒⇔→↔∀∃πλμµσ]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
   function gloss(root, list) {
     if (root) root.querySelectorAll('[data-note]').forEach(tailDot);
     if (!root || !Array.isArray(list) || !list.length) return;
@@ -262,7 +262,8 @@ const Interact = (() => {
       if (idx < 0) return;
       const id = root.__notes.push(note) - 1, end = idx + text.length;
       let last = null;
-      const math = isMath(text) && !nodes.some((n, j) => at[j] < end && at[j] + n.data.length > idx && n.parentElement.closest('code, pre'));
+      const inMath = (n) => n.parentElement.closest('.frac, .lim');
+      const math = (isMath(text) || nodes.some((n, j) => at[j] < end && at[j] + n.data.length > idx && inMath(n))) && !nodes.some((n, j) => at[j] < end && at[j] + n.data.length > idx && n.parentElement.closest('code, pre'));
       nodes.forEach((n, j) => {
         const s = at[j], e = s + n.data.length;
         if (e <= idx || s >= end) return;
