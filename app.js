@@ -771,7 +771,8 @@ function makeCard(c, isNext) {
   el.innerHTML = `<div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <button class="exb" type="button" hidden>Explain</button>
-    <div class="foot"><span class="tag"></span><span class="iv"></span><button class="sus" type="button" aria-label="Suspend this card in Anki" hidden>
+    <div class="foot"><span class="tag"></span><span class="iv"></span><button class="edt" type="button" aria-label="Edit this card" hidden>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button><button class="sus" type="button" aria-label="Suspend this card in Anki" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg></button><button class="rep" type="button" aria-label="Report a problem with this card" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg></button></div><div class="tint"></div>`;
   el.querySelector('.q').innerHTML = c.q;
@@ -790,6 +791,9 @@ function makeCard(c, isNext) {
   const sb = el.querySelector('.sus');
   sb.addEventListener('pointerdown', (e) => e.stopPropagation());
   sb.addEventListener('click', (e) => { e.stopPropagation(); if (c === cur) suspendCard(); });
+  const eb = el.querySelector('.edt');
+  eb.addEventListener('pointerdown', (e) => e.stopPropagation());
+  eb.addEventListener('click', (e) => { e.stopPropagation(); openEdit(c); });
   return el;
 }
 
@@ -889,6 +893,7 @@ function revealedUI(el, c) {
   if (c.ex) el.querySelector('.exb').hidden = false;
   el.querySelector('.rep').hidden = false;
   el.querySelector('.sus').hidden = false;
+  el.querySelector('.edt').hidden = false;
   if (el.querySelector('.a .gl, .a [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a highlighted word for a note'), 500); }
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
@@ -1033,6 +1038,180 @@ $('#exBad').onclick = () => {
   haptic(1); SFX.tick();
   if (!cfg.demo) sync(false);
 };
+/* ---------- edit a card ---------- */
+// The faint pencil beside the pause and flag buttons on a revealed card. It changes the note's text in Anki
+// (AnkiConnect updateNoteFields, or the phone's own copy in phone mode) and nothing else: the card keeps its
+// schedule and history, and its explanation and key-word notes stay with it (they're keyed by note id).
+// Fields are edited as they look on the card; the HTML button shows the source instead.
+let edCard = null, edBusy = false, edSrc = false;
+const ED_IMG = /(<img\b[^>]*?\bsrc=)(?:"([^"]*)"|'([^']*)'|([^"'\s>]+))/gi;
+const escA = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+function edMsg(text, bad) { const m = $('#edMsg'); m.textContent = text || ''; m.hidden = !text; m.classList.toggle('bad', !!bad); }
+// the pictures in the fields, so they show in the editor (Anki keeps them as file names)
+async function edMedia(html) {
+  const names = new Set(); let m;
+  ED_IMG.lastIndex = 0;
+  while ((m = ED_IMG.exec(html))) { const src = m[2] ?? m[3] ?? m[4]; if (!/^(https?:|data:)/i.test(src)) names.add(src); }
+  const map = {}, list = [...names];
+  if (!list.length) return map;
+  const res = await anki('multi', { actions: list.map((n) => {
+    let f = n; try { f = decodeURIComponent(n); } catch {}
+    return { action: 'retrieveMediaFile', params: { filename: f } };
+  }) }, 20000).catch(() => []);
+  list.forEach((n, j) => {
+    const r = res[j], b64 = r && (r.result !== undefined ? r.result : r);
+    if (typeof b64 === 'string' && b64) map[n] = `data:${MIME[n.split('.').pop().toLowerCase()] || 'image/png'};base64,${b64}`;
+  });
+  return map;
+}
+const edShow = (html, media) => html.replace(ED_IMG, (all, pre, a, b, c) => {
+  const src = a ?? b ?? c;
+  return media[src] ? `${pre}"${media[src]}" data-src="${escA(src)}"` : all;
+});
+// what a field holds now, as Anki should store it
+function edValue(f) {
+  if (edSrc) return f._ta.value;
+  const ed = f._ed;
+  if (ed.innerHTML === f._shown) return f._raw;      // untouched: give back exactly what Anki had
+  const t = ed.cloneNode(true);
+  for (const img of t.querySelectorAll('img[data-src]')) { img.setAttribute('src', img.dataset.src); img.removeAttribute('data-src'); }
+  let h = t.innerHTML;
+  // the browser's own line breaks: <div> per line, a stray <br> at the end, styled spans from deleting across formatting
+  if (!/<div\b/i.test(f._raw)) h = h.replace(/<div><br><\/div>/gi, '<br>').replace(/<div>/gi, '<br>').replace(/<\/div>/gi, '').replace(/^<br>/i, '');
+  if (!/&nbsp;/i.test(f._raw)) h = h.replace(/&nbsp;/g, ' ');   // Chrome types a space at the end of a line as &nbsp;
+  if (!/<span\b[^>]*style=/i.test(f._raw)) h = h.replace(/<span style="[^"]*">([\s\S]*?)<\/span>/gi, '$1');
+  return h.replace(/<br>$/i, '');
+}
+function edField(name, value, media) {
+  const f = document.createElement('div'); f.className = 'edf'; f.dataset.name = name;
+  const lbl = document.createElement('span'); lbl.className = 'edl'; lbl.textContent = name;
+  const ed = document.createElement('div'); ed.className = 'fld rich'; ed.contentEditable = 'true'; ed.spellcheck = true;
+  ed.setAttribute('role', 'textbox'); ed.setAttribute('aria-multiline', 'true'); ed.setAttribute('aria-label', name);
+  const ta = document.createElement('textarea'); ta.className = 'fld src'; ta.spellcheck = false; ta.hidden = true;
+  ta.setAttribute('autocapitalize', 'off'); ta.setAttribute('autocorrect', 'off'); ta.setAttribute('aria-label', name + ' (HTML)');
+  f.append(lbl, ed, ta);
+  f._raw = f._orig = value; f._ed = ed; f._ta = ta; f._media = media;
+  ed.innerHTML = edShow(value, media); f._shown = ed.innerHTML;
+  ta.value = value;
+  ed.addEventListener('paste', (e) => {   // pasted text comes in plain, not with another page's styles
+    const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t == null) return;
+    e.preventDefault(); document.execCommand('insertText', false, t);
+  });
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 320) + 'px'; };
+  ta.addEventListener('input', grow); f._grow = grow;
+  return f;
+}
+function edMode(src) {
+  const fields = [...$('#edFields').children];
+  for (const f of fields) {
+    const v = edValue(f);
+    if (src) { f._ta.value = v; } else { f._raw = v; f._ed.innerHTML = edShow(v, f._media); f._shown = f._ed.innerHTML; }
+  }
+  edSrc = src;
+  for (const f of fields) { f._ed.hidden = src; f._ta.hidden = !src; if (src) f._grow(); }
+  $('#edHtml').setAttribute('aria-pressed', String(src)); $('#edHtml').classList.toggle('on', src);
+}
+async function openEdit(c) {
+  if (!c) return;
+  edCard = c; edSrc = false; edBusy = false;
+  $('#edFields').innerHTML = ''; edMsg('Loading…');
+  $('#edWhere').textContent = c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop();
+  $('#edit').dataset.tone = toneOf.get(c) ?? 0;
+  $('#edHtml').setAttribute('aria-pressed', 'false'); $('#edHtml').classList.remove('on');
+  $('#edSave').disabled = true; $('#edHtml').disabled = true;
+  $('#edit').hidden = false; $('#edit .panel').scrollTop = 0; haptic(1); SFX.open();
+  try {
+    let fields;
+    if (cfg.demo || !c.note) fields = [['Front', c.q], ['Back', c.a]];   // demo cards have no note behind them
+    else {
+      const [n] = await anki('notesInfo', { notes: [c.note] }, 10000);
+      if (!n || !n.fields) throw new Error('gone');
+      fields = Object.entries(n.fields).sort((a, b) => a[1].order - b[1].order).map(([k, v]) => [k, v.value]);
+    }
+    const media = cfg.demo ? {} : await edMedia(fields.map((f) => f[1]).join(''));
+    if (edCard !== c || $('#edit').hidden) return;
+    for (const [name, value] of fields) $('#edFields').appendChild(edField(name, value, media));
+    // a field with its own styles or scripts can only be edited as HTML
+    if (fields.some(([, v]) => /<(style|script)\b/i.test(v))) edMode(true);
+    edMsg(''); $('#edSave').disabled = false; $('#edHtml').disabled = false;
+  } catch (e) {
+    if (edCard !== c) return;
+    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onPhone() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. Editing needs Anki open on your computer.', true);
+  }
+}
+function closeEdit() {
+  if ($('#edit').hidden) return;
+  document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  $('#edit').hidden = true; SFX.close(); edCard = null;
+}
+// Every copy of the edited cards on the phone (review deck, parked deck, week ahead, undo history,
+// practice cache, search index) shows the new text straight away.
+function edApply(byId, note, fields) {
+  const fix = (c) => { const n = c && byId.get(c.id); if (n) { c.q = n.q; c.a = n.a; } };
+  for (const list of [deck, ahead, practice ? practice.saved.deck : [], history.map((h) => h.card)]) for (const c of list || []) fix(c);
+  if (cur) fix(cur);
+  if (!cfg.demo) {
+    IDB.get('pcache').then((pc) => { if (pc) { Object.values(pc).forEach(fix); IDB.set('pcache', pc); } });
+    persist(); saveAhead();
+    if (note && fields) Search.noteChanged(note, fields);
+  }
+  if (cur && curEl && byId.has(cur.id)) redrawCur();
+}
+function redrawCur() {
+  const was = curEl, el = makeCard(cur, false);
+  el.dataset.tone = was.dataset.tone;
+  was.replaceWith(el); curEl = el;
+  if (was.classList.contains('revealed')) { el.classList.add('revealed'); revealedUI(el, cur); } else fit(el);
+}
+async function saveEdit() {
+  if (!edCard || edBusy || $('#edSave').disabled) return;
+  const c = edCard, changed = {};
+  for (const f of $('#edFields').children) { const v = edValue(f); if (v !== f._orig) changed[f.dataset.name] = v; }
+  if (!Object.keys(changed).length) { closeEdit(); return; }
+  edBusy = true; $('#edSave').disabled = true; edMsg('Saving…');
+  try {
+    if (cfg.demo || !c.note) {
+      const q = changed.Front ?? c.q, a = changed.Back ?? c.a;
+      closeEdit(); edApply(new Map([[c.id, { q, a }]]));
+      toast('Saved (demo: only on this screen)'); haptic(1); SFX.pick(true);
+      return;
+    }
+    await anki('updateNoteFields', { note: { id: c.note, fields: changed } }, 15000);
+    // Anki skips the change if the note is open in its Browse window, so check it took
+    const [n] = await anki('notesInfo', { notes: [c.note] }, 10000);
+    const nf = (n && n.fields) || {};
+    if (!Object.entries(changed).every(([k, v]) => nf[k] && nf[k].value === v)) {
+      edMsg('Anki didn’t take the change. If this card is open in Anki’s Browse window, close it there and save again.', true);
+      return;
+    }
+    closeEdit();
+    toast(onPhone() ? 'Saved' : 'Saved to Anki'); haptic(1); SFX.pick(true);
+    const names = Object.keys(nf).sort((a, b) => nf[a].order - nf[b].order);
+    try {
+      const fresh = await buildCards(await cardsInfo((n.cards && n.cards.length) ? n.cards : [c.id]), exAll || (await IDB.get('ex')) || {});
+      edApply(new Map(fresh.map((x) => [x.id, x])), c.note, names.map((k) => nf[k].value));
+    } catch { toast('Saved · the new text shows on the next sync'); }
+  } catch (e) {
+    edMsg(onPhone() ? 'Couldn’t save: ' + (e.message || e) : 'Couldn’t save: can’t reach Anki. Your changes are still here, so try again in a moment.', true);
+  } finally {
+    edBusy = false; if (!$('#edit').hidden) $('#edSave').disabled = false;
+  }
+}
+// a stray tap beside the sheet doesn't throw away what you typed: × does that
+const edDirty = () => [...$('#edFields').children].some((f) => edValue(f) !== f._orig);
+$('#edit .scrim').onclick = () => { if (edDirty()) { edMsg('Tap Save to keep your changes, or × to discard them.'); haptic(1); } else closeEdit(); };
+$('#edClose').onclick = closeEdit;
+// iOS lays the keyboard over the page: lift the sheet above it so the field you're typing in stays in view
+if (window.visualViewport) {
+  const vv = visualViewport, ed = $('#edit');
+  const kb = () => {
+    const h = ed.hidden ? 0 : Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+    ed.style.setProperty('--kb', h + 'px'); ed.classList.toggle('kb', h > 60);
+  };
+  vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb);
+}
+$('#edSave').onclick = saveEdit;
+$('#edHtml').onclick = () => { edMode(!edSrc); haptic(1); SFX.tick(); };
 
 /* ---------- code formatting ---------- */
 // Cards keep code as <code>line<br>line</code>; explanations use <pre> and <code>.
@@ -1971,7 +2150,7 @@ const stage = $('#stage');
 
 stage.addEventListener('pointerdown', (e) => {
   SFX.unlock();
-  if (!curEl || !$('#sheet').hidden || !$('#ex').hidden || !$('#topics').hidden || !$('#stats').hidden || !$('#report').hidden || Zoom.isOpen) return;
+  if (!curEl || !$('#sheet').hidden || !$('#ex').hidden || !$('#topics').hidden || !$('#stats').hidden || !$('#report').hidden || !$('#edit').hidden || Zoom.isOpen) return;
   if (e.clientY > curEl.getBoundingClientRect().bottom) return;   // the strip under the card is the iPhone's home bar
   const body = curEl.querySelector('.body');
   drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
@@ -2072,6 +2251,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (!$('#report').hidden) { if (e.key === 'Escape') closeReport(); return; }
+  if (!$('#edit').hidden) { if (e.key === 'Escape') closeEdit(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); } return; }
   if (!$('#ex').hidden) {
     if (e.key === 'Escape' || e.key === 'e') closeExplain();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); Interact.go(Interact.firstStepper($('#exBody')), e.key === 'ArrowRight' ? 1 : -1); }
@@ -3243,12 +3423,14 @@ const FX = (() => {
 })();
 
 /* ---------- settings ---------- */
+let shared = null;   // the deck file packed by Share this deck: {deck, file} (see shareUI)
 function fillDecks(names) {
   const sel = $('#sDeck');
   const list = [...new Set([...(names || []), ...(cfg.deck ? [cfg.deck] : [])])].sort();
   sel.innerHTML = '<option value="">All decks</option>' + list.map(() => '<option></option>').join('');
   list.forEach((n, i) => { sel.options[i + 1].value = n; sel.options[i + 1].textContent = n.replace(/::/g, ' › '); });
   sel.value = cfg.deck;
+  shareUI();
 }
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
@@ -3258,6 +3440,7 @@ function openSheet(msg, cls) {
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
   const m = $('#sMsg'); m.textContent = msg || ''; m.className = cls || '';
+  shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
   $('#sheet').hidden = false;
   syncSourceUI();
@@ -3343,6 +3526,7 @@ function syncSourceUI() {
   $('#sPhone').hidden = !phone; $('#sAnki').hidden = phone; $('#sWebRow').hidden = phone;
   $('#sSave').textContent = phone ? 'Save' : 'Save & sync';
   if (phone) drawPhoneDecks();
+  shareUI();
 }
 function sourceTexts() {
   const phone = onPhone();
@@ -3378,6 +3562,7 @@ async function drawPhoneDecks() {
     : '<p class="muted pnone">No decks on this phone yet.</p>';
   box._list = list;
   $('#sImport').textContent = list.length ? 'Import another deck' : 'Import a deck file';
+  shareUI();
 }
 // Remove takes two taps, so a stray one can't delete a deck and its progress.
 $('#sDecks').onclick = async (e) => {
@@ -3429,6 +3614,45 @@ $('#sFile').onchange = async (e) => {
     haptic(2);
   } finally { btn.disabled = false; }
 };
+/* ---------- sharing a deck with a friend (share.js) ---------- */
+// Two taps: the first packs the deck chosen above (which can take a while with lots of pictures), the second
+// opens the share sheet, which iOS only allows straight from a tap. Changing the deck starts again.
+const SHARE_NOTE = 'Sends the cards, explanations and pictures as one file. Your progress stays here.';
+function shareMsg(t = SHARE_NOTE, cls = '') { const m = $('#shMsg'); m.textContent = t; m.className = 'muted fine' + (cls ? ' ' + cls : ''); }
+function shareUI() {
+  const box = $('#sShareBox'), b = $('#sShare'), d = $('#sDeck').value;
+  box.hidden = !!cfg.demo || !hasSource() || (onPhone() && !phoneCards);
+  if (b.disabled) return;   // still packing
+  if (shared && shared.deck !== d) { shared = null; shareMsg(); }
+  b.className = shared ? 'primary' : 'ghost';
+  b.textContent = shared ? `Send “${shared.file.name}”` : d ? `Share “${d.split('::').pop()}”` : 'Share all decks';
+}
+$('#sDeck').addEventListener('change', shareUI);
+const fileSize = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
+$('#sShare').onclick = async () => {
+  const b = $('#sShare'), d = $('#sDeck').value, n = (x) => x.toLocaleString('en-GB');
+  if (shared && shared.deck === d) {
+    try {
+      const r = await Share.send(shared.file, d);
+      if (r === 'shared') { shareMsg('Sent. Your friend opens the file with Flow Cards: Settings → On this phone → Import a deck file.', 'ok'); haptic(2); SFX.pick(true); }
+      else if (r === 'downloaded') shareMsg(`Saved ${shared.file.name}. Send it to your friend, who imports it in Settings → On this phone.`, 'ok');
+    } catch (e) { console.warn('share failed', e); shareMsg("Couldn't open the share sheet. " + ((e && e.message) || ''), 'err'); }
+    return;
+  }
+  b.disabled = true; b.textContent = 'Packing…'; haptic(1); SFX.pick(true);
+  try {
+    const r = await Share.build(d, (t, i, of) => shareMsg(of ? `${t} ${n(i)} of ${n(of)}` : t));
+    shared = { deck: d, file: r.file };
+    const bits = [`${n(r.cards)} card${r.cards === 1 ? '' : 's'}`];
+    if (r.explained) bits.push(`${n(r.explained)} explanation${r.explained === 1 ? '' : 's'}`);
+    if (r.pictures) bits.push(`${n(r.pictures)} picture${r.pictures === 1 ? '' : 's'}`);
+    shareMsg(`Ready: ${bits.join(', ')} (${fileSize(r.file.size)}).${r.missing ? ` ${r.missing} picture${r.missing === 1 ? " couldn't" : "s couldn't"} be found.` : ''} Tap Send, then pick AirDrop, Messages, WhatsApp or anything else.`, 'ok');
+    haptic(2);
+  } catch (e) {
+    console.warn('pack failed', e);
+    shareMsg((e && e.message && !/fetch|abort/i.test(e.message)) ? e.message : (onPhone() ? "Couldn't pack this deck." : "Couldn't reach Anki to pack this deck. Check it's open, then try again."), 'err');
+  } finally { b.disabled = false; shareUI(); }
+};
 function startDemo() {
   if (practice) endPractice();
   if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
@@ -3438,7 +3662,7 @@ function startDemo() {
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
   toast('Demo deck · tap Exit demo to go back');
 }
-const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; };
+const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; shareUI(); };
 // Back to your own deck: reload everything the demo kept in memory from what's saved on the phone.
 async function loadSaved() {
   deck = ((await IDB.get('deck')) || []).filter((c) => c.deck !== 'Demo');   // drop demo cards older versions saved
