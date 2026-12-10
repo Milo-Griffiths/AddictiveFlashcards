@@ -249,5 +249,5 @@ const Apkg = (() => {
     if (/\u0000/.test(text.slice(0, 2000))) throw new Error("This isn't a deck file Flow Cards can read. Use an Anki .apkg file, or a text / CSV file.");
     return readText(text, file.name || '');
   }
-  return { read, _: { readText, pb } };
+  return { read, libs: loadLibs, _: { readText, pb } };
 })();
