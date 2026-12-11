@@ -50,7 +50,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 'normal', pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -599,7 +599,7 @@ async function refreshExtras() {
   try {
     const [ex, gl, rd] = await Promise.all([loadMediaJson(EX_FILE, 120000), loadMediaJson(GL_FILE, 120000), loadMediaJson(RD_FILE, 120000)]);
     if (gl && JSON.stringify(gl) !== JSON.stringify(glAll)) { glAll = gl; IDB.set('gl', gl); }
-    if (rd && JSON.stringify(rd) !== JSON.stringify(rdAll)) { rdAll = rd; IDB.set('rd', rd); if (curEl && cur) showReadBtn(curEl, cur); }
+    if (rd && JSON.stringify(rd) !== JSON.stringify(rdAll)) { rdAll = rd; IDB.set('rd', rd); if (curEl && cur) showReadBtn(curEl, cur); if (!$('#sheet').hidden) readSpeedUI(); }
     if (ex && JSON.stringify(ex) !== JSON.stringify(exAll)) {
       exAll = ex; IDB.set('ex', ex);
       const lists = [deck, ahead, practice ? practice.saved.deck : []];
@@ -3638,6 +3638,7 @@ function openSheet(msg, cls) {
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
+  readSpeedUI();
   const m = $('#sMsg'); m.textContent = msg || ''; m.className = cls || '';
   shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
@@ -3655,6 +3656,12 @@ $('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cf
 $('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); $('#sHapRow').hidden = !cfg.haptics; haptic(1); SFX.pick(e.target.checked); };
 $('#sStreak').onchange = (e) => { cfg.streakFx = e.target.checked; saveCfg(); showCombo(); SFX.pick(e.target.checked); };
 $('#sHapLv').onchange = (e) => { cfg.hapLevel = e.target.value; saveCfg(); haptic(2); SFX.pick(); };
+$('#sReadSp').onchange = (e) => { cfg.readSpeed = e.target.value; saveCfg(); SFX.pick(); };
+// "In words" reading speed: only worth showing once a card of yours has a written reading
+function readSpeedUI() {
+  $('#sReadRow').hidden = !Read.hasReadings();
+  $('#sReadSp').value = Read.SPEEDS[cfg.readSpeed] ? cfg.readSpeed : 'normal';
+}
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
