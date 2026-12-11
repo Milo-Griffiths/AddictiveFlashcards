@@ -1708,6 +1708,16 @@ function formatMath(root) {
     if (!n || n.nodeType !== 3 || n.data[0] !== '\u00a0' || lim.parentElement.closest('.limg')) continue;
     const g = document.createElement('span'); g.className = 'mnb limg';
     lim.before(g); g.append(lim);
+    // and the word it is written against, back to the last space: the "P(" of P(⋃ Eᵢ) stays with the ⋃
+    for (let pv = g.previousSibling; pv;) {
+      const pp = pv.previousSibling;
+      if (pv.nodeType === 3) {
+        const k = Math.max(pv.data.lastIndexOf(' '), pv.data.lastIndexOf('\n'), pv.data.lastIndexOf('\t'));
+        if (k === pv.data.length - 1) break;
+        if (k >= 0) { g.prepend(pv.splitText(k + 1)); break; }
+      } else if (pv.nodeName === 'BR' || /^(block|list-item|table)/.test(getComputedStyle(pv).display)) break;
+      g.prepend(pv); pv = pp;
+    }
     while (n) {
       const nx = n.nextSibling;
       if (n.nodeType === 3) {

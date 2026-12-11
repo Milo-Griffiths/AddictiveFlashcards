@@ -78,5 +78,12 @@ test('limits, sums and unions', { skip: !chromium && 'Playwright is not installe
     assert.deepEqual(r.gl, ['∪Ei']);
   });
 
+  await t.test('the probability space card: P( stays with ⋃, underline only under Eᵢ', async () => {
+    const r = await stacks('P(⋃<sub>i=1</sub><sup>∞</sup> Eᵢ) = Σ<sub>i=1</sub><sup>∞</sup> P(Eᵢ).', [['⋃i=1∞ Eᵢ', 'the union']]);
+    assert.equal(r.glued[0].startsWith('P(⋃'), true, r.glued[0]);
+    assert.equal(r.glued[1], 'Σi=1∞\u00a0P(Eᵢ).');
+    assert.deepEqual(r.gl, ['⋃', 'i=1', '∞', 'Eᵢ']);   // the stack's pieces (no underline there) and Eᵢ, without the space
+  });
+
   assert.deepEqual(errors, []);
 });
