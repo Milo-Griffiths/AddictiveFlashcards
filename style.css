@@ -885,6 +885,11 @@ svg .dot { fill: currentColor; }
 .lec.on b { color: var(--accent); }
 #pLectures .lec.on { border-color: var(--prac); background: rgba(var(--prac-rgb),.1); color: var(--prac); }
 #pLectures .lec.on b { color: var(--prac); }
+/* the two ways to study a lecture you tapped in Review: the whole lecture, or only what's due */
+.lecgo { display: grid; gap: 8px; margin-top: 12px; animation: rise .25s cubic-bezier(.2,.9,.3,1) both; }
+.lecgo button { width: 100%; }
+.lecgo button:disabled { opacity: .45; }
+.lecgo p { margin: 2px 2px 0; font-size: 13px; line-height: 1.4; }
 
 /* ---------- today's mistakes: replay the cards you pressed Again on today ---------- */
 .mistakes { padding: 11px 20px; border-radius: 14px; font-weight: 600; color: var(--again);
