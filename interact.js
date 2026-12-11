@@ -289,6 +289,8 @@ const Interact = (() => {
     group.forEach((g) => g.classList.add('gl-on'));
     bub = document.createElement('div');
     bub.id = 'gloss'; bub.setAttribute('role', 'status');
+    // take the colour of what it's on (Cork notes come in four paper colours)
+    const toned = t.closest('[data-tone]'); if (toned) bub.dataset.tone = toned.dataset.tone;
     bub.innerHTML = esc(text).replace(/`([^`]+)`/g, '<code>$1</code>');
     document.body.appendChild(bub);
     bubFor = t; bub.__group = group;
