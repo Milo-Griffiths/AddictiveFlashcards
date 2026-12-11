@@ -503,6 +503,11 @@ code .nb { white-space: nowrap; }
 .lim .lo, .lim .up { font-size: .55em; line-height: 1.1; white-space: nowrap; }
 .lim .lo { grid-area: lo; } .lim .up { grid-area: up; }
 .lim .up:empty, .lim .lo:empty { display: none; }
+/* lim with n→∞ under it: lim keeps the text size and sits on the line's baseline, the limit hangs below */
+.lim.lw { display: inline-flex; flex-direction: column; align-items: center; vertical-align: baseline; margin: 0 .1em 0 .04em; }
+.lim.lw .op { font-size: 1em; line-height: 1; }
+.lim.lw .lo { font-size: .6em; line-height: 1.05; margin-bottom: -.5em; }
+.limg { white-space: nowrap; }
 .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; font-size: .8em; line-height: 1.1; white-space: nowrap; margin: 0 .12em; }
 .frac .fn { border-bottom: max(1px, .075em) solid currentColor; padding: 0 .15em .06em; align-self: stretch; text-align: center; }
 .frac .fd { padding-top: .08em; }

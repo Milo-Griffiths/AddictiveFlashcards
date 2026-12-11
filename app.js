@@ -1550,10 +1550,20 @@ function formatCode(root, lang, isCard) {
 
 // Maths in card text, outside code. Cards write sums with Unicode limits (Σᵢ₌₁ⁿ i): those tiny letters come from a
 // fallback font in most themes and sit squashed beside the Σ, so a big operator with limits is set as a small stack,
-// upper limit over the sign and lower limit under it, glued to the term after it. A line also never breaks inside a
-// short bracketed expression like n(n + 1)/2, and breaks after an = or + rather than before it.
-const BIG_OP = new RegExp(`([Σ∑∏⋃⋂])([${Interact.SUB}]*)([${Interact.SUP}]*) ?`, 'g');
-const MATH_OP = /(?<=\S) (?=[=+−×÷·≤≥≠<>→⇒⇔↔∧∨∪∩∈≡] )/g;
+// upper limit over the sign and lower limit under it, glued to the term after it. A limit (limₙ→∞ e(n)/n, also
+// lim_{n→∞} or lim<sub>n→∞</sub>) is set the same way, n→∞ under the lim, and never breaks from what it is the limit of.
+// A line also never breaks inside a short bracketed expression like n(n + 1)/2, and breaks after an = or + rather than before it.
+const BIG_OP = new RegExp(`(?<![A-Za-z])(lim|[Σ∑∏⋃⋂])(?:_\\{([^{}]{1,20})\\}|_\\(([^()]{1,20})\\)|([${Interact.SUB}]+(?: ?(?:→|->) ?(?:[−-]?∞|[${Interact.SUB}]+|[0-9A-Za-z]{1,3}[⁺⁻]?)|∈[A-Za-zℕℤℚℝ𝔹])?))?(?:\\^\\{([^{}]{1,20})\\}|([${Interact.SUP}]+))? ?`, 'g');
+const BIG_END = /(?<![A-Za-z])(lim|[Σ∑∏⋃⋂])$/;
+// the stack: the sign (or lim) with its limits, as span.lim > .op .lo .up
+function limStack(op, lo, up) {
+  const lim = document.createElement('span'); lim.className = op === 'lim' ? 'lim lw' : 'lim';
+  for (const [cls, t] of [['op', op], ['lo', lo], ['up', up]]) {
+    const c = document.createElement('span'); c.className = cls; c.textContent = t; lim.appendChild(c);
+  }
+  return lim;
+}
+const MATH_OP = /(?<=\S) (?=[=+−×÷·≤≥≠<>→⇒⇔↔∧∨∪∩∈≡:] )/g;
 const BRACKETED = /[^\s()]*\([^()]{1,20}\)(?:\([^()]{1,20}\)|[^\s(),;:!?])*/g;
 // a/b in maths text, as [start, numerator end, denominator start, end] spans: the numerator runs back from the / over a term like n(n + 1)
 // or (n² + 3n + 2), the denominator forward over a number, letter or bracketed group. Prose with a slash (and/or,
@@ -1590,6 +1600,7 @@ function findFracs(s) {
     if (/^\d{4}$/.test(num) && /^\d+$/.test(den)) continue;                                   // 2026/27
     if (s[a - 1] === '[' && s[b] === ']' || s[b] === ':' || /%$/.test(num) && /%$/.test(den) || num === '0' && den === '1') continue;  // P[t/x], T1/T2: labels, 10%/5%, 0/1 bits
     if (/[:.]$/.test(num)) continue;
+    if (s[a - 2] === '^' && /[({]/.test(s[a - 1])) continue;                                   // 2^(n/2): the whole power is raised, slash and all
     while (out.length && out[out.length - 1][0] >= a) out.pop();   // (5/12)/(7/12) is one fraction; the inner slashes stay inline
     out.push([a, ne, ds, b]);
   }
@@ -1610,17 +1621,31 @@ function findPows(s) {
 function formatMath(root) {
   const skip = (n) => n.parentElement.closest('code, pre, svg, .lim, .mnb, .nb, .frac, [data-in], [data-val]');
   const texts = () => { const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = []; while (tw.nextNode()) if (!skip(tw.currentNode)) r.push(tw.currentNode); return r; };
+  // limits written as HTML: Σ<sub>i=1</sub><sup>n</sup>, lim<sub>n→∞</sub>
+  for (const s of [...root.querySelectorAll('sub, sup')]) {
+    const t = s.previousSibling;
+    if (!s.parentNode || !t || t.nodeType !== 3 || skip(t)) continue;
+    const m = t.data.match(BIG_END); if (!m) continue;
+    const parts = [s], o = s.nextSibling;
+    if (o && o.nodeType === 1 && /^SU[BP]$/.test(o.tagName) && o.tagName !== s.tagName) parts.push(o);
+    const of = (tag) => (parts.find((e) => e.tagName === tag) || { textContent: '' }).textContent.trim();
+    const lim = limStack(m[1], Interact.unscript(of('SUB')), Interact.unscript(of('SUP')));
+    t.data = t.data.slice(0, m.index);
+    parts[parts.length - 1].after(lim); parts.forEach((e) => e.remove());
+    const nx = lim.nextSibling;
+    if (nx && nx.nodeType === 3 && nx.data[0] === ' ') nx.data = '\u00a0' + nx.data.slice(1);
+  }
   for (const n of texts()) {
-    if (!/[Σ∑∏⋃⋂]/.test(n.data)) continue;
+    if (!/[Σ∑∏⋃⋂]|lim/.test(n.data)) continue;
     const out = []; let at = 0;
     for (const m of n.data.matchAll(BIG_OP)) {
-      if (!m[2] && !m[3]) { if (m[0].endsWith(' ')) { out.push(n.data.slice(at, m.index) + m[1] + '\u00a0'); at = m.index + m[0].length; } continue; }
-      out.push(n.data.slice(at, m.index)); at = m.index + m[0].length;
-      const lim = document.createElement('span'); lim.className = 'lim';
-      for (const [cls, t] of [['op', m[1]], ['lo', Interact.unscript(m[2])], ['up', Interact.unscript(m[3])]]) {
-        const c = document.createElement('span'); c.className = cls; c.textContent = t; lim.appendChild(c);
+      const lo = m[2] ?? m[3] ?? m[4], up = m[5] ?? m[6];
+      if (!lo && !up) {
+        if (m[1] !== 'lim' && m[0].endsWith(' ')) { out.push(n.data.slice(at, m.index) + m[1] + '\u00a0'); at = m.index + m[0].length; }
+        continue;
       }
-      out.push(lim);
+      out.push(n.data.slice(at, m.index)); at = m.index + m[0].length;
+      out.push(limStack(m[1], Interact.unscript(lo || '').replace(/ ?-> ?| ?→ ?/, '→'), Interact.unscript(up || '')));
       if (m[0].endsWith(' ')) out.push('\u00a0');   // the sum stays on the line with what it sums
     }
     if (out.length) n.replaceWith(...out, n.data.slice(at));
@@ -1675,6 +1700,23 @@ function formatMath(root) {
     }
     if (out.length) n.replaceWith(...out, d.slice(at));
     else if (d !== n.data) n.data = d;
+  }
+  // a stack and the term after it (lim e(n)/n, Σ i²) go on one line together: the stack and a stacked fraction are
+  // boxes, and a line may break between two boxes even with a no-break space between them
+  for (const lim of root.querySelectorAll('.lim')) {
+    let n = lim.nextSibling;
+    if (!n || n.nodeType !== 3 || n.data[0] !== '\u00a0' || lim.parentElement.closest('.limg')) continue;
+    const g = document.createElement('span'); g.className = 'mnb limg';
+    lim.before(g); g.append(lim);
+    while (n) {
+      const nx = n.nextSibling;
+      if (n.nodeType === 3) {
+        const k = n.data.search(/[ \t\n]/);
+        if (k === 0) break;
+        if (k > 0) { n.splitText(k); g.append(n); break; }
+      } else if (n.nodeName === 'BR' || /^(block|list-item|table)/.test(getComputedStyle(n).display)) break;
+      g.append(n); n = nx;
+    }
   }
 }
 
