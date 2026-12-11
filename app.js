@@ -1840,7 +1840,47 @@ function setLecture(k) {
   cur = null; render(true); haptic(1); SFX.pick();
 }
 $('#topicBtn').onclick = () => { openTopics(); SFX.open(); };
-$('#topics .scrim').onclick = () => { $('#topics').hidden = true; SFX.close(); };
+function closeTopics() {
+  const p = $('#topics .panel');
+  p.classList.remove('dragging', 'settle', 'away'); p.style.transform = '';
+  $('#topics').hidden = true; SFX.close();
+}
+$('#topics .scrim').onclick = closeTopics;
+$('#tClose').onclick = () => { closeTopics(); haptic(1); };
+// Pull the sheet down to close it: drag its top (handle, search row), or anywhere once it's scrolled to the top.
+// Let go past a third of its height, or with a quick flick, and it closes; otherwise it springs back.
+(() => {
+  const p = $('#topics .panel');
+  let d = null;
+  p.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || e.target.closest('input')) { d = null; return; }
+    const head = !!e.target.closest('#tHead');
+    d = (head || p.scrollTop <= 0) ? { y: e.touches[0].clientY, t: Date.now(), dy: 0, on: false, head } : null;
+  }, { passive: true });
+  p.addEventListener('touchmove', (e) => {
+    if (!d) return;
+    const dy = e.touches[0].clientY - d.y;
+    if (!d.on) {
+      if (dy < -4 || (!d.head && p.scrollTop > 0)) { d = null; return; }   // scrolling up through the list
+      if (dy < 8) return;
+      d.on = true; d.y += 8; p.classList.add('dragging'); p.classList.remove('settle');
+    }
+    d.dy = Math.max(0, e.touches[0].clientY - d.y);
+    p.style.transform = `translateY(${d.dy}px)`;
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const end = () => {
+    if (!d || !d.on) { d = null; return; }
+    const v = d.dy / Math.max(1, Date.now() - d.t), far = d.dy > Math.min(220, p.offsetHeight / 3);
+    p.classList.remove('dragging');
+    if (far || (v > 0.6 && d.dy > 40)) {
+      p.style.transform = ''; p.classList.add('away');
+      setTimeout(closeTopics, 200); haptic(1);
+    } else { p.classList.add('settle'); p.style.transform = ''; setTimeout(() => p.classList.remove('settle'), 240); }
+    d = null;
+  };
+  p.addEventListener('touchend', end); p.addEventListener('touchcancel', end);
+})();
 
 /* ---------- practice mode ---------- */
 // Go through cards from chosen topics, due or not. Answers stay on the phone: nothing is queued for Anki.
@@ -2566,6 +2606,7 @@ addEventListener('keydown', (e) => {
   }
   if (!$('#stats').hidden) { if (e.key === 'Escape') closeStats(); return; }
   if (e.key === '/' && $('#sheet').hidden && $('#topics').hidden) { e.preventDefault(); openTopics(); SFX.open(); Search.focus(); return; }
+  if (!$('#topics').hidden && e.key === 'Escape' && document.activeElement !== $('#sQ')) { closeTopics(); return; }
   if (!$('#sheet').hidden || !$('#topics').hidden) return;
   if (e.key === 'e' && cur && curEl && curEl.classList.contains('revealed')) return openExplain(cur);
   if (e.key === 'w' && cur && curEl) return Read.open(cur, curEl.classList.contains('revealed'));
