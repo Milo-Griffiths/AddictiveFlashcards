@@ -683,7 +683,12 @@ async function sync(refetch = true, all = false) {
         s.doneCount = Math.min(s.doneCount, stats.reviewed); s.total = s.doneCount + s.deck.length;
         persist();
       } else {
-        const keep = cur && fresh.find((c) => c.id === cur.id);
+        // The card on screen stays on screen. Anki's list can leave it out even though it's still waiting
+        // (today's review cap counts cards in Anki's order, not ours), so ask about it before letting it go.
+        let keep = cur && fresh.find((c) => c.id === cur.id);
+        if (cur && !keep && !pending.has(cur.id)) {
+          try { keep = (await anki('findCards', { query: `cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
+        }
         deck = fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id));
         if (cur && keep) deck.unshift(cur);
         doneCount = Math.min(doneCount, stats.reviewed); total = doneCount + deck.length;
@@ -3905,7 +3910,11 @@ const DEMO = [
   await loadSaved();
   glAll = (await IDB.get('gl')) || {};
   releaseAhead();
+  // back on the card that was on screen when the app last left, flipped if it was
+  const was = LS.get('onScreen', null), at = was ? deck.findIndex((c) => c.id === was.id) : -1;
+  if (at > 0 && inTopic(deck[at])) deck.unshift(...deck.splice(at, 1));
   render(true); showCombo();
+  if (was && was.revealed && cur && cur.id === was.id && curEl) { curEl.classList.add('revealed'); revealedUI(curEl, cur); }
   if (onPhone()) {
     phoneCards = await Local.count();
     if (!phoneCards) { render(true); return openSheet('Import a deck to start studying on this phone. No computer needed.'); }
@@ -3929,10 +3938,16 @@ const DEMO = [
 function takeBackIfLeaving() {
   if (Date.now() - lastAnswerAt < 1500 && history.length) { lastAnswerAt = 0; undo(); }
 }
+// Remember the card on screen (and whether it was flipped) whenever the app leaves, so coming back to a page
+// that reloaded meanwhile (an update installing, or iOS clearing the app from memory) shows that same card.
+function saveOnScreen() {
+  if (cfg.demo) return;   // the demo never touches your real deck
+  LS.set('onScreen', cur && !practice ? { id: cur.id, revealed: !!(curEl && curEl.classList.contains('revealed')) } : null);
+}
 addEventListener('blur', takeBackIfLeaving);
-addEventListener('pagehide', takeBackIfLeaving);
+addEventListener('pagehide', () => { takeBackIfLeaving(); saveOnScreen(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') takeBackIfLeaving();
+  if (document.visibilityState === 'hidden') { takeBackIfLeaving(); saveOnScreen(); }
   if (cfg.demo) return;
   if (document.visibilityState === 'visible') {
     if (releaseAhead() && !practice) { render(!cur); setStatus(); }
@@ -3953,6 +3968,6 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return;
-    reloading = true; persist(); setTimeout(() => location.reload(), 300);
+    reloading = true; persist(); saveOnScreen(); setTimeout(() => location.reload(), 300);
   });
 }
