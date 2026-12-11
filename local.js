@@ -517,7 +517,7 @@ const Local = (() => {
     // Flow Cards' explanation and note files are keyed by note id: add this deck's entries to the ones already
     // on the phone (under the ids its notes have here), instead of replacing every other deck's
     const media = { ...(p.media || {}) };
-    for (const name of ['_flowcards_explanations.json', '_flowcards_glosses.json']) {
+    for (const name of ['_flowcards_explanations.json', '_flowcards_glosses.json', '_flowcards_readings.json']) {
       if (!media[name]) continue;
       try {
         const incoming = JSON.parse(await media[name].text());

@@ -418,6 +418,22 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
   animation: fadein .3s .15s both;
 }
 .card .exb:active { background: rgba(var(--accent-rgb),.22); }
+.card .exr { display: flex; justify-content: center; gap: 10px; flex-shrink: 0; }
+
+/* "In words" (read.js): each formula over its plain-English reading, lit one piece at a time */
+#exBody .kar { margin: 6px 0 4px; }
+#exBody .kl { margin: 0 0 22px; }
+#exBody .kside { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 0 0 6px; }
+#exBody .kf { font-size: 21px; line-height: 1.7; text-align: center; padding: 12px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 12px; color: var(--text); overflow-wrap: break-word; }
+#exBody .ks, #exBody .kw { cursor: pointer; border-radius: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color .25s, color .25s, box-shadow .25s, opacity .25s; }
+#exBody .ks.on, #exBody .kw.on { background: rgba(var(--accent-rgb),.24); box-shadow: 0 0 0 3px rgba(var(--accent-rgb),.24); color: var(--strong); }
+#exBody .ke { font-size: 19px; line-height: 1.55; margin: 14px 2px 0; }
+#exBody .kw { opacity: .4; }
+#exBody .kw.past, #exBody .kw.on, #exBody .kar.end .kw { opacity: 1; }
+#exBody .kctl { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 4px 0 6px; }
+#exBody .kctl .primary { min-width: 128px; }
+#exBody .kctl .ghost { display: grid; place-items: center; padding: 10px 14px; }
+@media (prefers-reduced-motion: reduce) { #exBody .ks, #exBody .kw { transition: none; } }
 
 /* explanation + topic sheets share the settings sheet look */
 #ex, #topics { position: fixed; inset: 0; z-index: 40; }
