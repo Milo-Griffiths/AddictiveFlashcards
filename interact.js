@@ -275,7 +275,32 @@ const Interact = (() => {
         mid.replaceWith(span); span.appendChild(mid); last = span;
       });
       if (last && !math) { last.classList.add('gl-end'); tailDot(last); }   // the note's dot goes after its last piece only
+      if (last && math) wholeMath(root, id);
     });
+  }
+  // A formula note in pieces (∪E<sub>i</sub> is split by the <sub>) gets its underline from one span around all of
+  // them: an underline drawn on the <sub> piece alone sits lower and thinner, so the line looked cut off
+  function wholeMath(root, id) {
+    // pieces inside a stacked Σ/⋃/lim keep their own span (coloured, no underline: it would run through the limits);
+    // spaces at either end are no part of the line either
+    let ps = [...root.querySelectorAll(`.gl[data-gl="${id}"]`)].filter((p) => !p.closest('.lim'));
+    const blank = (p) => !p.textContent.trim();
+    while (ps.length && blank(ps[0])) { const p = ps.shift(); p.replaceWith(...p.childNodes); }
+    while (ps.length && blank(ps[ps.length - 1])) { const p = ps.pop(); p.replaceWith(...p.childNodes); }
+    // and a space at the start of the first piece (the no-break space after the ⋃) moves out in front of it
+    const t0 = ps[0] && ps[0].firstChild;
+    if (t0 && t0.nodeType === 3) { const m = t0.data.match(/^[\s\u00a0]+/); if (m) ps[0].before(t0.data.slice(0, m[0].length)), t0.data = t0.data.slice(m[0].length); }
+    if (ps.length < 2) return;
+    const r = document.createRange(); r.setStartBefore(ps[0]); r.setEndAfter(ps[ps.length - 1]);
+    const box = r.commonAncestorContainer;
+    if (box.nodeType !== 1 || box.closest('.lim, .frac')) return;
+    const top = (n) => { while (n.parentNode !== box) n = n.parentNode; return n; };
+    const a = top(ps[0]), b = top(ps[ps.length - 1]), kids = [];
+    for (let n = a; n; n = n.nextSibling) { kids.push(n); if (n === b) break; }
+    if (kids.some((n) => n.nodeType === 1 && !/^(SUB|SUP|SPAN|I|EM|B)$/.test(n.tagName))) return;
+    const w = document.createElement('span'); w.className = 'gl gl-m'; w.dataset.gl = id;
+    a.before(w); w.append(...kids);
+    for (const p of ps) p.replaceWith(...p.childNodes);
   }
   let bub = null, bubFor = null;
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
