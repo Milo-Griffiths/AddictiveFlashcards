@@ -8,6 +8,58 @@
    Pieces and meanings are text, with <sub> <sup> <b> <i> allowed. */
 const Read = (() => {
   let steps = [], k = -1, timer = 0, playing = false, box = null;
+  // A maths card with no written reading yet (a card added later, say) still gets one, worked out from its
+  // symbols: each symbol on the card is lit with what it means. It can't say what the whole formula means
+  // (that needs the written reading), so it says so at the top. Only symbols whose meaning doesn't depend on
+  // the card are listed.
+  const SYM = [
+    ['∀', 'for every'], ['∃', 'there is at least one'], ['∄', 'there is no'],
+    ['∈', 'is an element of (belongs to)'], ['∉', 'is not an element of'],
+    ['⊆', 'is a subset of: everything in the left set is also in the right one'],
+    ['⊂', 'is a strict subset of: inside the right set, but not equal to it'],
+    ['∪', 'union: everything in either set, or both'], ['∩', 'intersection: only what is in both sets'],
+    ['∅', 'the empty set, with nothing in it'],
+    ['¬', 'not'], ['∧', 'and: true only when both sides are true'], ['∨', 'or: true when at least one side is true'],
+    ['⇒', 'implies: if the left side is true, the right side is too'],
+    ['⇔', 'if and only if: both sides are true, or both are false'],
+    ['↔', 'if and only if: both sides are true, or both are false'],
+    ['≡', 'is equivalent to: always has the same truth value'],
+    ['↦', 'maps to: the input on the left gives the output on the right'],
+    ['∘', 'composed with: apply the right-hand function first, then the left'],
+    ['≠', 'is not equal to'], ['≤', 'is at most (less than or equal to)'], ['≥', 'is at least (greater than or equal to)'],
+    ['≈', 'is approximately'], ['≅', 'is isomorphic to: the same shape, matched up one-to-one'],
+    ['Σ', 'add up: the sum of the terms that follow'], ['∑', 'add up: the sum of the terms that follow'],
+    ['∏', 'multiply together: the product of the terms that follow'],
+    ['∫', 'integral: the area under the curve'], ['√', 'square root'], ['∞', 'infinity'],
+    ['⌈', 'round up to a whole number'], ['⌊', 'round down to a whole number'],
+    ['ℕ', 'the natural numbers: 0, 1, 2, 3 and so on'], ['ℤ', 'the integers: whole numbers, negative ones too'],
+    ['ℚ', 'the rational numbers: fractions of whole numbers'], ['ℝ', 'the real numbers: every point on the number line'],
+    ['𝔹', 'the Booleans: true and false'], ['⊤', 'true'], ['⊥', 'false (in a proof, a contradiction)'],
+    ['∴', 'therefore'],
+  ];
+  const SYM_RE = new RegExp(`[${SYM.map(([c]) => c).join('')}]`, 'gu');
+  function symbolsIn(html) {
+    const d = document.createElement('div');
+    d.innerHTML = html || '';
+    for (const x of d.querySelectorAll('code, pre, svg, img, script, style')) x.remove();
+    return [...new Set(d.textContent.match(SYM_RE) || [])];
+  }
+  const isMaths = (c) => /math/i.test(`${c.topic || ''} ${c.deck || ''}`);
+  // the written reading if there is one, else one worked out from the symbols (null if neither)
+  function linesFor(c, revealed) {
+    const rd = rdOf(c);
+    if (rd) {
+      const l = rd.filter((x) => x && Array.isArray(x.p) && (revealed || x.s === 'q'));
+      return l.length ? l : null;
+    }
+    if (!isMaths(c)) return null;
+    const q = symbolsIn(c.q), a = revealed ? symbolsIn(c.a).filter((x) => !q.includes(x)) : [];
+    const mean = new Map(SYM), line = (s, syms) => ({ s, auto: true, p: syms.map((x) => [x, `${x} means ${mean.get(x)}.`]) });
+    const out = [];
+    if (q.length) out.push(line('q', q));
+    if (a.length) out.push(line('a', a));
+    return out.length ? out : null;
+  }
   const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/&lt;(\/?)(sub|sup|b|i)&gt;/g, '<$1$2>');
   // long enough to read the phrase: about 20 characters a second, never rushed, never dragging
@@ -18,11 +70,12 @@ const Read = (() => {
     steps = [];
     const wrap = el('div', 'kar'), both = new Set(lines.map((l) => l.s)).size > 1;
     let side = null;
+    if (lines.some((l) => l.auto)) wrap.appendChild(el('p', 'kauto', '<b>Automatic</b>This card has no written reading yet, so this one is worked out from its symbols. It says what each symbol means, not what the whole formula means.'));
     for (const l of lines) {
       const line = el('div', 'kl');
       if (both && l.s !== side) line.appendChild(el('div', 'kside', l.s === 'q' ? 'In the question' : 'In the answer'));
       side = l.s;
-      const f = el('div', 'kf'), words = el('p', 'ke');
+      const f = el('div', 'kf' + (l.auto ? ' ksym' : '')), words = el('p', 'ke');
       for (const [piece, mean] of l.p) {
         const i = steps.length, said = (mean || '').trim();
         // spaces around a piece stay outside its highlight
@@ -36,6 +89,7 @@ const Read = (() => {
         if (words.childNodes.length) words.append(' ');
         words.appendChild(ws);
         for (const x of [fs, ws]) if (x) x.dataset.k = i;
+        if (l.auto) f.append(' ');
         steps.push({ f: fs, w: ws, line, ms: dur(said) });
       }
       formatMath(f);
@@ -96,15 +150,15 @@ const Read = (() => {
 
   // `revealed`: the answer is showing, so its formulas may be read too
   function open(c, revealed) {
-    const rd = rdOf(c), lines = (rd || []).filter((l) => l && Array.isArray(l.p) && (revealed || l.s === 'q'));
-    if (!lines.length) return;
+    const lines = linesFor(c, revealed);
+    if (!lines) return;
     stop();
     const ex = $('#ex'), wasOpen = !ex.hidden;
     exCard = null;
     ex.dataset.mode = 'read'; ex.dataset.tone = toneOf.get(c) ?? 0;
     $('#exCard').hidden = true; $('#exBad').hidden = true;
     $('#ex h2').textContent = 'In plain English';
-    $('#exTopic').textContent = c.topic ? topicName(c.topic) : '';
+    $('#exTopic').textContent = (c.topic ? topicName(c.topic) : '') + (lines.some((l) => l.auto) ? (c.topic ? ' · ' : '') + 'automatic' : '');
     const body = $('#exBody');
     body.innerHTML = '';
     box = build(lines);
@@ -116,5 +170,5 @@ const Read = (() => {
     timer = setTimeout(tick, 600);   // a moment to see the whole formula first
   }
   const toggle = () => { if (box) (playing ? pause() : resume()); };
-  return { open, stop, toggle, get on() { return !!box; } };
+  return { open, stop, toggle, linesFor, get on() { return !!box; } };
 })();

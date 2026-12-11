@@ -430,6 +430,9 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 #exBody .ke { font-size: 19px; line-height: 1.55; margin: 14px 2px 0; }
 #exBody .kw { opacity: .4; }
 #exBody .kw.past, #exBody .kw.on, #exBody .kar.end .kw { opacity: 1; }
+#exBody .kauto { color: var(--dim); font-size: 14px; line-height: 1.45; margin: 0 0 12px; }
+#exBody .kauto b { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 99px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text); background: rgba(var(--accent-rgb),.18); vertical-align: 1px; }
+#exBody .kf.ksym { word-spacing: .5em; }
 #exBody .kctl { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 4px 0 6px; }
 #exBody .kctl .primary { min-width: 128px; }
 #exBody .kctl .ghost { display: grid; place-items: center; padding: 10px 14px; }

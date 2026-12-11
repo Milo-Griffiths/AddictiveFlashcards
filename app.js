@@ -838,10 +838,10 @@ function makeCard(c, isNext) {
   return el;
 }
 
-// "In words" shows on a card whose formulas have readings: on the question side only if the question has one
+// "In words" shows on a card whose formulas have a reading (written, or worked out from a maths card's symbols):
+// on the question side only if the question has one, so it never gives the answer away
 function showReadBtn(el, c) {
-  const rd = rdOf(c), b = el.querySelector('.rdb'), shown = el.classList.contains('revealed');
-  const has = !!(rd && rd.some((l) => shown || l.s === 'q'));
+  const b = el.querySelector('.rdb'), has = !!Read.linesFor(c, el.classList.contains('revealed'));
   if (b.hidden === has) { b.hidden = !has; if (el === curEl) fit(el); }
 }
 function fit(el) { // shrink text until it fits, then allow internal scrolling
