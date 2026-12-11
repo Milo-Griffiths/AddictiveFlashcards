@@ -63,10 +63,16 @@ const Read = (() => {
   const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/&lt;(\/?)(sub|sup|b|i)&gt;/g, '<$1$2>');
   // long enough to read the phrase: about 20 characters a second, never rushed, never dragging.
-  // Settings → "In words" reading speed scales the whole thing (Slow gives each phrase longer, Very fast less).
-  const SPEEDS = { slow: 1.5, normal: 1, fast: 0.7, faster: 0.5 };
-  const factor = (speed) => SPEEDS[speed] || 1;
-  const dur = (words, speed = (typeof cfg !== 'undefined' && cfg.readSpeed) || 'normal') =>
+  // Settings → "In words" reading speed (a slider) scales the whole thing: the speed is how many times
+  // faster than normal, 0.5× to 2×. Older saves used names, which still work.
+  const SPEEDS = { slow: 1 / 1.5, normal: 1, fast: 1 / 0.7, faster: 2 };
+  const MIN = 0.5, MAX = 2;
+  const speedOf = (speed) => {
+    const n = typeof speed === 'number' ? speed : typeof speed === 'string' && speed in SPEEDS ? SPEEDS[speed] : parseFloat(speed);
+    return Number.isFinite(n) && n > 0 ? Math.min(MAX, Math.max(MIN, n)) : 1;
+  };
+  const factor = (speed) => 1 / speedOf(speed);
+  const dur = (words, speed = (typeof cfg !== 'undefined' && cfg.readSpeed) || 1) =>
     Math.round(factor(speed) * Math.min(3400, Math.max(1150, 700 + 50 * String(words || '').replace(/<[^>]+>/g, '').length)));
   // does any card on this phone have a written reading (not just the automatic one)?
   function hasReadings(all = typeof rdAll !== 'undefined' ? rdAll : {}, lists = typeof deck !== 'undefined' ? [deck, ahead] : []) {
@@ -179,5 +185,42 @@ const Read = (() => {
     timer = setTimeout(tick, 600);   // a moment to see the whole formula first
   }
   const toggle = () => { if (box) (playing ? pause() : resume()); };
-  return { open, stop, toggle, linesFor, dur, hasReadings, SPEEDS, get on() { return !!box; } };
+
+  // Settings: a short formula that plays over and over at the chosen speed, to judge it by.
+  // It stops by itself once Settings closes or the row is hidden.
+  const SAMPLE = [['P(', 'the chance'], ['A', 'that A happens,'], [' | ', 'given that'], ['B', 'B has happened'], [')', '']];
+  function sample(host) {
+    let t = null, i = -1;
+    const f = el('div', 'kf'), words = el('p', 'ke'), st = [];
+    for (const [piece, said] of SAMPLE) {
+      const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(piece);
+      if (m[1]) f.append(m[1]);
+      const fs = el('span', said ? 'ks' : 'kn', esc(m[2]));
+      f.appendChild(fs);
+      if (m[3]) f.append(m[3]);
+      if (!said) continue;
+      const ws = el('span', 'kw', esc(said));
+      if (words.childNodes.length) words.append(' ');
+      words.appendChild(ws);
+      st.push({ f: fs, w: ws, said });
+    }
+    host.innerHTML = ''; host.classList.add('kar'); host.append(f, words);
+    const show = (j) => {
+      i = j;
+      st.forEach((s, n) => { for (const x of [s.f, s.w]) { x.classList.toggle('on', n === j); x.classList.toggle('past', n < j); } });
+      host.classList.toggle('end', j >= st.length);
+    };
+    const stopS = () => { clearTimeout(t); t = null; };
+    const gone = () => !host.isConnected || !!host.closest('[hidden]');
+    const step = () => {
+      if (gone()) return stopS();
+      if (i + 1 >= st.length) { show(st.length); t = setTimeout(() => { show(-1); t = setTimeout(step, 500); }, 1400); return; }
+      show(i + 1);
+      t = setTimeout(step, dur(st[i].said));
+    };
+    const restart = () => { stopS(); show(-1); if (!gone()) t = setTimeout(step, 350); };
+    show(-1);
+    return { restart, stop: stopS, get step() { return i; } };
+  }
+  return { open, stop, toggle, linesFor, dur, speedOf, hasReadings, sample, SPEEDS, MIN, MAX, get on() { return !!box; } };
 })();
