@@ -466,6 +466,9 @@ async function fetchDeck() {
     newCap = Math.min(newCap, st.reduce((s, d) => s + d.new_count, 0));
   } catch {}
   const scope = cfg.deck ? `deck:${q(cfg.deck)}` : '';
+  // new cards already started today count towards the day's limit, wherever they came from (a lecture you
+  // chose to study, an earlier sync): Anki's own count only covers its limit, not this app's
+  try { newCap = Math.min(newCap, Math.max(0, cfg.newLimit - (await anki('findCards', { query: `${scope} introduced:1` })).length)); } catch {}
   const [due, learn, fresh] = await Promise.all([
     anki('findCards', { query: `${scope} is:due -is:suspended -is:buried` }),
     anki('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` }), // learning cards due later today
@@ -491,25 +494,33 @@ async function fetchDeck() {
   if (!exAll) exAll = await IDB.get('ex');
   if (!exAll) { exAll = (await loadExplanations()) || {}; IDB.set('ex', exAll); glAll = (await loadMediaJson(GL_FILE)) || {}; IDB.set('gl', glAll); rdAll = (await loadMediaJson(RD_FILE)) || {}; IDB.set('rd', rdAll); }
   else extrasDue = true;
-  // each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
+  const steps = await deckSteps(info);
+  const cards = await buildCards(info, exAll, (c) => ({
+    ...phaseOf(c, steps),
+    ...(dayOf.has(c.cardId) ? { day: dayAfter(today, dayOf.get(c.cardId)), notBefore: 0 } : {}),
+  }), true);
+  return { today: weave(cards.filter((c) => !c.day)), ahead: cards.filter((c) => c.day) };
+}
+// each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
+async function deckSteps(info) {
   const steps = {};
   for (const d of new Set(info.map((c) => c.deckName))) {
     try { const k = await anki('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays]; } catch {}
   }
-  const cards = await buildCards(info, exAll, (c) => {
-    const [learnSteps, lapseSteps] = steps[c.deckName] || [[1, 10], [10]];
-    const phase = c.type === 0 ? 'new' : c.type === 1 ? 'learn' : c.type === 3 ? 'relearn' : 'review';
-    const list = phase === 'relearn' ? lapseSteps : learnSteps;
-    const left = (c.left || 0) % 1000;
-    return {
-      phase, steps: learnSteps, lapse: lapseSteps,
-      step: phase === 'learn' || phase === 'relearn' ? Math.max(0, list.length - left) : 0,
-      // intraday learning cards (queue 1) carry an epoch-seconds due time
-      notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
-      ...(dayOf.has(c.cardId) ? { day: dayAfter(today, dayOf.get(c.cardId)), notBefore: 0 } : {}),
-    };
-  }, true);
-  return { today: weave(cards.filter((c) => !c.day)), ahead: cards.filter((c) => c.day) };
+  return steps;
+}
+// where a card is in Anki's learning steps, from its cardsInfo row
+function phaseOf(c, steps) {
+  const [learnSteps, lapseSteps] = steps[c.deckName] || [[1, 10], [10]];
+  const phase = c.type === 0 ? 'new' : c.type === 1 ? 'learn' : c.type === 3 ? 'relearn' : 'review';
+  const list = phase === 'relearn' ? lapseSteps : learnSteps;
+  const left = (c.left || 0) % 1000;
+  return {
+    phase, steps: learnSteps, lapse: lapseSteps,
+    step: phase === 'learn' || phase === 'relearn' ? Math.max(0, list.length - left) : 0,
+    // intraday learning cards (queue 1) carry an epoch-seconds due time
+    notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
+  };
 }
 // reviews in due order, new cards woven in every ~4th slot
 function weave(cards) {
@@ -682,9 +693,13 @@ async function sync(refetch = true, all = false) {
       const pending = new Set(queue.map((a) => a.cardId));
       ahead = got.ahead.filter((c) => !pending.has(c.id)); saveAhead();   // Anki's own schedule replaces any offline repeats
       if (stats.day !== today()) stats = { day: today(), reviewed: 0, best: 0, correct: 0 };
+      // cards brought in today from a lecture you chose to study (see studyLecture) aren't in Anki's list for
+      // today unless they're due, so keep the ones you haven't answered yet
+      const freshIds = new Set(fresh.map((c) => c.id));
+      const extras = (list) => list.filter((c) => c.extra === ankiDay() && !freshIds.has(c.id) && !pending.has(c.id));
       if (practice) { // refresh the parked review session; leave the practice deck alone
         const s = practice.saved;
-        s.deck = fresh.filter((c) => !pending.has(c.id)); s.cur = null; s.history = [];
+        s.deck = [...fresh.filter((c) => !pending.has(c.id)), ...extras(s.deck)]; s.cur = null; s.history = [];
         s.doneCount = Math.min(s.doneCount, stats.reviewed); s.total = s.doneCount + s.deck.length;
         persist();
       } else {
@@ -694,7 +709,9 @@ async function sync(refetch = true, all = false) {
         if (cur && !keep && !pending.has(cur.id)) {
           try { keep = (await anki('findCards', { query: `cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
         }
-        deck = fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id));
+        const kept = extras(deck).filter((c) => c !== cur);
+        if (cur && cur.extra === ankiDay() && !pending.has(cur.id)) keep = true;
+        deck = [...fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id)), ...kept];
         if (cur && keep) deck.unshift(cur);
         doneCount = Math.min(doneCount, stats.reviewed); total = doneCount + deck.length;
         history = []; persist(); render(true);
@@ -1693,7 +1710,9 @@ function openTopics() {
   openPracticePick();
   const counts = {};
   for (const c of deck) if (c.topic) counts[c.topic] = (counts[c.topic] || 0) + 1;
-  const list = [['', 'All topics', deck.length], ...Object.keys(TOPICS).filter((t) => counts[t]).map((t) => [t, TOPICS[t], counts[t]])];
+  // topics with nothing due today are listed too (from Anki's tags), so you can still study one of their lectures
+  for (const t of LS.get('ptopics', [])) if (!counts[t]) counts[t] = 0;
+  const list = [['', 'All topics', deck.length], ...Object.keys(TOPICS).filter((t) => t in counts).map((t) => [t, TOPICS[t], counts[t]])];
   for (const t of Object.keys(counts)) if (!TOPICS[t]) list.push([t, t, counts[t]]);
   const box = $('#topicList'); box.innerHTML = '';
   for (const [t, name, n] of list) {
@@ -1705,25 +1724,107 @@ function openTopics() {
     box.appendChild(b);
   }
   if (list.length === 1) box.insertAdjacentHTML('beforeend', '<p class="muted">Topics appear once your cards have Topic:: tags.</p>');
+  lecPick = null;
   drawReviewLectures();
+  refreshLectureCounts(cfg.topic);
   $('#topics').hidden = false;
 }
-// the chosen topic's lectures that have cards today, as small chips under the topics
+// The chosen topic's lectures, as small chips under the topics, each with how many of its cards are due today.
+// Every lecture is listed, not only ones with cards today. Picking one offers two ways to study it: just its
+// cards due today, or the whole lecture (see studyLecture).
+let lecPick = null;   // the lecture chip you tapped, waiting for you to choose how to study it
 function drawReviewLectures() {
-  const box = $('#lecList'), counts = {};
-  for (const c of deck) if (cfg.topic && c.topic === cfg.topic && c.lec) counts[c.lec] = (counts[c.lec] || 0) + 1;
+  const box = $('#lecList'), counts = {}, t = cfg.topic;
+  for (const c of deck) if (t && c.topic === t && c.lec) counts[c.lec] = (counts[c.lec] || 0) + 1;
+  const all = LS.get('rlecs', {});
+  for (const k of Object.keys(all)) if (t && k.startsWith(t + '::') && all[k][0] && !(k in counts)) counts[k] = 0;
   const keys = Object.keys(counts).sort(byLec);
   box.hidden = !keys.length; box.innerHTML = '';
   if (!keys.length) return;
-  box.insertAdjacentHTML('beforeend', `<p class="lechead">${esc2(topicName(cfg.topic))} lectures</p>`);
+  box.insertAdjacentHTML('beforeend', `<p class="lechead">${esc2(topicName(t))} lectures <span>· due today</span></p>`);
   const wrap = document.createElement('div'); wrap.className = 'lecs'; box.appendChild(wrap);
+  const sel = lecPick ?? (cfg.lecture || '');
   for (const [k, name, n] of [['', 'All', keys.reduce((a, k2) => a + counts[k2], 0)], ...keys.map((k2) => [k2, lecName(k2), counts[k2]])]) {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'lec' + ((cfg.lecture || '') === k ? ' on' : '');
+    b.type = 'button'; b.className = 'lec' + (sel === k ? ' on' : '');
     b.innerHTML = '<span></span><b></b>'; b.firstChild.textContent = name; b.lastChild.textContent = n;
-    b.onclick = () => setLecture(k);
+    b.onclick = () => {
+      if (!k) { lecPick = null; setLecture(''); return; }
+      lecPick = k; drawReviewLectures(); haptic(1); SFX.pick();
+      box.querySelector('.lecgo').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
     wrap.appendChild(b);
   }
+  if (!lecPick) return;
+  // the two ways to study the lecture you tapped
+  const k = lecPick, due = counts[k] || 0, a = all[k], go = document.createElement('div');
+  go.className = 'lecgo';
+  const whole = a ? a[0] : 0, nw = a ? a[1] : 0;
+  go.innerHTML = '<button type="button" class="primary"></button><button type="button" class="ghost"></button><p class="muted"></p>';
+  const [bAll, bDue, note] = go.children;
+  bAll.textContent = `Whole lecture${whole ? ` · ${whole}` : ''}`;
+  bDue.textContent = due ? `Due today only · ${due}` : 'Nothing due today';
+  bDue.disabled = !due;
+  const lname = lecNum(k) < 999 ? `Lecture ${lecNum(k)} · ${lecTitle(k)}` : lecTitle(k);
+  note.textContent = `Every card in ${lname}, due or not${nw ? `, with ${nw} new` : ''}. Answers go to Anki as usual`
+    + (nw ? `, and new cards count towards your ${cfg.newLimit} a day.` : '.');
+  bAll.onclick = () => studyLecture(k, bAll);
+  bDue.onclick = () => { lecPick = null; setLecture(k); };
+  box.appendChild(go);
+}
+// each lecture's card count and how many of those are new, for the chosen topic (cached for offline)
+async function refreshLectureCounts(t) {
+  if (!t || cfg.demo || !hasSource()) return;
+  try {
+    const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
+    const lecs = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${t}::`)).map((x) => x.slice(9));
+    const res = (await anki('multi', { actions: lecs.flatMap((k) => [`${scope}tag:${q('Lecture::' + k)} -is:suspended`, `${scope}tag:${q('Lecture::' + k)} -is:suspended is:new`]
+      .map((query) => ({ action: 'findCards', params: { query } }))) }, 15000)).map(resIds);
+    const all = LS.get('rlecs', {});
+    for (const k of Object.keys(all)) if (k.startsWith(t + '::')) delete all[k];
+    lecs.forEach((k, i) => { all[k] = [res[i * 2].length, res[i * 2 + 1].length]; });
+    LS.set('rlecs', all);
+    if (!$('#topics').hidden && !practice && cfg.topic === t) drawReviewLectures();
+  } catch {}
+}
+// Study a whole lecture: bring every card of it that isn't already in today's list (cards not due yet, new
+// cards) into today, and show only that lecture. Answers go to Anki like any other review, so studying a card
+// early moves its next date. Each new card you answer from it takes one of today's new-card places (see
+// answer), so the day's total new cards stays the same. The added cards stay until you've answered them
+// or the day ends, through syncs too.
+async function studyLecture(k, btn) {
+  const t = k.split('::')[0];
+  if (cfg.demo || !hasSource()) { lecPick = null; setLecture(k); return; }
+  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Loading cards…';
+  let added = [];
+  try {
+    const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
+    const have = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId)]);
+    const ids = (await anki('findCards', { query: `${scope}tag:${q('Lecture::' + k)} -is:suspended -is:buried` }, 10000)).filter((id) => !have.has(id));
+    if (ids.length) {
+      const info = await cardsInfo(ids);
+      // learning cards first, then reviews in the order Anki has them due, then new ones in course order
+      const rank = (c) => (c.type === 1 || c.type === 3 ? 0 : c.type === 2 ? 1 : 2);
+      info.sort((a, b) => rank(a) - rank(b) || a.due - b.due);
+      const steps = await deckSteps(info), day = ankiDay();
+      const ex = exAll || (await IDB.get('ex')) || {};
+      added = await buildCards(info, ex, (c) => ({ ...phaseOf(c, steps), extra: day }));
+    }
+  } catch (e) {
+    console.warn('could not load the lecture', e);
+    btn.disabled = false; btn.textContent = label;
+    toast(onPhone() ? "Couldn't load that lecture" : "Can't reach Anki · showing what's due today");
+    lecPick = null; setLecture(k); return;
+  }
+  // after the lecture's cards that were already due today
+  let at = 0; deck.forEach((c, i) => { if (c.lec === k) at = i + 1; });
+  deck.splice(at, 0, ...weave(added));
+  total += added.length;
+  cfg.topic = t; cfg.lecture = k; lecPick = null; saveCfg(); persist();
+  $('#topics').hidden = true;
+  cur = null; render(true); setStatus(); haptic(1); SFX.pick();
+  const nw = added.filter((c) => c.isNew).length;
+  toast(added.length ? `Added ${added.length} more from ${lecName(k)}${nw ? ` · ${nw} new` : ''}` : `Every ${lecName(k)} card is already here`);
 }
 const esc2 = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Choosing a topic applies it (all of its lectures) and closes the sheet, like choosing a lecture does.
@@ -1992,6 +2093,13 @@ function answer(ease, dir, px, py) {
       const again = { ...card, ...ns, isNew: false, learn: true, next: null, notBefore: Date.now() + ns.wait * 60e3 };
       deck.splice(posAfter(3), 0, again); h.reinserted = again;
     } else doneCount++;
+    if (card.extra && card.isNew && !card.repeat) {
+      // a new card from a lecture you chose to study takes one of today's new-card places: the last new card
+      // still waiting in today's list gives up its place (it comes back on a later day)
+      let i = deck.length - 1;
+      while (i >= 0 && !(deck[i].isNew && !deck[i].extra && !deck[i].learn)) i--;
+      if (i >= 0) { h.gaveWay = { card: deck[i], at: i }; deck.splice(i, 1); total--; }
+    }
     if (!card.repeat) {
       // Anki reschedules this card from this answer, so drop any copy downloaded for later this week, and
       // (in case you're still offline then) bring it back on the day Anki said, as an offline repeat
@@ -2317,6 +2425,7 @@ function undo() {
     const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime);
   }
   if (h.mistake) dropMistake(h.card.id);
+  if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
   if (h.aheadIn) ahead = ahead.filter((c) => c !== h.aheadIn);
   if (h.aheadOut && h.aheadOut.length) ahead.push(...h.aheadOut);
