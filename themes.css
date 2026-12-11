@@ -164,7 +164,8 @@ html[data-theme=print] .card code, html[data-theme=print] #exCard code, html[dat
 html[data-theme=print] .card pre.code, html[data-theme=print] #exCard pre.code, html[data-theme=print] #exBody pre { background: #111; color: #f1eee7; border: 0; border-radius: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; }
 html[data-theme=print] .card .foot { padding: 0 24px 16px; color: #111; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
 html[data-theme=print] .card .foot .tag { background: none; border-radius: 0; padding: 0; border-top: 2px solid #111; padding-top: 4px; }
-html[data-theme=print] .card .exb { align-self: flex-start; margin-left: 24px; border-radius: 0; background: none; border: 2px solid #111; color: #111; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; font-weight: 800; }
+html[data-theme=print] .card .exr { justify-content: flex-start; padding-left: 24px; }
+html[data-theme=print] .card .exb { align-self: flex-start; border-radius: 0; background: none; border: 2px solid #111; color: #111; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; font-weight: 800; }
 html[data-theme=print] #toast { background: #111; color: #fff; border: 0; border-radius: 0; font-weight: 600; }
 html[data-theme=print] #sheet .panel, html[data-theme=print] #ex .panel, html[data-theme=print] #topics .panel, html[data-theme=print] #report .panel, html[data-theme=print] #edit .panel, html[data-theme=print] #stPanel {
   background: var(--card); border: 0; border-top: 3px solid #111; border-radius: 0;

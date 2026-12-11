@@ -92,6 +92,10 @@ let exAll = null;     // last downloaded explanations file {noteId: html}
 // Notes on parts of an answer, tapped open on the card: {noteId: [[text, note], …]} (see interact.js)
 let glAll = {};
 const glOf = (c) => (c && (c.gl || glAll[c.note])) || null;
+// Plain-English readings of a card's formulas, played karaoke-style (see Read below):
+// {noteId: [{s: 'q'|'a', p: [[formula piece, its meaning in words], …]}, …]}
+let rdAll = {};
+const rdOf = (c) => (c && (c.rd || rdAll[c.note])) || null;
 const BAD_TAG = 'FlowCards::BadExplanation';
 // Card reports (the flag on a revealed card). Each is a note tag, so they can all be found in Anki later,
 // e.g. tag:FlowCards::Report::* in the browser. "Bad explanation" reuses the explanation sheet's flag.
@@ -485,7 +489,7 @@ async function fetchDeck() {
   // this phone and the files are fetched afresh after the cards are up (refreshExtras). Only the very
   // first time, with nothing saved, does loading wait for them.
   if (!exAll) exAll = await IDB.get('ex');
-  if (!exAll) { exAll = (await loadExplanations()) || {}; IDB.set('ex', exAll); glAll = (await loadMediaJson(GL_FILE)) || {}; IDB.set('gl', glAll); }
+  if (!exAll) { exAll = (await loadExplanations()) || {}; IDB.set('ex', exAll); glAll = (await loadMediaJson(GL_FILE)) || {}; IDB.set('gl', glAll); rdAll = (await loadMediaJson(RD_FILE)) || {}; IDB.set('rd', rdAll); }
   else extrasDue = true;
   // each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
   const steps = {};
@@ -575,7 +579,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
 
 // Explanations are stored in Anki's media folder as one JSON file ({noteId: html}),
 // so they sync with AnkiWeb without changing any note type.
-const EX_FILE = '_flowcards_explanations.json', GL_FILE = '_flowcards_glosses.json';
+const EX_FILE = '_flowcards_explanations.json', GL_FILE = '_flowcards_glosses.json', RD_FILE = '_flowcards_readings.json';
 const loadExplanations = () => loadMediaJson(EX_FILE);
 // null if Anki couldn't be asked (so a saved copy isn't wiped), {} if the file isn't there
 async function loadMediaJson(filename, timeout = 30000) {
@@ -593,8 +597,9 @@ async function refreshExtras() {
   if (!extrasDue || extrasBusy || cfg.demo) return;
   extrasDue = false; extrasBusy = true;
   try {
-    const [ex, gl] = await Promise.all([loadMediaJson(EX_FILE, 120000), loadMediaJson(GL_FILE, 120000)]);
+    const [ex, gl, rd] = await Promise.all([loadMediaJson(EX_FILE, 120000), loadMediaJson(GL_FILE, 120000), loadMediaJson(RD_FILE, 120000)]);
     if (gl && JSON.stringify(gl) !== JSON.stringify(glAll)) { glAll = gl; IDB.set('gl', gl); }
+    if (rd && JSON.stringify(rd) !== JSON.stringify(rdAll)) { rdAll = rd; IDB.set('rd', rd); if (curEl && cur) showReadBtn(curEl, cur); }
     if (ex && JSON.stringify(ex) !== JSON.stringify(exAll)) {
       exAll = ex; IDB.set('ex', ex);
       const lists = [deck, ahead, practice ? practice.saved.deck : []];
@@ -802,7 +807,7 @@ function makeCard(c, isNext) {
   el.className = 'card' + (isNext ? ' next' : '');
   el.innerHTML = `<div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
-    <button class="exb" type="button" hidden>Explain</button>
+    <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
     <div class="foot"><span class="tag"></span><span class="iv"></span><button class="edt" type="button" aria-label="Edit this card" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button><button class="sus" type="button" aria-label="Suspend this card in Anki" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg></button><button class="rep" type="button" aria-label="Report a problem with this card" hidden>
@@ -816,6 +821,10 @@ function makeCard(c, isNext) {
   const b = el.querySelector('.exb');
   b.addEventListener('pointerdown', (e) => e.stopPropagation());
   b.addEventListener('click', (e) => { e.stopPropagation(); openExplain(c); });
+  const kb = el.querySelector('.rdb');
+  kb.addEventListener('pointerdown', (e) => e.stopPropagation());
+  kb.addEventListener('click', (e) => { e.stopPropagation(); Read.open(c, el.classList.contains('revealed')); });
+  showReadBtn(el, c);
   const rb = el.querySelector('.rep');
   rb.addEventListener('pointerdown', (e) => e.stopPropagation());
   rb.addEventListener('click', (e) => { e.stopPropagation(); openReport(c); });
@@ -829,6 +838,12 @@ function makeCard(c, isNext) {
   return el;
 }
 
+// "In words" shows on a card whose formulas have a reading (written, or worked out from a maths card's symbols):
+// on the question side only if the question has one, so it never gives the answer away
+function showReadBtn(el, c) {
+  const b = el.querySelector('.rdb'), has = !!Read.linesFor(c, el.classList.contains('revealed'));
+  if (b.hidden === has) { b.hidden = !has; if (el === curEl) fit(el); }
+}
 function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
@@ -931,6 +946,7 @@ function reveal() {
 function revealedUI(el, c) {
   if (!practice && c.next && c.next.length === 4) el.querySelector('.iv').textContent = `good · ${c.next[2]}`;
   if (c.ex) el.querySelector('.exb').hidden = false;
+  showReadBtn(el, c);
   el.querySelector('.rep').hidden = false;
   el.querySelector('.sus').hidden = false;
   el.querySelector('.edt').hidden = false;
@@ -947,7 +963,8 @@ function openExplain(c, auto) {
   if (!c || (!c.ex && auto !== 'view')) return;
   exCard = c;
   $('#ex').dataset.tone = toneOf.get(c) ?? 0;
-  if (!auto) exReadId = c.id;   // read by choice: don't pop it up again when this card is graded
+  if (!auto) exReadId = c.id;
+  Read.stop(); delete $('#ex').dataset.mode;   // read by choice: don't pop it up again when this card is graded
   const lang = langOf(c), recap = $('#exCard');
   recap.hidden = !auto;
   if (auto) {
@@ -992,7 +1009,7 @@ function wrapTables(root) {
 // `silent`: closed as a side effect (grading a card), which plays its own sound
 const closeExplain = (silent) => {
   const wasOpen = !$('#ex').hidden;
-  $('#ex').hidden = true; exCard = null; Zoom.close(true); Interact.hideNote();
+  $('#ex').hidden = true; exCard = null; Zoom.close(true); Interact.hideNote(); Read.stop();
   if (wasOpen && silent !== true) { haptic(1); SFX.close(); }
 };
 
@@ -2434,6 +2451,7 @@ addEventListener('keydown', (e) => {
   if (!$('#edit').hidden) { if (e.key === 'Escape') closeEdit(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); } return; }
   if (!$('#ex').hidden) {
     if (e.key === 'Escape' || e.key === 'e') closeExplain();
+    else if (Read.on && e.key === ' ') { e.preventDefault(); Read.toggle(); }
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); Interact.go(Interact.firstStepper($('#exBody')), e.key === 'ArrowRight' ? 1 : -1); }
     return;
   }
@@ -2441,6 +2459,7 @@ addEventListener('keydown', (e) => {
   if (e.key === '/' && $('#sheet').hidden && $('#topics').hidden) { e.preventDefault(); openTopics(); SFX.open(); Search.focus(); return; }
   if (!$('#sheet').hidden || !$('#topics').hidden) return;
   if (e.key === 'e' && cur && curEl && curEl.classList.contains('revealed')) return openExplain(cur);
+  if (e.key === 'w' && cur && curEl) return Read.open(cur, curEl.classList.contains('revealed'));
   if (e.key === 'z' || e.key === 'Backspace') { e.preventDefault(); return undo(); }
   if (e.key === '@' && cur && curEl && curEl.classList.contains('revealed')) return suspendCard();   // Anki's own shortcut
   if (!curEl) return;
@@ -3888,6 +3907,10 @@ const DEMO = [
   { q: 'Longest river in the world?', a: 'The Nile (≈6,650 km)<br><small>Amazon is close behind</small>', topic: 'Geography' },
   { q: 'What does HTTP stand for?', a: 'HyperText Transfer Protocol', topic: 'SoftwareTools' },
   { q: 'Capacity of short-term memory (Miller)?', a: '7 ± 2 items', topic: 'Psychology' },
+  { q: 'In probability, what is the density function of X ~ Uniform(a, b)?', a: 'f<sub>X</sub>(s) = 1/(b − a) for a &lt; s &lt; b, and 0 otherwise.', topic: 'Maths',
+    rd: [{ s: 'q', p: [['X', 'X'], [' ~ ', 'is a random number spread'], ['Uniform(a, b)', 'evenly between a and b']] },
+      { s: 'a', p: [['f<sub>X</sub>(s)', 'The density of X at the point s'], [' = ', 'is'], ['1/(b − a)', '1 divided by the width of the range (b − a)'],
+        [' for a < s < b', 'whenever s lies between a and b,'], [', and 0 otherwise', 'and 0 everywhere else'], ['.', '']] }] },
   { q: 'Derivative of sin(x)?', a: 'cos(x)', topic: 'Maths' },
   { q: 'Smallest prime number?', a: '2', topic: 'Maths' },
   { q: 'Capital of Canada?', a: 'Ottawa', topic: 'Geography' },
@@ -3909,6 +3932,7 @@ const DEMO = [
   if (after && after.toast) setTimeout(() => toast(after.toast), 400);
   await loadSaved();
   glAll = (await IDB.get('gl')) || {};
+  rdAll = (await IDB.get('rd')) || {};
   releaseAhead();
   // back on the card that was on screen when the app last left, flipped if it was
   const was = LS.get('onScreen', null), at = was ? deck.findIndex((c) => c.id === was.id) : -1;

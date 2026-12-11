@@ -85,10 +85,12 @@ const Share = (() => {
     say('Packing the explanations…');
     const exAllNow = exAll || (await IDB.get('ex')) || (await loadMediaJson(EX_FILE, 120000)) || {};
     const glNow = Object.keys(glAll || {}).length ? glAll : (await IDB.get('gl')) || {};
-    const ex = {}, gl = {};
+    const rdNow = Object.keys(rdAll || {}).length ? rdAll : (await IDB.get('rd')) || {};
+    const ex = {}, gl = {}, rd = {};
     for (const { c } of rows) {
       if (exAllNow[c.note]) ex[c.cardId] = exAllNow[c.note];
       if (glNow[c.note]) gl[c.cardId] = glNow[c.note];
+      if (rdNow[c.note]) rd[c.cardId] = rdNow[c.note];
     }
 
     say('Writing the file…');
@@ -132,6 +134,7 @@ const Share = (() => {
       for (const [name, b64] of want) if (b64) { put(name, bin(b64)); pictures++; }
       if (Object.keys(ex).length) put(EX_FILE, new TextEncoder().encode(JSON.stringify(ex)));
       if (Object.keys(gl).length) put(GL_FILE, new TextEncoder().encode(JSON.stringify(gl)));
+      if (Object.keys(rd).length) put(RD_FILE, new TextEncoder().encode(JSON.stringify(rd)));
       files.media = new TextEncoder().encode(JSON.stringify(media));
       const zip = fflate.zipSync(files, { level: 6 });
       // "All decks" with one deck at the top is named after that deck
