@@ -63,17 +63,75 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
     assert.equal(await page.isHidden('#sReadRow'), true);
   });
 
-  await t.test('choosing a speed saves it, and it is still chosen after a reload', async () => {
+  await t.test('moving the slider saves the speed, and it is still set after a reload', async () => {
     const { page } = await fresh();
     await page.evaluate(() => { startDemo(); openSheet(); });
-    assert.equal(await page.inputValue('#sReadSp'), 'normal');
-    await page.selectOption('#sReadSp', 'slow');
-    assert.equal(await page.evaluate(() => cfg.readSpeed), 'slow');
-    assert.equal(await page.evaluate(() => LS.get('cfg', {}).readSpeed), 'slow');
+    assert.equal(await page.inputValue('#sReadSp'), '1');
+    assert.equal(await page.textContent('#sReadVal'), 'Normal');
+    await page.fill('#sReadSp', '1.5');
+    assert.equal(await page.evaluate(() => cfg.readSpeed), 1.5);
+    assert.equal(await page.textContent('#sReadVal'), '1.5×');
+    assert.equal(await page.evaluate(() => LS.get('cfg', {}).readSpeed), 1.5);
     await page.reload();
     await page.waitForFunction(() => typeof Read !== 'undefined');
     await page.evaluate(() => { startDemo(); openSheet(); });
-    assert.equal(await page.inputValue('#sReadSp'), 'slow');
+    assert.equal(await page.inputValue('#sReadSp'), '1.5');
+    assert.equal(await page.textContent('#sReadVal'), '1.5×');
+  });
+
+  await t.test('a speed saved by the old four-choice setting shows on the slider', async () => {
+    const { page } = await fresh();
+    await page.evaluate(() => { startDemo(); cfg.readSpeed = 'faster'; openSheet(); });
+    assert.equal(await page.inputValue('#sReadSp'), '2');
+    assert.equal(await page.textContent('#sReadVal'), '2.0×');
+  });
+
+  // how long the sample in Settings keeps its first piece lit
+  async function sampleStepMs(page) {
+    return page.evaluate(async () => {
+      const ex = document.querySelector('#sReadEx'), times = [];
+      const obs = new MutationObserver(() => {
+        const on = ex.querySelector('.kw.on');
+        const k = on ? [...ex.querySelectorAll('.kw')].indexOf(on) : -1;
+        if (k >= 0 && !times[k]) times[k] = performance.now();
+      });
+      obs.observe(ex, { subtree: true, attributes: true, attributeFilter: ['class'] });
+      await new Promise((ok) => setTimeout(ok, 350 + 2 * 2400 + 300));
+      obs.disconnect();
+      return times[1] - times[0];
+    });
+  }
+
+  await t.test('Settings plays a sample formula at the chosen speed, and it restarts when the slider moves', async () => {
+    const { page, errors } = await fresh();
+    await page.evaluate(() => { startDemo(); openSheet(); });
+    assert.equal(await page.isVisible('#sReadEx .kf'), true);
+    assert.equal(await page.textContent('#sReadEx .kf'), 'P(A | B)');
+    // first phrase "the chance": 10 characters, so 1150 ms at normal speed
+    const normal = await sampleStepMs(page);
+    assert.ok(Math.abs(normal - 1150) < 150, `normal ${normal}`);
+    await page.fill('#sReadSp', '0.5');
+    const slow = await sampleStepMs(page);
+    assert.ok(Math.abs(slow - 2300) < 150, `0.5x ${slow}`);
+    await page.fill('#sReadSp', '2');
+    const fast = await sampleStepMs(page);
+    assert.ok(Math.abs(fast - 575) < 150, `2x ${fast}`);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the sample stops once Settings closes', async () => {
+    const { page } = await fresh();
+    await page.evaluate(() => { startDemo(); openSheet(); });
+    await page.waitForSelector('#sReadEx .kw.on');
+    await page.evaluate(() => closeSheet());
+    const moved = await page.evaluate(async () => {
+      const ex = document.querySelector('#sReadEx'); let n = 0;
+      const obs = new MutationObserver(() => n++);
+      obs.observe(ex, { subtree: true, attributes: true });
+      await new Promise((ok) => setTimeout(ok, 3500));
+      obs.disconnect(); return n;
+    });
+    assert.equal(moved, 0);
   });
 
   // how long the first lit piece stays lit before the next one lights, while playing
@@ -101,7 +159,7 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
     await page.evaluate(() => { startDemo(); });
     const normal = await firstStepMs(page, 'normal');
     const slow = await firstStepMs(page, 'slow');
-    const fast = await firstStepMs(page, 'faster');
+    const fast = await firstStepMs(page, 2);
     // the demo card's first piece is "X": 1150 ms at normal speed
     assert.ok(Math.abs(normal - 1150) < 150, `normal ${normal}`);
     assert.ok(Math.abs(slow - 1725) < 150, `slow ${slow}`);

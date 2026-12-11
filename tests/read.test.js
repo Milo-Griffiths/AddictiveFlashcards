@@ -61,13 +61,52 @@ test('HTML tags in a phrase do not count towards its length', () => {
   assert.equal(R.dur('f<sub>X</sub>(s) is a density', 'normal'), R.dur('fX(s) is a density', 'normal'));
 });
 
-test('the speed list offered in Settings matches the speeds read.js knows', () => {
+test('the Settings slider covers exactly the speeds read.js allows, with normal in reach', () => {
   const R = load();
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const sel = /<select id="sReadSp">([\s\S]*?)<\/select>/.exec(html);
-  assert.ok(sel, 'Settings has the reading speed select');
-  const values = [...sel[1].matchAll(/value="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(values.sort(), Object.keys(R.SPEEDS).sort());
+  const tag = /<input id="sReadSp"[^>]*>/.exec(html);
+  assert.ok(tag, 'Settings has the reading speed slider');
+  const at = (a) => parseFloat(new RegExp(`${a}="([^"]+)"`).exec(tag[0])[1]);
+  assert.match(tag[0], /type="range"/);
+  assert.equal(at('min'), R.MIN);
+  assert.equal(at('max'), R.MAX);
+  assert.equal(at('value'), 1);
+  const steps = (1 - at('min')) / at('step');
+  assert.ok(Math.abs(steps - Math.round(steps)) < 1e-9, 'normal (1×) is a stop on the slider');
+});
+
+test('a slider speed is how many times faster than normal', () => {
+  const R = load();
+  const p = 'whenever s lies between a and b', n = R.dur(p, 1);
+  assert.equal(n, R.dur(p, 'normal'));
+  assert.equal(R.dur(p, 2), Math.round(n / 2));
+  assert.equal(R.dur(p, 0.5), n * 2);
+  assert.equal(R.dur(p, 1.5), Math.round(n / 1.5));
+  assert.equal(R.dur(p, '1.5'), Math.round(n / 1.5));   // a value straight off the slider
+});
+
+test('a faster slider position always gives less time per phrase', () => {
+  const R = load();
+  for (const p of ['is', 'the number of elements in A', 'y'.repeat(150)]) {
+    let last = Infinity;
+    for (let v = 0.5; v <= 2.001; v += 0.1) { const d = R.dur(p, v); assert.ok(d < last, `${p} at ${v}`); last = d; }
+  }
+});
+
+test('speeds outside the slider are kept within it', () => {
+  const R = load();
+  assert.equal(R.dur('is', 9), R.dur('is', 2));
+  assert.equal(R.dur('is', 0.1), R.dur('is', 0.5));
+  assert.equal(R.dur('is', 0), 1150);
+  assert.equal(R.dur('is', -3), 1150);
+});
+
+test('older saved speed names still mean the same as before', () => {
+  const R = load();
+  assert.equal(R.speedOf('normal'), 1);
+  assert.equal(R.speedOf('faster'), 2);
+  assert.ok(Math.abs(R.speedOf('slow') - 1 / 1.5) < 1e-9);
+  assert.equal(load({ cfg: { readSpeed: 1.5 } }).dur('is'), Math.round(1150 / 1.5));
 });
 
 const line = { s: 'a', p: [['x', 'x'], [' = ', 'equals'], ['1', '1.']] };

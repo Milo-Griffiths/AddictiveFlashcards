@@ -144,13 +144,10 @@
       </select>
     </label>
     <label class="tog" id="sSkipRow"><input id="sSkipRead" type="checkbox"> Not if I already opened it on that card</label>
-    <label id="sReadRow" hidden>“In words” reading speed
-      <select id="sReadSp">
-        <option value="slow">Slow</option>
-        <option value="normal">Normal</option>
-        <option value="fast">Fast</option>
-        <option value="faster">Very fast</option>
-      </select>
+    <label id="sReadRow" hidden><span class="rhead">“In words” reading speed <b id="sReadVal">Normal</b></span>
+      <input id="sReadSp" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="“In words” reading speed">
+      <span class="rends" aria-hidden="true"><span>Slower</span><span>Faster</span></span>
+      <span id="sReadEx" aria-hidden="true"></span>
     </label>
     <h3 class="shead">Look</h3>
     <div id="sTheme" class="themes" role="radiogroup" aria-label="Theme">

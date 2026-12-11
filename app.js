@@ -50,7 +50,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, readSpeed: 'normal', pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -3752,6 +3752,7 @@ function openSheet(msg, cls) {
   shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
   $('#sheet').hidden = false;
+  readSpeedUI();   // again, now Settings is showing, so the sample plays
   syncSourceUI();
   if (hasSource() && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); }).catch(() => {});
 }
@@ -3765,11 +3766,23 @@ $('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cf
 $('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); $('#sHapRow').hidden = !cfg.haptics; haptic(1); SFX.pick(e.target.checked); };
 $('#sStreak').onchange = (e) => { cfg.streakFx = e.target.checked; saveCfg(); showCombo(); SFX.pick(e.target.checked); };
 $('#sHapLv').onchange = (e) => { cfg.hapLevel = e.target.value; saveCfg(); haptic(2); SFX.pick(); };
-$('#sReadSp').onchange = (e) => { cfg.readSpeed = e.target.value; saveCfg(); SFX.pick(); };
-// "In words" reading speed: only worth showing once a card of yours has a written reading
+// "In words" reading speed: a slider, 0.5× to 2× normal, with a sample formula that plays at that speed
+let readEx = null;
+const readVal = (v) => Math.abs(v - 1) < 0.01 ? 'Normal' : `${v.toFixed(1)}×`;
+$('#sReadSp').oninput = (e) => {
+  const v = Read.speedOf(+e.target.value);
+  cfg.readSpeed = v; $('#sReadVal').textContent = readVal(v);
+  if (readEx) readEx.restart();
+};
+$('#sReadSp').onchange = () => { saveCfg(); SFX.pick(); };
+// only worth showing once a card of yours has a written reading
 function readSpeedUI() {
-  $('#sReadRow').hidden = !Read.hasReadings();
-  $('#sReadSp').value = Read.SPEEDS[cfg.readSpeed] ? cfg.readSpeed : 'normal';
+  const row = $('#sReadRow'), v = Read.speedOf(cfg.readSpeed);
+  row.hidden = !Read.hasReadings();
+  $('#sReadSp').value = v; $('#sReadVal').textContent = readVal(v);
+  if (row.hidden || $('#sheet').hidden) { if (readEx) readEx.stop(); return; }
+  if (!readEx) readEx = Read.sample($('#sReadEx'));
+  readEx.restart();
 }
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
