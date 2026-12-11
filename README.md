@@ -403,3 +403,7 @@ There's no server, account or analytics (daily reminders, if you turn them on, c
 ## Files
 
 `index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `worker/` (the reminder server), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+
+## Tests
+
+`node --test tests/*.test.js` runs the tests. The browser ones use Playwright with Chromium and are skipped if Playwright isn't installed.

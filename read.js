@@ -62,8 +62,17 @@ const Read = (() => {
   }
   const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/&lt;(\/?)(sub|sup|b|i)&gt;/g, '<$1$2>');
-  // long enough to read the phrase: about 20 characters a second, never rushed, never dragging
-  const dur = (words) => Math.min(3400, Math.max(1150, 700 + 50 * words.replace(/<[^>]+>/g, '').length));
+  // long enough to read the phrase: about 20 characters a second, never rushed, never dragging.
+  // Settings → "In words" reading speed scales the whole thing (Slow gives each phrase longer, Very fast less).
+  const SPEEDS = { slow: 1.5, normal: 1, fast: 0.7, faster: 0.5 };
+  const factor = (speed) => SPEEDS[speed] || 1;
+  const dur = (words, speed = (typeof cfg !== 'undefined' && cfg.readSpeed) || 'normal') =>
+    Math.round(factor(speed) * Math.min(3400, Math.max(1150, 700 + 50 * String(words || '').replace(/<[^>]+>/g, '').length)));
+  // does any card on this phone have a written reading (not just the automatic one)?
+  function hasReadings(all = typeof rdAll !== 'undefined' ? rdAll : {}, lists = typeof deck !== 'undefined' ? [deck, ahead] : []) {
+    if (all && Object.values(all).some((l) => Array.isArray(l) && l.length)) return true;
+    return lists.some((list) => (list || []).some((c) => c && Array.isArray(c.rd) && c.rd.length));
+  }
   const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
   function build(lines) {
@@ -90,7 +99,7 @@ const Read = (() => {
         words.appendChild(ws);
         for (const x of [fs, ws]) if (x) x.dataset.k = i;
         if (l.auto) f.append(' ');
-        steps.push({ f: fs, w: ws, line, ms: dur(said) });
+        steps.push({ f: fs, w: ws, line, said });
       }
       formatMath(f);
       line.append(f, words);
@@ -137,13 +146,13 @@ const Read = (() => {
     if (!playing) return;
     if (k + 1 >= steps.length) { go(steps.length, true); playing = false; label(); return; }
     go(k + 1, true);
-    timer = setTimeout(tick, steps[k].ms);
+    timer = setTimeout(tick, dur(steps[k].said));
   }
   function resume() {
     clearTimeout(timer); playing = true;
     if (k >= steps.length) go(-1);
     if (k < 0) { label(); timer = setTimeout(tick, 350); return; }
-    label(); timer = setTimeout(tick, steps[k].ms);   // carry on after the one that's lit
+    label(); timer = setTimeout(tick, dur(steps[k].said));   // carry on after the one that's lit
   }
   function pause() { clearTimeout(timer); playing = false; label(); }
   function stop() { clearTimeout(timer); playing = false; steps = []; k = -1; box = null; }
@@ -170,5 +179,5 @@ const Read = (() => {
     timer = setTimeout(tick, 600);   // a moment to see the whole formula first
   }
   const toggle = () => { if (box) (playing ? pause() : resume()); };
-  return { open, stop, toggle, linesFor, get on() { return !!box; } };
+  return { open, stop, toggle, linesFor, dur, hasReadings, SPEEDS, get on() { return !!box; } };
 })();
