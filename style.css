@@ -808,7 +808,16 @@ svg .dot { fill: currentColor; }
 #sQ::placeholder { color: var(--dim); }
 #sQ::-webkit-search-cancel-button { display: none; }
 #sClear { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 99px; color: var(--dim); background: var(--card2); animation: fadein .15s; }
-#topics .panel.searching > :not(.grab):not(#search):not(#sResults) { display: none !important; }
+#topics .panel.searching > :not(#tHead):not(#sResults) { display: none !important; }
+/* the top of the topics sheet (handle, search, close button) stays put while the rest scrolls, so the close
+   button is always in reach; dragging it, or the sheet when it's scrolled to the top, pulls the sheet down */
+#tHead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; position: sticky; top: -10px; z-index: 3; margin: -10px -20px 0; padding: 10px 20px 8px; background: inherit; border-radius: inherit; }
+#tHead .trow { display: flex; align-items: center; gap: 8px; }
+#tHead #search { flex: 1; min-width: 0; }
+#tClose { flex: none; width: 46px; height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--field); color: var(--text); }
+#topics .panel.dragging { animation: none; transition: none; }
+#topics .panel.settle { transition: transform .22s cubic-bezier(.2,.9,.3,1); }
+#topics .panel.away { transition: transform .2s cubic-bezier(.5,0,.75,.4); transform: translateY(110%); }
 #sResults { display: grid; gap: 6px; margin-top: -4px; }
 .scount, .snone { margin: 2px 2px 2px; font-size: 12px; color: var(--dim); }
 .snone { padding: 26px 0; text-align: center; font-size: 14px; }
@@ -1060,7 +1069,11 @@ html[data-theme=cork] .card.unpin::before { visibility: hidden; }
 @media (max-height: 740px) {
   #sheet .panel, #topics .panel { max-height: calc(100vh - var(--safe-t) - 12px); }
   @supports (height: 100dvh) { #sheet .panel, #topics .panel { max-height: calc(100dvh - var(--safe-t) - 12px); } }
+  /* the topics sheet always leaves a strip of the app showing above it, to tap to close */
+  #topics .panel { max-height: calc(100vh - var(--safe-t) - 64px); }
+  @supports (height: 100dvh) { #topics .panel { max-height: calc(100dvh - var(--safe-t) - 64px); } }
   #topics .panel { gap: 10px; padding-top: 8px; padding-bottom: calc(var(--safe-b) + 14px); }
+  #tHead { top: -8px; margin-top: -8px; padding-top: 8px; }
   #topics .grab { margin-bottom: -2px; }
   #practicePick, #practiceNow { gap: 8px; }
   #topicList { gap: 6px; }
