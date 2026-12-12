@@ -11,7 +11,7 @@
       data-val="expr" sets a <text> or element to expr's value. Expressions are evaluated here, never
       with eval: numbers, names, ( ), ~ ! and postfix ' (NOT), * / %, + -, << >>, < > <= >=, == !=,
       & ^ |, && ||, and c ? a : b. Inputs share a scope: the nearest [data-scope], else the <svg>.
-   3. Notes: <span data-note="…"> anywhere, or, on a card's answer, a list from
+   3. Notes: <span data-note="…"> anywhere, or, on a card's question and answer, a list from
       _flowcards_glosses.json ({noteId: [[text, note], …]}): the first occurrence of each text turns
       gold, and a tap shows its note in a small bubble. `backticks` in a note become code. */
 const Interact = (() => {
@@ -240,11 +240,12 @@ const Interact = (() => {
   const SCRIPT = new RegExp(`[${SUB}${SUP}]`, 'g');
   const unscript = (s) => s.replace(SCRIPT, (ch) => { const i = SUB.indexOf(ch); return i >= 0 ? SUB_P[i] : SUP_P[SUP.indexOf(ch)]; });
   // a note on a formula gets a soft underline, not the raised dot, which would read as an exponent
-  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊⇒⇔→↔∀∃πλμµσ]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
+  // (a combining mark such as the bar in S̄ counts too: the dot would sit on top of the bar and hide it)
+  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊⇒⇔→↔∀∃πλμµσ\u0300-\u036f]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
   function gloss(root, list) {
     if (root) root.querySelectorAll('[data-note]').forEach(tailDot);
     if (!root || !Array.isArray(list) || !list.length) return;
-    root.__notes = [];
+    root.__notes = []; root.__glTexts = [];   // __glTexts: the texts that found a match here
     list.forEach(([text, note]) => {
       if (!text || !note) return;
       const nodes = [], tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -260,6 +261,7 @@ const Interact = (() => {
       let idx = hay.indexOf(needle);
       while (idx >= 0 && (!whole(idx) || taken(idx))) idx = hay.indexOf(needle, idx + 1);
       if (idx < 0) return;
+      root.__glTexts.push(text);
       const id = root.__notes.push(note) - 1, end = idx + text.length;
       let last = null;
       const inMath = (n) => n.parentElement.closest('.frac, .lim');

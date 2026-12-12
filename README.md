@@ -262,7 +262,7 @@ Expressions use `~ ! '` (not), `& | ^`, `&& ||`, `+ - * / %`, `<< >>`, `== != < 
 <path class="w" data-on="A &amp; B" d="M64 50 H180"/>
 ```
 
-**Notes on parts of an answer.** The gold words on a flipped card. A second file in Anki's media folder, `_flowcards_glosses.json`, maps note IDs to a list of `[text, note]` pairs. The first place each text appears in the card's answer is underlined, and tapping it shows the note in a small bubble (`` `backticks` `` become code). The text can span highlighted code. In an explanation you can also write `<span data-note="…">…</span>` directly.
+**Notes on parts of an answer.** The gold words on a flipped card. A second file in Anki's media folder, `_flowcards_glosses.json`, maps note IDs to a list of `[text, note]` pairs. The first place each text appears in the card's question and in its answer is underlined (notes in the question can be tapped before you flip the card), and tapping it shows the note in a small bubble (`` `backticks` `` become code). The text can span highlighted code. In an explanation you can also write `<span data-note="…">…</span>` directly.
 
 ```json
 {
