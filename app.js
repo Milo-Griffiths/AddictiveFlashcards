@@ -866,8 +866,18 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
   let fs = parseFloat(getComputedStyle(body).fontSize) || 24;   // start from the theme's own size, so every theme shrinks the same way
-  unglueWide(body);
-  while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; }
+  // formulas kept whole are measured at the size the text ends up at: shrink first, then let any still too wide wrap
+  const shrink = () => { while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; } };
+  // a side of a formula (P(S) + P(T) − P(S ∩ T)) that can't fit its line would have to break after a + or −:
+  // up to three steps smaller text first, so it doesn't
+  for (let tries = 0; ; tries++) {
+    for (const g of body.querySelectorAll('.mnb-off')) g.classList.remove('mnb-off');
+    shrink();
+    const side = unglueWide(body).some((g) => g.classList.contains('ms') || g.classList.contains('mf') && !g.querySelector(':scope > .ms'));
+    if (!side || tries >= 8 || fs <= 16) break;
+    fs -= 1.5; body.style.fontSize = fs + 'px';
+  }
+  shrink();
   if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
   // a diagram that hasn't loaded yet has no height, so measure again once it has
   // (also when a loaded image swaps its src later, as themeSvgImg does for diagrams)
@@ -1724,6 +1734,7 @@ function formatMath(root) {
     }
     n.replaceWith(...out, n.data.slice(at));
   }
+  glueFormulas(root, skip);
   for (const n of texts()) {
     if (n.parentElement.closest('table')) continue;   // table cells are narrow already: let them wrap anywhere
     let d = n.data.replace(MATH_OP, '\u00a0');
@@ -1767,13 +1778,126 @@ function formatMath(root) {
   }
 }
 
+// A formula in running text (P(S ∪ T) = P(S) + P(T) − P(S ∩ T)) is kept on one line when it fits. When it doesn't,
+// it breaks at its loosest operator first, as you'd read it: at ⇔ or ⇒ before ∨, at ∨ before =, at = before +,
+// so each side stays whole and a line never ends in the middle of P(S) + P(T) − P(S ∩ T). Every level is a
+// span.mnb, and unglueWide lets one that is wider than its line wrap after all, at its own operators only.
+// A sub/superscript, fraction or Σ stack inside a formula counts as part of its term.
+const F_BOX = '\ue000', F_SP = '[ \u00a0]';
+const F_LEVELS = [['⇔', '↔', '≡'], ['⇒', '→'], ['∨'], ['∧'], ['=', '≤', '≥', '≠', '<', '>', '∈', '∉', '⊆', '⊂', '⊇', '⊃', '≈'],
+  ['+', '−', '-', '∪', '∖', '⊕'], ['×', '·', '∩', '⊼']];
+const F_OP = `(?:${F_LEVELS.flat().map((o) => o.replace(/[+\-]/g, '\\$&')).join('|')})`;
+const F_TERM = `(?:[${F_BOX}Σ∑∏⋃⋂]\u00a0)*(?:[^\\s()]*(?:\\((?:[^()]|\\([^()]*\\))*\\)[^\\s(),;:]*)+|[^\\s(),;:]+)`;   // a Σ stack and its no-break space start a term
+const FORMULA = new RegExp(`${F_TERM}(?:${F_SP}${F_OP}${F_SP}${F_TERM})+`, 'g');
+const F_PAREN = /[^\s()]*\((?:[^()]|\([^()]*\))*\)/g;
+const F_FN = /^(P|E|Pr|Var|var|Cov|min|max|log|ln|lg|sin|cos|tan|exp|gcd|lcm|mod|deg|det|dim|abs|sqrt|tri|trap)$/;
+function mathTerm(t) {
+  t = t.replaceAll(F_BOX, 'x').replace(/[.,;:!?]+$/, '');
+  if (!t) return false;
+  const o = t.indexOf('(');
+  if (o >= 0) {
+    const name = t.slice(0, o).replace(/[^A-Za-z]/g, '');
+    return (!name || name.length <= 2 || F_FN.test(name)) && !/[A-Za-z]{4,}/.test(t.slice(o).replace(/[A-Za-z]+(?=\()/g, ''));
+  }
+  return t.length <= 14 && !/[A-Za-z]{7,}/.test(t);   // a short word (even + odd) is fine; prose has longer ones
+}
+function glueFormulas(root, skip) {
+  // an element's own text, with each child element as one placeholder character, and a way back to (node, offset)
+  const flat = (parent) => {
+    const kids = [...parent.childNodes]; let s = ''; const at = [];
+    for (const k of kids) { at.push(s.length); s += k.nodeType === 3 ? k.data : k.nodeName === 'BR' ? '\n' : F_BOX; }
+    const pos = (i) => { let j = kids.length - 1; while (j > 0 && at[j] > i) j--; return [kids[j], i - at[j]]; };
+    return { s, pos };
+  };
+  // wrap [a, b) of parent's flat text in span.mnb; ranges go last to first so earlier offsets stay right
+  const wrap = (parent, ranges, cls) => {
+    const { pos } = flat(parent), out = [];
+    for (const [a, b] of [...ranges].sort((x, y) => y[0] - x[0])) {
+      const r = document.createRange(), [n0, o0] = pos(a), [n1, o1] = pos(b - 1);
+      if (n0.nodeType === 3) r.setStart(n0, o0); else r.setStartBefore(n0);
+      if (n1.nodeType === 3) r.setEnd(n1, o1 + 1); else r.setEndAfter(n1);
+      const sp = document.createElement('span'); sp.className = cls;
+      sp.append(r.extractContents()); r.insertNode(sp); out.push(sp);
+    }
+    return out;
+  };
+  // top-level operators (outside brackets, spaced) in a piece of flat text
+  const opsIn = (t) => { let d = 0; for (let i = 0; i < t.length; i++) { const ch = t[i]; if (ch === '(') d++; else if (ch === ')') d = Math.max(0, d - 1); else if (!d && /[ \u00a0]/.test(t[i - 1] || '') && /[ \u00a0]/.test(t[i + 1] || '') && F_LEVELS.some((l) => l.includes(ch))) return true; } return false; };
+  // inside a formula (or one side of it): split at the loosest operator outside brackets, keep each side whole
+  const nest = (sp) => {
+    const { s } = flat(sp), ops = [];
+    let d = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '(') d++; else if (ch === ')') d = Math.max(0, d - 1);
+      else if (!d && /[ \u00a0]/.test(s[i - 1] || '') && /[ \u00a0]/.test(s[i + 1] || '')) {
+        const lv = F_LEVELS.findIndex((l) => l.includes(ch)); if (lv >= 0) ops.push([i, lv]);
+      }
+    }
+    if (ops.length) {
+      const lv = Math.min(...ops.map((o) => o[1])), cuts = ops.filter((o) => o[1] === lv).map((o) => o[0]);
+      const sides = [], plain = []; let from = 0;
+      for (const c of [...cuts, s.length + 1]) {
+        const a = from, b = c - 1; from = c + 2; const t = s.slice(a, b);
+        if (!t.trim() || cuts.length === 0) continue;
+        if (opsIn(t)) sides.push([a, b]); else if (/\S[ \u00a0]\S/.test(t) && !/^[^\s()]*\((?:[^()]|\([^()]*\))*\)[.,;:]?$/.test(t)) plain.push([a, b]);
+      }
+      for (const side of wrap(sp, sides, 'mnb ms')) nest(side);
+      wrap(sp, plain, 'mnb');
+    }
+    // a bracketed group with a space in it, like P(S ∩ T), never wraps inside
+    const { s: s2 } = flat(sp), groups = [];
+    for (const m of s2.matchAll(F_PAREN)) if (/[ \u00a0]/.test(m[0]) && mathTerm(m[0])) groups.push([m.index, m.index + m[0].length]);
+    wrap(sp, groups, 'mnb');
+  };
+  const parents = new Set(), tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (tw.nextNode()) {
+    const n = tw.currentNode;
+    if (/[ \u00a0]\S[ \u00a0]/.test(n.data) && !skip(n) && !n.parentElement.closest('table, sub, sup, a')) parents.add(n.parentElement);
+  }
+  for (const p of parents) {
+    const { s } = flat(p), hits = [];
+    for (let m, re = new RegExp(FORMULA); (m = re.exec(s));) {
+      const pre = s.slice(0, m.index), terms = m[0].split(new RegExp(`${F_SP}${F_OP}${F_SP}`));
+      // the inside of a term's brackets (the S ∪ T of P(S ∪ T)) is not a formula of its own
+      let open = -1; { const st = []; for (let i = 0; i < pre.length; i++) if (pre[i] === '(') st.push(i); else if (pre[i] === ')') st.pop(); open = st.length ? st[st.length - 1] : -1; }
+      const inside = open >= 0 && !/[\s(]/.test(pre[open - 1] || ' ');
+      const bad = terms.findIndex((t) => !mathTerm(t));
+      if (inside || bad >= 0) {
+        // prose in front (P(exactly 1 fish) = …): try again from the next term
+        if (bad > 0 && !inside) { const keep = m[0].indexOf(terms[bad]); const sub = m[0].slice(0, keep).replace(new RegExp(`${F_SP}${F_OP}${F_SP}$`), ''); if (terms.slice(0, bad).length >= 2) hits.push([m.index, m.index + sub.length]); }
+        re.lastIndex = m.index + (bad > 0 ? m[0].indexOf(terms[bad]) : terms[0].length + 1);
+        continue;
+      }
+      hits.push([m.index, m.index + m[0].length]);
+    }
+    for (const sp of wrap(p, hits, 'mnb mf')) {
+      // if it does wrap after all, it wraps after an operator, not before one
+      const t2 = document.createTreeWalker(sp, NodeFilter.SHOW_TEXT); while (t2.nextNode()) t2.currentNode.data = t2.currentNode.data.replace(MATH_OP, '\u00a0');
+      nest(sp);
+    }
+    // a bracketed group out in the text, like (1 − 1/n), stays whole too
+    const { s: s3 } = flat(p), loose = [];
+    for (const m of s3.matchAll(F_PAREN)) {
+      const a = m.index, b = a + m[0].length;
+      if (/[ \u00a0]/.test(m[0]) && opsIn(m[0].slice(m[0].indexOf('(') + 1, -1)) && mathTerm(m[0]) && !hits.some(([x, y]) => a < y && b > x)) loose.push([a, b]);
+    }
+    wrap(p, loose, 'mnb');
+  }
+}
+
 // a kept-whole expression wider than its line (a wide theme font on a small phone) may wrap after all
 function unglueWide(root) {
+  const off = [];
   for (const g of root.querySelectorAll('.mnb')) {
-    const box = g.closest('li, p, td') || root, cs = getComputedStyle(box);
-    const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    if (w > 0 && g.getBoundingClientRect().width > w - 4) g.classList.remove('mnb');
+    const box = g.closest('p, td') || root, cs = getComputedStyle(box);
+    let w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    // a list grows to fit what it holds, so measure against the card, less the list's own indent
+    const li = g.closest('li'), ul = li && li.parentElement;
+    if (li && ul && box.contains(ul)) w -= li.getBoundingClientRect().left - ul.getBoundingClientRect().left;
+    if (w > 0 && g.getBoundingClientRect().width > w - 4) { g.classList.add('mnb-off'); off.push(g); }
   }
+  return off;
 }
 
 /* ---------- topic picker ---------- */

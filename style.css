@@ -500,6 +500,7 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 code .nb { white-space: nowrap; }
 /* maths in card text (formatMath): a sum's limits stacked over and under the sign; short bracketed expressions kept whole */
 .mnb { white-space: nowrap; }
+.mnb.mnb-off { white-space: normal; }   /* too wide for its line at the final text size (unglueWide) */
 .lim { display: inline-grid; grid-template-areas: "up" "op" "lo"; justify-items: center; vertical-align: middle; line-height: 1; margin: 0 .08em; }
 .lim .op { grid-area: op; font-size: 1.25em; line-height: .95; }
 .lim .lo, .lim .up { font-size: .55em; line-height: 1.1; white-space: nowrap; }
