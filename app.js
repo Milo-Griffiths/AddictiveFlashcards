@@ -832,8 +832,7 @@ function makeCard(c, isNext) {
   el.querySelector('.q').innerHTML = c.q;
   el.querySelector('.a').innerHTML = c.a;
   formatCode(el.querySelector('.body'), langOf(c), true);
-  Interact.gloss(el.querySelector('.q'), glOf(c));   // key words in the question can be tapped before you answer
-  Interact.gloss(el.querySelector('.a'), glOf(c));
+  glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   const b = el.querySelector('.exb');
@@ -972,6 +971,14 @@ function revealedUI(el, c) {
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
+// Key-word notes: key words in the question can be tapped before you answer; the answer gets the rest,
+// so a word that's already noted in the question isn't highlighted a second time
+function glossCard(q, a, list) {
+  Interact.gloss(q, list);
+  const done = (q && q.__glTexts) || [];
+  Interact.gloss(a, Array.isArray(list) ? list.filter(([t]) => !done.includes(t)) : list);
+}
+
 /* ---------- explanation sheet ---------- */
 let exCard = null;
 let exReadId = null;   // card whose explanation you opened yourself while it was on screen
@@ -989,8 +996,7 @@ function openExplain(c, auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
     recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
     formatCode(recap, lang, true);
-    Interact.gloss(recap.firstChild, glOf(c));
-    Interact.gloss(recap.lastChild, glOf(c));
+    glossCard(recap.firstChild, recap.lastChild, glOf(c));
     wrapTables(recap);
   }
   $('#exBody').innerHTML = c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>';

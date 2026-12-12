@@ -244,7 +244,7 @@ const Interact = (() => {
   function gloss(root, list) {
     if (root) root.querySelectorAll('[data-note]').forEach(tailDot);
     if (!root || !Array.isArray(list) || !list.length) return;
-    root.__notes = [];
+    root.__notes = []; root.__glTexts = [];   // __glTexts: the texts that found a match here
     list.forEach(([text, note]) => {
       if (!text || !note) return;
       const nodes = [], tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -260,6 +260,7 @@ const Interact = (() => {
       let idx = hay.indexOf(needle);
       while (idx >= 0 && (!whole(idx) || taken(idx))) idx = hay.indexOf(needle, idx + 1);
       if (idx < 0) return;
+      root.__glTexts.push(text);
       const id = root.__notes.push(note) - 1, end = idx + text.length;
       let last = null;
       const inMath = (n) => n.parentElement.closest('.frac, .lim');
