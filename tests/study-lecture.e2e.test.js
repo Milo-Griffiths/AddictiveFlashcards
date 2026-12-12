@@ -113,4 +113,20 @@ test('study a whole lecture', { skip: !chromium && 'Playwright is not installed'
     assert.deepEqual(s.deck.filter((k) => k.endsWith('*')), ['Maths::02_Sets*']);
     assert.equal(s.view, 1);
   });
+  await t.test("a lecture's cards already due today are never dropped, and you get all of it past the limit", async () => {
+    const { page } = await fresh();
+    await page.evaluate(async () => { cfg.newLimit = 2; saveCfg(); await sync(true, true); });   // today: one C and one Logic new card
+    await pickLecture(page, 'Logic');
+    const n0 = await page.evaluate(() => view().length);
+    const r = await page.evaluate(async () => {
+      // put the lecture's card from today's own new cards last (as if put back after an Again), behind the added ones
+      const own = deck.find((c) => c.lec === cfg.lecture && c.isNew && !c.extra); deck.splice(deck.indexOf(own), 1); deck.push(own); cur = null; render(true);
+      const ids = new Set(view().map((c) => c.id)), seen = new Set();
+      for (let k = 0; k < 40 && cur; k++) { seen.add(cur.id); curEl.classList.add('revealed'); answer(4, 'right'); if (k === 2) await sync(true, true); }
+      return { all: [...ids].every((id) => seen.has(id)), left: view().length };
+    });
+    assert.equal(n0, 6);
+    assert.equal(r.all, true);   // every Logic card was shown, though its 4 new ones plus the day's others pass 5
+    assert.equal(r.left, 0);
+  });
 });
