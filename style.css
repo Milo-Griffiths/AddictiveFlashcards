@@ -133,6 +133,8 @@ body.demo #statsBtn { display: none; }
 .card .cloze { color: var(--accent); font-weight: 600; }
 .card b, .card strong { color: var(--strong); }
 .card ul, .card ol { text-align: left; display: inline-block; margin: 6px 0; }
+.card ul.dl { display: table; margin: 4px auto; padding-left: 1.1em; }
+.card ul.dl li + li { margin-top: .2em; }
 .card table { margin: 0 auto; border-collapse: collapse; font-size: .8em; }
 .card td, .card th { border: 1px solid var(--line); padding: 4px 8px; }
 .card .foot { display: flex; justify-content: space-between; padding: 0 22px 16px; font-size: 13px; color: var(--dim); }

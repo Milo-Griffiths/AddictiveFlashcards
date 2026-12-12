@@ -831,6 +831,7 @@ function makeCard(c, isNext) {
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg></button></div><div class="tint"></div>`;
   el.querySelector('.q').innerHTML = c.q;
   el.querySelector('.a').innerHTML = c.a;
+  dashList(el.querySelector('.q')); dashList(el.querySelector('.a'));
   formatCode(el.querySelector('.body'), langOf(c), true);
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
@@ -971,6 +972,33 @@ function revealedUI(el, c) {
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
+// Lines written as "- one<br>- two" become a real list: left-aligned, with each wrapped line hanging under its
+// own bullet, instead of a centred block where a wrapped formula looks like a new item. Only lines at the top
+// level of the card count (code keeps its own <br>s), and only runs of two or more "- " lines.
+function dashList(root) {
+  if (!root) return;
+  const lines = [[]];
+  for (const n of [...root.childNodes]) { if (n.nodeName === 'BR') lines.push([]); else lines[lines.length - 1].push(n); }
+  const isItem = (l) => { const t = l.find((n) => n.textContent.trim()); return !!t && t.nodeType === 3 && /^\s*[-•]\s/.test(t.data); };
+  let i = 0;
+  while (i < lines.length) {
+    let j = i; while (j < lines.length && isItem(lines[j])) j++;
+    if (j - i >= 2) {
+      const ul = document.createElement('ul'); ul.className = 'dl';
+      lines[i][0].before(ul);
+      for (let k = i; k < j; k++) {
+        const li = document.createElement('li'), t = lines[k].find((n) => n.textContent.trim());
+        t.data = t.data.replace(/^\s*[-•]\s+/, '');
+        li.append(...lines[k]); ul.append(li);
+      }
+      // the <br>s that separated the items (and the one after the last item) go
+      for (let k = i; k < j; k++) { const br = ul.nextSibling; if (br && br.nodeName === 'BR') br.remove(); }
+      if (ul.previousSibling && ul.previousSibling.nodeName === 'BR') ul.previousSibling.remove();
+    }
+    i = Math.max(j, i + 1);
+  }
+}
+
 // Key-word notes: key words in the question can be tapped before you answer; the answer gets the rest,
 // so a word that's already noted in the question isn't highlighted a second time
 function glossCard(q, a, list) {
@@ -995,6 +1023,7 @@ function openExplain(c, auto) {
   if (auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
     recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
+    dashList(recap.firstChild); dashList(recap.lastChild);
     formatCode(recap, lang, true);
     glossCard(recap.firstChild, recap.lastChild, glOf(c));
     wrapTables(recap);

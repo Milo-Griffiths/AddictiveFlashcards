@@ -240,7 +240,8 @@ const Interact = (() => {
   const SCRIPT = new RegExp(`[${SUB}${SUP}]`, 'g');
   const unscript = (s) => s.replace(SCRIPT, (ch) => { const i = SUB.indexOf(ch); return i >= 0 ? SUB_P[i] : SUP_P[SUP.indexOf(ch)]; });
   // a note on a formula gets a soft underline, not the raised dot, which would read as an exponent
-  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊⇒⇔→↔∀∃πλμµσ]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
+  // (a combining mark such as the bar in S̄ counts too: the dot would sit on top of the bar and hide it)
+  const isMath = (t) => /[Σ∑∏∫⋃⋂∎∈∉∩∪¬∧∨√≤≥≠ℕℤℚℝ𝔹⌈⌊⇒⇔→↔∀∃πλμµσ\u0300-\u036f]/u.test(t) || unscript(t) !== t || /[A-Za-z0-9)] = \S/.test(t);
   function gloss(root, list) {
     if (root) root.querySelectorAll('[data-note]').forEach(tailDot);
     if (!root || !Array.isArray(list) || !list.length) return;
