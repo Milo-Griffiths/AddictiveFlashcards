@@ -129,4 +129,18 @@ test('study a whole lecture', { skip: !chromium && 'Playwright is not installed'
     assert.equal(r.all, true);   // every Logic card was shown, though its 4 new ones plus the day's others pass 5
     assert.equal(r.left, 0);
   });
+  await t.test('works offline from the lecture cards saved on the phone', async () => {
+    const { page } = await fresh();
+    await page.evaluate(async () => {
+      const info = await cardsInfo(await anki('findCards', { query: 'tag:Lecture::*' }));
+      const out = {}; for (const c of await buildCards(info, {}, (r) => phaseOf(r, {}))) out[c.id] = c;
+      cfg.source = 'anki'; cfg.url = 'http://127.0.0.1:9'; online = false;   // Anki out of reach (and its own saved data)
+      await IDB.set('lcache', out); LS.set('rlecs', { 'Maths::02_Sets': [3, 3] });
+    });
+    await pickLecture(page, 'Sets');
+    const v = await page.evaluate(() => ({ view: view().map((c) => c.lec), lbl: $('#topicLbl').textContent }));
+    assert.deepEqual(v.view, ['Maths::02_Sets', 'Maths::02_Sets', 'Maths::02_Sets']);
+    await page.evaluate(() => { curEl.classList.add('revealed'); answer(4, 'right'); });
+    assert.equal(await page.evaluate(() => queue.length), 1);   // the answer waits for Anki
+  });
 });
