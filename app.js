@@ -696,7 +696,7 @@ async function sync(refetch = true, all = false) {
       // cards brought in today from a lecture you chose to study (see studyLecture) aren't in Anki's list for
       // today unless they're due, so keep the ones you haven't answered yet
       const freshIds = new Set(fresh.map((c) => c.id));
-      const extras = (list) => list.filter((c) => c.extra === ankiDay() && !freshIds.has(c.id) && !pending.has(c.id));
+      const extras = (list) => list.filter((c) => (c.extra === ankiDay() || c.stay === ankiDay()) && !freshIds.has(c.id) && !pending.has(c.id));
       if (practice) { // refresh the parked review session; leave the practice deck alone
         const s = practice.saved;
         s.deck = [...fresh.filter((c) => !pending.has(c.id)), ...extras(s.deck)]; s.cur = null; s.history = [];
@@ -710,7 +710,7 @@ async function sync(refetch = true, all = false) {
           try { keep = (await anki('findCards', { query: `cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
         }
         const kept = extras(deck).filter((c) => c !== cur);
-        if (cur && cur.extra === ankiDay() && !pending.has(cur.id)) keep = true;
+        if (cur && (cur.extra === ankiDay() || cur.stay === ankiDay()) && !pending.has(cur.id)) keep = true;
         deck = [...fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id)), ...kept];
         if (cur && keep) deck.unshift(cur);
         doneCount = Math.min(doneCount, stats.reviewed); total = doneCount + deck.length;
@@ -2030,7 +2030,10 @@ async function studyLecture(k, btn) {
     lecPick = null; setLecture(k); return;
   }
   // after the lecture's cards that were already due today
-  let at = 0; deck.forEach((c, i) => { if (c.lec === k) at = i + 1; });
+  // the lecture's cards that were already due today stay too, even if a sync's smaller new-card share would
+  // leave them out: studying a lecture gives you all of it, past the daily new-card limit if need be
+  const today = ankiDay();
+  let at = 0; deck.forEach((c, i) => { if (c.lec === k) { at = i + 1; c.stay = today; } });
   deck.splice(at, 0, ...weave(added));
   total += added.length;
   cfg.topic = t; cfg.lecture = k; lecPick = null; saveCfg(); persist();
@@ -2350,7 +2353,7 @@ function answer(ease, dir, px, py) {
       // a new card from a lecture you chose to study takes one of today's new-card places: the last new card
       // still waiting in today's list gives up its place (it comes back on a later day)
       let i = deck.length - 1;
-      while (i >= 0 && !(deck[i].isNew && !deck[i].extra && !deck[i].learn)) i--;
+      while (i >= 0 && !(deck[i].isNew && !deck[i].extra && !deck[i].learn && deck[i].lec !== card.lec)) i--;   // never one from the lecture you're studying
       if (i >= 0) { h.gaveWay = { card: deck[i], at: i }; deck.splice(i, 1); total--; }
     }
     if (!card.repeat) {
