@@ -721,7 +721,7 @@ async function sync(refetch = true, all = false) {
     online = false; retryAt = Date.now() + 30000;
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); setStatus(); updateUndo(); }
-  if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e));
+  if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e)).then(() => cacheLectures());
 }
 
 /* ---------- loading bar ---------- */
@@ -2007,15 +2007,30 @@ async function refreshLectureCounts(t) {
 // cards) into today, and show only that lecture. Answers go to Anki like any other review, so studying a card
 // early moves its next date. Each new card you answer from it takes one of today's new-card places (see
 // answer), so the day's total new cards stays the same. The added cards stay until you've answered them
+// Every card with a Lecture:: tag, downloaded after a sync (at most every 12 hours) and kept on the phone, so
+// "Whole lecture" works with no connection to Anki. Answers to them wait in the queue like any others.
+let lcBusy = false;
+async function cacheLectures() {
+  if (cfg.demo || onPhone() || !hasSource() || lcBusy || Date.now() - LS.get('lcacheAt', 0) < 12 * 3600e3) return;
+  lcBusy = true;
+  try {
+    const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
+    const info = await cardsInfo(await anki('findCards', { query: `${scope}tag:Lecture::* -is:suspended` }, 20000));
+    const steps = await deckSteps(info), out = {};
+    for (const c of await buildCards(info, exAll || (await IDB.get('ex')) || {}, (r) => phaseOf(r, steps))) out[c.id] = c;
+    await IDB.set('lcache', out); LS.set('lcacheAt', Date.now());
+  } catch (e) { console.warn('could not save the lectures for offline', e); } finally { lcBusy = false; }
+}
 // or the day ends, through syncs too.
 async function studyLecture(k, btn) {
   const t = k.split('::')[0];
   if (cfg.demo || !hasSource()) { lecPick = null; setLecture(k); return; }
   btn.disabled = true; const label = btn.textContent; btn.textContent = 'Loading cards…';
   let added = [];
+  const have = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId)]);
   try {
+    if (!online && !onPhone()) throw new Error('offline');
     const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
-    const have = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId)]);
     const ids = (await anki('findCards', { query: `${scope}tag:${q('Lecture::' + k)} -is:suspended -is:buried` }, 10000)).filter((id) => !have.has(id));
     if (ids.length) {
       const info = await cardsInfo(ids);
@@ -2027,10 +2042,15 @@ async function studyLecture(k, btn) {
       added = await buildCards(info, ex, (c) => ({ ...phaseOf(c, steps), extra: day }));
     }
   } catch (e) {
-    console.warn('could not load the lecture', e);
-    btn.disabled = false; btn.textContent = label;
-    toast(onPhone() ? "Couldn't load that lecture" : "Can't reach Anki · showing what's due today");
-    lecPick = null; setLecture(k); return;
+    // offline: the copy of every lecture card kept on the phone (see cacheLectures); answers wait for Anki as usual
+    const lc = (await IDB.get('lcache')) || {}, day = ankiDay(), rank = (c) => (c.phase === 'new' ? 2 : c.phase === 'review' ? 1 : 0);
+    added = Object.values(lc).filter((c) => c.lec === k && !have.has(c.id)).sort((a, b) => rank(a) - rank(b)).map((c) => ({ ...c, extra: day }));
+    if (!added.length && !Object.keys(lc).length) {
+      console.warn('could not load the lecture', e);
+      btn.disabled = false; btn.textContent = label;
+      toast(onPhone() ? "Couldn't load that lecture" : "Can't reach Anki · showing what's due today");
+      lecPick = null; setLecture(k); return;
+    }
   }
   // after the lecture's cards that were already due today
   // the lecture's cards that were already due today stay too, even if a sync's smaller new-card share would
