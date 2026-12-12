@@ -832,6 +832,7 @@ function makeCard(c, isNext) {
   el.querySelector('.q').innerHTML = c.q;
   el.querySelector('.a').innerHTML = c.a;
   formatCode(el.querySelector('.body'), langOf(c), true);
+  Interact.gloss(el.querySelector('.q'), glOf(c));   // key words in the question can be tapped before you answer
   Interact.gloss(el.querySelector('.a'), glOf(c));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
@@ -967,7 +968,7 @@ function revealedUI(el, c) {
   el.querySelector('.rep').hidden = false;
   el.querySelector('.sus').hidden = false;
   el.querySelector('.edt').hidden = false;
-  if (el.querySelector('.a .gl, .a [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a highlighted word for a note'), 500); }
+  if (el.querySelector('.body .gl, .body [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a highlighted word for a note'), 500); }
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
@@ -988,6 +989,7 @@ function openExplain(c, auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
     recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
     formatCode(recap, lang, true);
+    Interact.gloss(recap.firstChild, glOf(c));
     Interact.gloss(recap.lastChild, glOf(c));
     wrapTables(recap);
   }
@@ -2553,7 +2555,7 @@ stage.addEventListener('pointerdown', (e) => {
   const body = curEl.querySelector('.body');
   drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
     body, img: curEl.classList.contains('revealed') ? e.target.closest('.body img') : null,
-    gl: curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null, samples: [[e.clientX, e.clientY, performance.now()]] };
+    gl: e.target.closest('.q .gl, .q [data-note]') || (curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null), samples: [[e.clientX, e.clientY, performance.now()]] };
   curEl.classList.remove('arrive');
   curEl.style.transition = 'none';
   // a finger on the card's haptic switch stays with it anyway; capturing it to the stage could stop the switch ticking

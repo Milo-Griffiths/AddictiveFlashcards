@@ -11,7 +11,7 @@
       data-val="expr" sets a <text> or element to expr's value. Expressions are evaluated here, never
       with eval: numbers, names, ( ), ~ ! and postfix ' (NOT), * / %, + -, << >>, < > <= >=, == !=,
       & ^ |, && ||, and c ? a : b. Inputs share a scope: the nearest [data-scope], else the <svg>.
-   3. Notes: <span data-note="…"> anywhere, or, on a card's answer, a list from
+   3. Notes: <span data-note="…"> anywhere, or, on a card's question and answer, a list from
       _flowcards_glosses.json ({noteId: [[text, note], …]}): the first occurrence of each text turns
       gold, and a tap shows its note in a small bubble. `backticks` in a note become code. */
 const Interact = (() => {
