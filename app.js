@@ -1948,7 +1948,10 @@ function openTopics() {
 let lecPick = null;   // the lecture chip you tapped, waiting for you to choose how to study it
 function drawReviewLectures() {
   const box = $('#lecList'), counts = {}, t = cfg.topic;
-  for (const c of deck) if (t && c.topic === t && c.lec) counts[c.lec] = (counts[c.lec] || 0) + 1;
+  // each card once (a card you're re-learning can be in the list twice), and not the ones a whole-lecture
+  // study added: those weren't due
+  const seenId = new Set();
+  for (const c of deck) if (t && c.topic === t && c.lec && !c.extra && !seenId.has(c.id)) { seenId.add(c.id); counts[c.lec] = (counts[c.lec] || 0) + 1; }
   const all = LS.get('rlecs', {});
   for (const k of Object.keys(all)) if (t && k.startsWith(t + '::') && all[k][0] && !(k in counts)) counts[k] = 0;
   const keys = Object.keys(counts).sort(byLec);
@@ -1972,7 +1975,7 @@ function drawReviewLectures() {
   // the two ways to study the lecture you tapped
   const k = lecPick, due = counts[k] || 0, a = all[k], go = document.createElement('div');
   go.className = 'lecgo';
-  const whole = a ? a[0] : 0, nw = a ? a[1] : 0;
+  const whole = a ? Math.max(a[0], due) : 0, nw = a ? a[1] : 0;   // (a count saved earlier can be behind)
   go.innerHTML = '<button type="button" class="primary"></button><button type="button" class="ghost"></button><p class="muted"></p>';
   const [bAll, bDue, note] = go.children;
   bAll.textContent = `Whole lecture${whole ? ` · ${whole}` : ''}`;
