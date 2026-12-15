@@ -340,8 +340,11 @@ const Interact = (() => {
   }
   // any touch outside the bubble closes it (a tap on another note opens that one instead)
   document.addEventListener('pointerdown', (e) => {
-    if (bub && !e.target.closest('#gloss') && e.target.closest('.gl,[data-note]') !== bubFor) hideNote();
+    if (bub && !e.target.closest('#gloss') && e.target.closest('.gl,[data-note]') !== bubFor) { hideNote(); closedBy = e; }
   }, true);
+  // the touch that just closed a note (so the card can treat it as "close the note", not "flip")
+  let closedBy = null;
+  const closedNote = (e) => closedBy === e;
   addEventListener('resize', () => hideNote());
   document.addEventListener('scroll', () => hideNote(), true);
 
@@ -369,5 +372,5 @@ const Interact = (() => {
   const firstStepper = (root) => [...(root ? root.querySelectorAll('svg, [data-steps]') : [])].find((el) => el.__st);
   const hasAny = (html) => /data-(step|steps|in|note)\b/.test(html || '');
 
-  return { setup, gloss, note, hideNote, toggle, go, zoomed, unzoom, zoomStep, firstStepper, hasAny, ev, compile, unscript, SUB, SUP };
+  return { setup, gloss, note, hideNote, closedNote, toggle, go, zoomed, unzoom, zoomStep, firstStepper, hasAny, ev, compile, unscript, SUB, SUP };
 })();
