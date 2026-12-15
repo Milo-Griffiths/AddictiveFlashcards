@@ -583,7 +583,7 @@ const Local = (() => {
   }
   const count = async () => { try { await load(); return col.cards.size; } catch { return 0; } };
 
-  return { call, merge, decks, removeDeck, count, load,
+  return { call, merge, decks, removeDeck, count, load, db: open,
     // for tests
     _: { outcomes, remember, retr, ivlOf, fuzz, label, render, renderTemplate, cloze, find: (q) => find(q), dayNo, dayStart, W, col: () => col } };
 })();

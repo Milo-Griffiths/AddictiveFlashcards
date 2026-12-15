@@ -107,6 +107,7 @@
           <p class="muted">Your decks and progress are saved on this phone, with no computer needed.</p>
           <div id="sDecks"></div>
           <button id="sImport" class="primary" type="button">Import a deck file</button>
+          <button id="sRestore" class="ghost" type="button" hidden>Restore a backup</button>
           <input id="sFile" type="file" hidden>
           <p class="muted fine">An Anki deck (.apkg or .colpkg), or a text or CSV file with a question and its answer on each line. You can download free decks from <a href="https://ankiweb.net/shared/decks" target="_blank" rel="noopener">AnkiWeb</a>.</p>
         </div>
@@ -215,6 +216,15 @@
           <button id="rTest" class="primary" type="button">Send a test</button>
           <button id="rOff" class="ghost" type="button">Turn off</button>
         </div>
+      </div>
+    </details>
+    <details class="grp" id="gBackup" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5"/><path d="M12 12v8M8.5 15.5 12 12l3.5 3.5"/></svg><span class="gt"><b>Back up your progress</b><small class="gsum" id="sumBackup"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <p id="bkMsg"></p>
+        <button id="bkMake" class="ghost" type="button">Make a backup</button>
+        <button id="bkRestore" class="ghost" type="button">Restore a backup</button>
+        <input id="bkFile" type="file" hidden>
       </div>
     </details>
     </div>
@@ -342,5 +352,6 @@
 <script src="search.js"></script>
 <script src="remind-text.js"></script>
 <script src="remind.js"></script>
+<script src="backup.js"></script>
 </body>
 </html>

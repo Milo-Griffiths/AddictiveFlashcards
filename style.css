@@ -223,9 +223,9 @@ body.demo #statsBtn { display: none; }
 .grp[open] > summary { border-bottom: 1px solid var(--line); }
 .gbody { display: grid; gap: 14px; padding: 14px; min-width: 0; }
 #sDemo { margin-top: 2px; }
-#rMsg { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.4; }
-#rMsg.err { color: var(--again); }
-#rMsg.ok { color: var(--good); }
+#rMsg, #bkMsg { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.4; }
+#rMsg.err, #bkMsg.err { color: var(--again); }
+#rMsg.ok, #bkMsg.ok { color: var(--good); }
 /* where the cards come from: Anki on a computer, or decks on this phone */
 #sSrc button { font-weight: 600; padding: 11px 4px; line-height: 1.2; }
 #sSrc button.on { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-rgb),.08); }
