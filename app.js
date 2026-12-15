@@ -4232,12 +4232,48 @@ function openSheet(msg, cls) {
   const m = $('#sMsg'); m.textContent = msg || ''; m.className = cls || '';
   shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
+  cardsDirty = false;
+  // nothing set up yet, or something to fix: open "Your cards"; otherwise every group starts closed
+  for (const g of document.querySelectorAll('#sGroups .grp')) g.open = g.id === 'gCards' && (!hasSource() || cls === 'err' || (onPhone() && !phoneCards && !cfg.demo));
   $('#sheet').hidden = false;
+  $('#sheet .panel').scrollTop = 0;
   readSpeedUI();   // again, now Settings is showing, so the sample plays
   syncSourceUI();
-  if (hasSource() && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); }).catch(() => {});
+  sumUI();
+  if (hasSource() && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); sumUI(); }).catch(() => {});
 }
-function closeSheet() { $('#sheet').hidden = true; }
+// Every setting saves the moment it changes. The ones that change which cards you get (deck, daily
+// numbers, the Anki address) fetch the day's cards again when Settings closes.
+let cardsDirty = false;
+function closeSheet() {
+  $('#sheet').hidden = true;
+  if (readEx) readEx.stop();
+  if (cardsDirty) { cardsDirty = false; if (hasSource() && !cfg.demo && !syncing) sync(true, true); }
+}
+// the one line under each group's name, saying how it's set
+const THEME_NAMES = { lcd: 'LCD' };
+function sumUI() {
+  const on = (b) => (b ? 'on' : 'off'), deckName = cfg.deck ? cfg.deck.split('::').pop() : 'all decks';
+  const phoneN = document.querySelectorAll('#sDecks .pdeck').length;
+  $('#sumCards').textContent = cfg.demo ? 'Demo deck (your own cards are safe)'
+    : onPhone() ? (phoneN ? `On this phone · ${cfg.deck ? deckName : phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
+    : cfg.url ? `Anki on your computer · ${deckName}` : 'Not set up yet';
+  $('#sumDaily').textContent = `${cfg.newLimit} new · up to ${cfg.revLimit} reviews`;
+  $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
+  const t = cfg.theme && THEMES[cfg.theme] ? cfg.theme : 'classic';
+  $('#sumLook').textContent = THEME_NAMES[t] || t[0].toUpperCase() + t.slice(1);
+  $('#sumFeel').textContent = `Sound ${on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
+  if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
+}
+for (const ev of ['change', 'input']) $('#sheet .panel').addEventListener(ev, () => setTimeout(sumUI));
+$('#sheet .panel').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(sumUI); });
+// one group open at a time (also where <details name> isn't supported), and it scrolls into view
+for (const g of document.querySelectorAll('#sGroups .grp')) g.addEventListener('toggle', () => {
+  if (g.id === 'gEx') readSpeedUI();
+  if (!g.open) return;
+  for (const o of document.querySelectorAll('#sGroups .grp')) if (o !== g && o.open) o.open = false;
+  if (!$('#sheet').hidden) { SFX.pick(); setTimeout(() => g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); }
+});
 $('#gear').onclick = () => openSheet();
 $('#status').onclick = () => { Load.asked = true; sync(true, true); };
 $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
@@ -4261,7 +4297,7 @@ function readSpeedUI() {
   const row = $('#sReadRow'), v = Read.speedOf(cfg.readSpeed);
   row.hidden = !Read.hasReadings();
   $('#sReadSp').value = v; $('#sReadVal').textContent = readVal(v);
-  if (row.hidden || $('#sheet').hidden) { if (readEx) readEx.stop(); return; }
+  if (row.hidden || $('#sheet').hidden || !$('#gEx').open) { if (readEx) readEx.stop(); return; }
   if (!readEx) readEx = Read.sample($('#sReadEx'));
   readEx.restart();
 }
@@ -4285,41 +4321,44 @@ function applyTheme(t) {
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
+  if (document.body && !$('#sheet').hidden) sumUI();
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
+// deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
+const numIn = (el, min, max, dflt) => { const v = Math.round(+el.value); return Number.isFinite(v) && el.value !== '' ? Math.min(max, Math.max(min, v)) : dflt; };
+function cardsChanged() {
+  const next = { deck: $('#sDeck').value, newLimit: numIn($('#sNew'), 0, 9999, cfg.newLimit), revLimit: numIn($('#sRev'), 1, 99999, cfg.revLimit) };
+  if (next.deck === cfg.deck && next.newLimit === cfg.newLimit && next.revLimit === cfg.revLimit) return;
+  Object.assign(cfg, next); saveCfg(); cardsDirty = true; shareUI();
+}
+$('#sDeck').onchange = () => { cardsChanged(); SFX.pick(); };
+for (const id of ['#sNew', '#sRev']) { $(id).oninput = cardsChanged; $(id).onchange = () => { cardsChanged(); const el = $(id); el.value = id === '#sNew' ? cfg.newLimit : cfg.revLimit; }; }
+// the Anki address and password save as you type; Connect checks them and loads the cards straight away
+$('#sUrl').oninput = $('#sKey').oninput = () => { cfg.url = $('#sUrl').value.trim(); cfg.key = $('#sKey').value.trim(); saveCfg(); cardsDirty = true; };
 $('#sSave').onclick = async () => {
-  if (onPhone()) {   // decks on this phone: nothing to connect to, just pick up the new deck and limits
-    Object.assign(cfg, { deck: $('#sDeck').value, newLimit: Math.max(0, +$('#sNew').value || 0), revLimit: Math.max(1, +$('#sRev').value || 300) });
-    if (cfg.demo) await exitDemo(true);
-    saveCfg();
-    if (!phoneCards) { const m = $('#sMsg'); m.className = 'err'; m.textContent = 'Import a deck file first.'; return; }
-    closeSheet(); await sync(true, true);
-    return;
-  }
   const url = $('#sUrl').value.trim();
-  const deckChanged = cfg.deck !== $('#sDeck').value || cfg.newLimit !== Math.max(0, +$('#sNew').value || 0);
-  Object.assign(cfg, {
-    url, key: $('#sKey').value.trim(), deck: $('#sDeck').value,
-    newLimit: Math.max(0, +$('#sNew').value || 0), revLimit: Math.max(1, +$('#sRev').value || 300),
-  });
+  Object.assign(cfg, { url, key: $('#sKey').value.trim() });
+  cardsChanged();
   if (cfg.demo) await exitDemo(true);
   saveCfg();                         // settings are always saved, even offline
-  const m = $('#sMsg'); m.className = ''; m.textContent = 'Connecting…';
+  const m = $('#sMsg'); m.className = ''; m.textContent = url ? 'Connecting…' : '';
+  if (!url) { m.className = 'err'; m.textContent = "Type your computer's Anki address first."; return; }
   try {
     const v = await anki('version', {}, 5000);
     m.className = 'ok'; m.textContent = `Connected (AnkiConnect v${v}). Loading cards…`;
+    cardsDirty = false;
     await sync(true, true);
     closeSheet();
   } catch (e) {
     m.className = 'err';
-    m.textContent = 'Saved. ' + (location.protocol === 'https:' && url.startsWith('http:') && !/localhost|127\.0\.0\.1/.test(url)
-      ? 'iOS blocks plain http from an https page. Use an https URL (e.g. Tailscale Serve).'
+    m.textContent = 'Saved, but ' + (location.protocol === 'https:' && url.startsWith('http:') && !/localhost|127\.0\.0\.1/.test(url)
+      ? 'iPhones block plain http addresses here. Use an https one (for example from Tailscale Serve).'
       : /localhost|127\.0\.0\.1/.test(url) && MOBILE
-      ? 'localhost means this phone, not your Mac. Use your Tailscale https://….ts.net address.'
-      : `Can't reach Anki right now${deckChanged ? '' : ''} — you can keep reviewing cached cards; answers sync when it's back.`);
+      ? 'localhost means this phone, not your computer. Use your Tailscale https://….ts.net address.'
+      : "Anki can't be reached right now. You can keep studying the cards already here; answers are sent when it's back.");
   }
 };
 $('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());
@@ -4333,7 +4372,7 @@ function syncSourceUI() {
   const phone = onPhone();
   for (const b of $('#sSrc').children) { const on = b.dataset.src === cfg.source; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
   $('#sPhone').hidden = !phone; $('#sAnki').hidden = phone; $('#sWebRow').hidden = phone;
-  $('#sSave').textContent = phone ? 'Save' : 'Save & sync';
+  $('#sSave').textContent = 'Connect';
   if (phone) drawPhoneDecks();
   shareUI();
 }
@@ -4492,11 +4531,11 @@ async function exitDemo(fromSettings) {
   await loadSaved();
   releaseAhead();
   render(true); showCombo(); updateUndo(); setStatus(); haptic(1);
-  if (fromSettings === true) return;   // Save & sync carries on from here with the new settings
+  if (fromSettings === true) return;   // Connect carries on from here with the new settings
   closeSheet();
   if (onPhone() && !phoneCards) openSheet('Import a deck to start studying on this phone.');
   else if (hasSource()) sync(true, true);
-  else openSheet('Point this at your AnkiConnect to load your own deck.');
+  else openSheet('Connect to Anki on your computer to load your own deck.');
 }
 $('#demoExit').onclick = () => exitDemo();
 $('#refresh').onclick = () => practice ? startPractice(practice.topics)
@@ -4561,7 +4600,7 @@ const DEMO = [
       cfg.url = 'http://localhost:8765';
       try { await anki('version', {}, 2500); saveCfg(); return sync(true, true); } catch { cfg.url = ''; }
     }
-    return openSheet('Point this at your AnkiConnect, or try the demo.');
+    return openSheet('Connect to Anki on your computer, or try the demo deck.');
   }
   sync(true, true);
 })();

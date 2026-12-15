@@ -38,34 +38,34 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
 
   await t.test('hidden when none of your cards has a reading', async () => {
     const { page, errors } = await fresh();
-    await page.evaluate(() => { rdAll = {}; deck = []; ahead = []; openSheet(); });
+    await page.evaluate(() => { rdAll = {}; deck = []; ahead = []; openSheet(); $('#gEx').open = true; });
     assert.equal(await page.isHidden('#sReadRow'), true);
     assert.deepEqual(errors, []);
   });
 
   await t.test('shown once the readings file has one, and hidden again if it goes', async () => {
     const { page } = await fresh();
-    await page.evaluate(() => { deck = []; ahead = []; rdAll = { 42: [{ s: 'a', p: [['x', 'x']] }] }; openSheet(); });
+    await page.evaluate(() => { deck = []; ahead = []; rdAll = { 42: [{ s: 'a', p: [['x', 'x']] }] }; openSheet(); $('#gEx').open = true; });
     assert.equal(await page.isVisible('#sReadRow'), true);
-    await page.evaluate(() => { closeSheet(); rdAll = {}; openSheet(); });
+    await page.evaluate(() => { closeSheet(); rdAll = {}; openSheet(); $('#gEx').open = true; });
     assert.equal(await page.isHidden('#sReadRow'), true);
   });
 
   await t.test('shown in the demo deck, whose maths card has a reading', async () => {
     const { page } = await fresh();
-    await page.evaluate(() => { rdAll = {}; startDemo(); openSheet(); });
+    await page.evaluate(() => { rdAll = {}; startDemo(); openSheet(); $('#gEx').open = true; });
     assert.equal(await page.isVisible('#sReadRow'), true);
   });
 
   await t.test('an automatic reading alone does not count', async () => {
     const { page } = await fresh();
-    await page.evaluate(() => { rdAll = {}; ahead = []; deck = [{ id: 1, note: 1, topic: 'Maths', q: '∀x ∈ ℕ. x ≥ 0?', a: 'Yes', next: [] }]; openSheet(); });
+    await page.evaluate(() => { rdAll = {}; ahead = []; deck = [{ id: 1, note: 1, topic: 'Maths', q: '∀x ∈ ℕ. x ≥ 0?', a: 'Yes', next: [] }]; openSheet(); $('#gEx').open = true; });
     assert.equal(await page.isHidden('#sReadRow'), true);
   });
 
   await t.test('moving the slider saves the speed, and it is still set after a reload', async () => {
     const { page } = await fresh();
-    await page.evaluate(() => { startDemo(); openSheet(); });
+    await page.evaluate(() => { startDemo(); openSheet(); $('#gEx').open = true; });
     assert.equal(await page.inputValue('#sReadSp'), '1');
     assert.equal(await page.textContent('#sReadVal'), 'Normal');
     await page.fill('#sReadSp', '1.5');
@@ -74,14 +74,14 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
     assert.equal(await page.evaluate(() => LS.get('cfg', {}).readSpeed), 1.5);
     await page.reload();
     await page.waitForFunction(() => typeof Read !== 'undefined');
-    await page.evaluate(() => { startDemo(); openSheet(); });
+    await page.evaluate(() => { startDemo(); openSheet(); $('#gEx').open = true; });
     assert.equal(await page.inputValue('#sReadSp'), '1.5');
     assert.equal(await page.textContent('#sReadVal'), '1.5×');
   });
 
   await t.test('a speed saved by the old four-choice setting shows on the slider', async () => {
     const { page } = await fresh();
-    await page.evaluate(() => { startDemo(); cfg.readSpeed = 'faster'; openSheet(); });
+    await page.evaluate(() => { startDemo(); cfg.readSpeed = 'faster'; openSheet(); $('#gEx').open = true; });
     assert.equal(await page.inputValue('#sReadSp'), '2');
     assert.equal(await page.textContent('#sReadVal'), '2.0×');
   });
@@ -104,8 +104,8 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
 
   await t.test('Settings plays a sample formula at the chosen speed, and it restarts when the slider moves', async () => {
     const { page, errors } = await fresh();
-    await page.evaluate(() => { startDemo(); openSheet(); });
-    assert.equal(await page.isVisible('#sReadEx .kf'), true);
+    await page.evaluate(() => { startDemo(); openSheet(); $('#gEx').open = true; });
+    await page.waitForSelector('#sReadEx .kf', { state: 'visible' });
     assert.equal(await page.textContent('#sReadEx .kf'), 'P(A | B)');
     // first phrase "the chance": 10 characters, so 1150 ms at normal speed
     const normal = await sampleStepMs(page);
@@ -121,7 +121,7 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
 
   await t.test('the sample stops once Settings closes', async () => {
     const { page } = await fresh();
-    await page.evaluate(() => { startDemo(); openSheet(); });
+    await page.evaluate(() => { startDemo(); openSheet(); $('#gEx').open = true; });
     await page.waitForSelector('#sReadEx .kw.on');
     await page.evaluate(() => closeSheet());
     const moved = await page.evaluate(async () => {
