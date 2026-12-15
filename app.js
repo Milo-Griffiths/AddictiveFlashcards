@@ -3589,7 +3589,9 @@ const FX = (() => {
   size(); addEventListener('resize', size);
   const PAL = ['#ffc94d', '#ff8a4d', '#ff5c7a', '#ff7ad9', '#5cc8ff', '#57e39b', '#ffffff'];
   const pick = (a) => a[(Math.random() * a.length) | 0];
-  const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  // The canvas covers the whole screen, the iOS status bar's edge included, so it's hidden while nothing is drawn:
+  // iOS 26+ colours the status bar from the fixed element at the top of the page, and an empty canvas isn't one.
+  const kick = () => { if (!raf) { cv.style.visibility = 'visible'; raf = requestAnimationFrame(tick); } };
   const add = (p, force) => { if (P.length < 1600 || force) P.push(Object.assign({ rot: 0, vr: 0, glow: true, kind: 'dot', drag: 0.94, g: 0.18, f: 0 }, p)); kick(); };
   // an effect drawn straight onto the canvas each frame (lightning, light rays, aurora curtains…): draw(k 0..1, seconds)
   const effect = (dur, draw, delay = 0) => { E.push({ t: -delay, dur, draw }); kick(); };
@@ -3661,7 +3663,7 @@ const FX = (() => {
     }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     raf = P.length || waves.length || E.length ? requestAnimationFrame(tick) : 0;
-    if (!raf) cx.clearRect(0, 0, W, H);
+    if (!raf) { cx.clearRect(0, 0, W, H); cv.style.visibility = 'hidden'; }
   }
   return {
     add, effect, ctx: cx,   // for the per-theme answer animations (answer.js)
