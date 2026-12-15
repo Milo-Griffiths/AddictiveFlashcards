@@ -1182,6 +1182,16 @@ function revealedUI(el, c) {
   fit(el);   // last, so it measures the space left once the Explain button is showing
 }
 
+// A tap that just misses a note in the question (between its wrapped lines, or a few px off) still opens it,
+// so a fat-finger miss doesn't flip the card and show the answer
+function nearNote(q, e, pad = 10) {
+  if (!q) return null;
+  for (const g of q.querySelectorAll('.gl, [data-note]'))
+    for (const r of g.getClientRects())
+      if (e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad) return g;
+  return null;
+}
+
 // Lines written as "- one<br>- two" become a real list: left-aligned, with each wrapped line hanging under its
 // own bullet, instead of a centred block where a wrapped formula looks like a new item. Only lines at the top
 // level of the card count (code keeps its own <br>s), and only runs of two or more "- " lines.
@@ -2941,7 +2951,8 @@ stage.addEventListener('pointerdown', (e) => {
   const body = curEl.querySelector('.body');
   drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
     body, img: curEl.classList.contains('revealed') ? e.target.closest('.body img') : null,
-    gl: e.target.closest('.q .gl, .q [data-note]') || (curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null), samples: [[e.clientX, e.clientY, performance.now()]] };
+    gl: e.target.closest('.q .gl, .q [data-note]') || nearNote(curEl.querySelector('.q'), e) || (curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null),
+    noteClosed: Interact.closedNote(e), samples: [[e.clientX, e.clientY, performance.now()]] };
   curEl.classList.remove('arrive');
   curEl.style.transition = 'none';
   // a finger on the card's haptic switch stays with it anyway; capturing it to the stage could stop the switch ticking
@@ -3011,6 +3022,7 @@ const endDrag = (e) => {
     if (performance.now() - d.t0 < 400) {
       if (d.gl) { reset(); return Interact.note(d.gl); }                     // an underlined part: show its note
       if (d.img) { reset(); return Zoom.open(d.img); }
+      if (d.noteClosed) return reset();                                     // this tap only closed a note: don't flip
       reveal();
     }   // a revealed card's image: enlarge it
     return reset();
@@ -3790,7 +3802,9 @@ const FX = (() => {
   size(); addEventListener('resize', size);
   const PAL = ['#ffc94d', '#ff8a4d', '#ff5c7a', '#ff7ad9', '#5cc8ff', '#57e39b', '#ffffff'];
   const pick = (a) => a[(Math.random() * a.length) | 0];
-  const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  // The canvas covers the whole screen, the iOS status bar's edge included, so it's hidden while nothing is drawn:
+  // iOS 26+ colours the status bar from the fixed element at the top of the page, and an empty canvas isn't one.
+  const kick = () => { if (!raf) { cv.style.visibility = 'visible'; raf = requestAnimationFrame(tick); } };
   const add = (p, force) => { if (P.length < 1600 || force) P.push(Object.assign({ rot: 0, vr: 0, glow: true, kind: 'dot', drag: 0.94, g: 0.18, f: 0 }, p)); kick(); };
   // an effect drawn straight onto the canvas each frame (lightning, light rays, aurora curtains…): draw(k 0..1, seconds)
   const effect = (dur, draw, delay = 0) => { E.push({ t: -delay, dur, draw }); kick(); };
@@ -3862,7 +3876,7 @@ const FX = (() => {
     }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     raf = P.length || waves.length || E.length ? requestAnimationFrame(tick) : 0;
-    if (!raf) cx.clearRect(0, 0, W, H);
+    if (!raf) { cx.clearRect(0, 0, W, H); cv.style.visibility = 'hidden'; }
   }
   return {
     add, effect, ctx: cx,   // for the per-theme answer animations (answer.js)
