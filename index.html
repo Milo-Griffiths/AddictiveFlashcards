@@ -8,9 +8,11 @@
 <meta name="theme-color" content="#0a0a0d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<!-- "black-translucent": the page runs up under the status bar, so the app paints that strip itself (#top::before)
-     and it follows the theme at once; iOS ignores live changes to theme-color in Home Screen apps. -->
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- No apple-mobile-web-app-status-bar-style. With "black-translucent", iOS 26+ Home Screen apps draw a blur over the
+     top of the page and lay it out a status bar short, which leaves a bare strip at the bottom. Without it, iOS paints
+     the status bar itself in the colour of the solid, full-width fixed header at the top (#top), so it still follows
+     the theme. iOS reads this tag only when the app is added to the Home Screen: installs made with the old tag keep
+     it (#top::before still paints their strip) until the icon is removed and added again. -->
 <meta name="apple-mobile-web-app-title" content="Flow">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/card-180.png">
