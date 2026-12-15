@@ -806,6 +806,8 @@ html .themes button[aria-checked=true] .sw::after {
 }
 html .themes button:active .sw { transform: scale(.95); }
 html[data-theme=chalk] .themes button { font-weight: 500 !important; }
+/* 320px phones: the swatch columns are ~55px, so long names (Letterpress, bold when picked) get a size smaller to keep clear of their neighbours */
+@media (max-width: 359px) { html .themes button { font-size: 11px !important; } }
 
 /* ---------- card images: Anki diagrams are mostly black on white, so seat them in each theme ---------- */
 /* light themes: print the picture onto the card (white turns into the card's own paper) */

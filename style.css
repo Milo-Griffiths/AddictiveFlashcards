@@ -1039,8 +1039,12 @@ svg .if { transition: opacity .18s; }
 #combo[data-heat=legend] { color: #fff; }
 
 /* ---------- Settings → Look: a tiny card in each theme's own colours ---------- */
-.themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; }
-.themes button { display: grid; gap: 6px; justify-items: center; padding: 0; font-size: 12px; color: var(--dim); }
+.themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 10px; }
+/* minmax(0, 1fr), not 1fr: a plain 1fr column can't get narrower than its longest label, so on a 320px phone
+   "Letterpress" (and "Blueprint") widened their whole column and every swatch in it grew taller too.
+   Columns are now always equal; a long label just runs a little past its column, centred under its swatch. */
+.themes button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: center; min-width: 0; padding: 0; font-size: 12px; color: var(--dim); }
+.themes button span { width: max-content; white-space: nowrap; }
 .themes .sw { position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden;
   background: var(--s-bg); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s, transform .15s; }
 .themes .sw b { position: absolute; inset: 18% 14% 12%; background: var(--s-card); border: var(--s-bd); border-radius: var(--s-r); box-shadow: var(--s-sh, none); }
