@@ -318,7 +318,7 @@ const Interact = (() => {
     bub.id = 'gloss'; bub.setAttribute('role', 'status');
     // take the colour of what it's on (Cork notes come in four paper colours)
     const toned = t.closest('[data-tone]'); if (toned) bub.dataset.tone = toned.dataset.tone;
-    bub.innerHTML = esc(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+    bub.innerHTML = esc(plainStr(text)).replace(/`([^`]+)`/g, '<code>$1</code>');
     document.body.appendChild(bub);
     bubFor = t; bub.__group = group;
     // above the word if there's room, else below; kept on screen
@@ -372,5 +372,30 @@ const Interact = (() => {
   const firstStepper = (root) => [...(root ? root.querySelectorAll('svg, [data-steps]') : [])].find((el) => el.__st);
   const hasAny = (html) => /data-(step|steps|in|note)\b/.test(html || '');
 
-  return { setup, gloss, note, hideNote, closedNote, toggle, go, zoomed, unzoom, zoomStep, firstStepper, hasAny, ev, compile, unscript, SUB, SUP };
+  /* ---------- no emoji ---------- */
+  // Cards are text, never emoji. Real emoji (🔥, ✅) are swapped for a plain symbol or dropped, and symbols an
+  // iPhone draws as an emoji picture when the theme's font doesn't have them (↔ in Cork's handwriting, ▶, ✔, ™)
+  // get the text-style selector U+FE0E, which makes them plain text in the theme's ink. Runs last, on what's
+  // shown only, so Anki's text, key-word matching and formula layout never see it.
+  const SWAP = { '✅': '✓', '☑': '✓', '✔': '✓', '✖': '×', '❌': '✗', '❎': '✗', '⭐': '★', '🌟': '★', '❗': '!', '❕': '!', '❓': '?', '❔': '?',
+    '➕': '+', '➖': '−', '➗': '÷', '👉': '→', '👈': '←', '👆': '↑', '👇': '↓', '⬅': '←', '➡': '→', '⬆': '↑', '⬇': '↓', '↔': '↔', '↕': '↕',
+    '🔁': '↻', '🔄': '↻', '▶': '▸', '◀': '◂', '⏩': '»', '⏪': '«', '💯': '100', '🆗': 'OK', '🆕': 'new', '🔝': 'top' };
+  const MOD = /[\uFE0F\u20E3\u200D\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu;
+  const EMOJI = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:[\u{1F3FB}-\u{1F3FF}]|\uFE0F|[\u{E0020}-\u{E007F}]|\u200D\p{Extended_Pictographic}\uFE0F?)*|\p{Regional_Indicator}{2}/gu;
+  const MAYBE = /[\u00a9\u00ae\u203c-\u3299\u{1F000}-\u{1FFFF}\uFE0F]/u;
+  function plainStr(s) {
+    if (!s || !MAYBE.test(s)) return s;
+    return s.replace(/([0-9#*])\uFE0F?\u20E3/g, '$1')
+      .replace(EMOJI, (m) => SWAP[[...m.replace(MOD, '')][0]] ?? '')
+      .replace(/\uFE0F/g, '')
+      .replace(/(\p{Extended_Pictographic})(?!\uFE0E)/gu, '$1\uFE0E');
+  }
+  function plain(root) {
+    if (!root) return root;
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (tw.nextNode()) { const n = tw.currentNode, t = plainStr(n.data); if (t !== n.data && !n.parentElement.closest('[contenteditable],textarea')) n.data = t; }
+    return root;
+  }
+
+  return { setup, gloss, note, hideNote, closedNote, toggle, go, zoomed, unzoom, zoomStep, firstStepper, hasAny, ev, compile, unscript, SUB, SUP, plain, plainStr };
 })();

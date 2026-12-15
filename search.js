@@ -110,6 +110,7 @@ const Search = (() => {
             <b>${mark(snippet(r.q, words, 160), words)}</b><small>${mark(sub, words)}</small></button>`;
         }).join('')
       : `<p class="snone">No cards match “${esc(raw)}”</p>`);
+    Interact.plain(list);
     list._hits = shown.map((h) => h[1]);
     if (hits.length !== lastCount) { if (lastCount !== -1 || hits.length) SFX.cell(hits.length ? 3 : 0); lastCount = hits.length; }
   }

@@ -63,7 +63,7 @@ To add more decks, tap ⚙︎ → **Import another deck**. Importing a newer cop
 
 ### Sharing a deck
 
-Settings → pick a deck under **Deck** → **Share “…”**. Flow packs that deck's cards, explanations, key-word notes and pictures into one Anki file (.apkg); then tap **Send “….apkg”** to open the share sheet (on a computer it downloads instead). Your schedule, answers, stats and reports stay with you: in the file every card is new. Suspended cards are left out.
+Settings → **Your cards** → pick a deck under **Which deck** → **Share “…”**. Flow packs that deck's cards, explanations, key-word notes and pictures into one Anki file (.apkg); then tap **Send “….apkg”** to open the share sheet (on a computer it downloads instead). Your schedule, answers, stats and reports stay with you: in the file every card is new. Suspended cards are left out.
 
 Your friend saves the file, opens Flow, and taps ⚙︎ → **On this phone** → **Import a deck file**. It also imports into Anki itself. Each card is sent as it looks in Flow (its question and its answer), so it works whatever note type it came from. If you edit the deck and share it again, importing the new file updates the text of the cards your friend already has and keeps their progress.
 
@@ -89,7 +89,7 @@ Pick whichever fits how you want to review.
 
 #### A. On the same computer as Anki (simplest)
 
-Open the hosted app in your browser, then open settings (⚙︎) and set **AnkiConnect URL** to `http://localhost:8765`. Choose **Save & sync**.
+Open the hosted app in your browser, then open settings (⚙︎), tap **Your cards** and set **Your computer's Anki address** to `http://localhost:8765`. Choose **Connect**.
 
 Most browsers allow an https page to talk to `localhost`. Some ask you to allow access to devices on your local network, which you should allow. If it still says it can't reach Anki, use option B, which always works.
 
@@ -106,7 +106,7 @@ The app is plain HTML, CSS and JavaScript with no build step, so any static file
 
    On Windows, use `py -m http.server 8000`, or `python -m http.server 8000` (get Python from [python.org](https://www.python.org) or the Microsoft Store). With Node.js installed, `npx serve -l 8000` also works.
 3. Add `"http://localhost:8000"` to `webCorsOriginList` (step 1) and restart Anki.
-4. Open <http://localhost:8000> and set the AnkiConnect URL to `http://localhost:8765`.
+4. Open <http://localhost:8000> and set the Anki address (Settings → Your cards) to `http://localhost:8765`.
 
 #### C. On a phone, tablet or another computer (via Tailscale)
 
@@ -123,7 +123,7 @@ The hosted app uses HTTPS, so phones won't let it call a plain `http://192.168�
    | Linux | `sudo tailscale serve --bg 8765` |
 
    It prints an address like `https://my-computer.tailXXXX.ts.net`. That address only works for devices on your Tailscale account.
-4. On the phone, open the app, go to settings (⚙︎), paste that address as the **AnkiConnect URL**, and choose **Save & sync**.
+4. On the phone, open the app, go to settings (⚙︎) → **Your cards**, paste that address as **Your computer's Anki address**, and choose **Connect**.
 
 To stop sharing later, run `tailscale serve --https=443 off` (or `tailscale serve reset`).
 
@@ -143,26 +143,22 @@ Installed, it opens full-screen and keeps working offline.
 
 ## Settings
 
-| Setting | What it does |
+Settings is a short list of groups. Each shows one line saying how it's set; tap it to open it (one at a time). Every change saves straight away, and anything that changes which cards you get (deck, daily numbers, the Anki address) fetches the day's cards again when you close Settings.
+
+| Group | What's in it |
 |---|---|
-| Anki on a computer / On this phone | Where your cards come from: Anki desktop through AnkiConnect, or decks imported on this phone (see above). Switching keeps each one's cards and progress separate. |
-| Import a deck file | (On this phone.) Adds an Anki `.apkg` / `.colpkg` deck, or a text / CSV list. Remove (tap twice) deletes a deck and its progress. |
-| AnkiConnect URL / API key | Where your Anki is (see step 2). The key is only needed if you set `apiKey` in AnkiConnect. |
-| Deck | Review one deck, or all decks. |
-| New cards / Review cap | Upper limits for the day. With Anki, its own daily limits from your deck options also apply. On the phone, these are the limits. |
-| Look | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
-| Sync Anki to AnkiWeb after reviews | After sending answers, ask Anki desktop to sync with AnkiWeb so your other devices see them. |
-| Sound / Haptics | Haptics need Android, or iOS 18+. On iPhone, sound follows the silent switch. |
-| Show the explanation automatically | After Hard or Again (default), after Again only, or never. |
-| Not if I already opened it on that card | On by default. If you opened the explanation yourself before grading, it won't pop up again. |
-| Daily goal | Finish today's cards (default), or a number of reviews. Reaching a number gets a small celebration, and reminders say how far off it you are. |
-| Remind me at / And again at | When the daily reminder comes (see below). |
+| **Your cards** | Where your cards come from: **Anki on a computer** (through AnkiConnect) or **On this phone** (decks imported on the phone, see above; switching keeps each one's cards and progress separate). For Anki: **Your computer's Anki address** (see step 2), a **Password** (only if you set `apiKey` in AnkiConnect) and **Connect**, which checks the address and loads your cards. For the phone: **Import a deck file** (an Anki `.apkg` / `.colpkg`, or a text / CSV list; Remove, tapped twice, deletes a deck and its progress). Then **Which deck** (one, or all), **Share this deck**, and **Back up to AnkiWeb after studying** (asks Anki desktop to sync with AnkiWeb after your answers are sent). |
+| **Cards each day** | **New cards a day** and **Most reviews a day**: upper limits for the day. With Anki, its own daily limits from your deck options also apply; on the phone these are the limits. **Mix topics in new cards** deals new cards round-robin across topics. |
+| **Explanations** | **Show the explanation by itself** after Hard or Again (default), after Again only, or never. **Not if I already read it for that card** (on by default). The **"In words" reading speed** slider shows once one of your cards has a written reading. |
+| **Look** | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
+| **Sound and vibration** | Sound (on iPhone it follows the silent switch), Vibration and how strong (needs Android, or iOS 18+), and **Celebrate streaks** (the milestone effects). |
+| **Daily goal and reminders** | Daily goal: finish today's cards (default), or a number of reviews. Reaching a number gets a small celebration, and reminders say how far off it you are. **Remind me at / And again at**: when the daily reminder comes (see below). |
 
 ## Daily reminders
 
 A notification at the time you choose, written on the phone from what it knows about today: how many cards are due, roughly how long they'll take, your day streak, and the nearest learn-by date. Once today's goal is done, that day's reminders are skipped. The Home Screen icon also shows how many cards are left today.
 
-On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. Then **Settings → Daily goal & reminders → Turn on reminders**, and allow notifications. **Send a test** checks it works. That's all a phone needs, so it works the same for anyone using your copy of Flow.
+On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. Then **Settings → Daily goal and reminders → Turn on reminders**, and allow notifications. **Send a test** checks it works. That's all a phone needs, so it works the same for anyone using your copy of Flow.
 
 ### The reminder server (once, for whoever hosts Flow)
 
@@ -181,6 +177,8 @@ If you host Flow somewhere other than `milo-griffiths.github.io`, set `ALLOWED_O
 Open the app once while Anki is reachable, and it downloads the whole day's cards, including learning cards due later. After that you can review with the computer closed. Cards you get wrong, and new or learning cards, come back after their real Anki step delay (from your deck options, e.g. 1 min then 10 min). If nothing else is left, they can come up to 20 minutes early, like Anki's "learn ahead". Answers wait on the device and are sent the next time Anki can be reached. Anki schedules them as of that moment, so intervals can be off by about a day.
 
 Each sync also downloads **the next 6 days**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with learn-by pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study for a week without reaching the computer. The "All caught up" screen says how many cards are ready for tomorrow.
+
+Syncing is quick: the requests go to Anki together (a sync is a couple of round trips, not dozens), pictures are kept on the phone and only new ones are downloaded, and cards already downloaded that day are only downloaded again if Anki says the card, its note or its note type changed. Pictures that came from the phone are checked against Anki in the background after a sync, so a picture changed in Anki still shows up.
 
 **Offline repeats.** If you answer a card offline and Anki said it would come back within the week (e.g. Good → 3 days), the app shows it again on that day, marked *offline repeat*. Only a card's first answer is sent to Anki. AnkiConnect stamps every answer with the moment it arrives, so sending two answers for one card at once would wreck its schedule. Repeat answers count in your streak and stats but stay on the device. The next successful sync replaces everything downloaded ahead with Anki's real schedule. After a week away, a few cards may come back slightly early, because Anki didn't see their repeat.
 

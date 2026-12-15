@@ -177,7 +177,7 @@ const Read = (() => {
     const body = $('#exBody');
     body.innerHTML = '';
     box = build(lines);
-    body.appendChild(box);
+    body.appendChild(Interact.plain(box));
     go(-1);
     ex.hidden = false; $('#exPanel').scrollTop = 0;
     haptic(1); if (!wasOpen) SFX.open();
@@ -220,7 +220,7 @@ const Read = (() => {
     };
     const restart = () => { stopS(); show(-1); if (!gone()) t = setTimeout(step, 350); };
     show(-1);
-    return { restart, stop: stopS, get step() { return i; } };
+    return { restart, stop: stopS, get step() { return i; }, get running() { return !!t; } };
   }
   return { open, stop, toggle, linesFor, dur, speedOf, hasReadings, sample, SPEEDS, MIN, MAX, get on() { return !!box; } };
 })();

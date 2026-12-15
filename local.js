@@ -381,7 +381,7 @@ const Local = (() => {
         };
       });
     },
-    notesInfo: ({ notes }) => (notes || []).map((id) => {
+    notesInfo: ({ notes, query }) => (notes || (query != null ? [...new Set(find(query).map((id) => col.cards.get(id).nid))] : [])).map((id) => {
       const n = col.notes.get(+id); if (!n) return {};
       const m = col.models[n.mid] || { flds: [] }, fields = {};
       m.flds.forEach((f, i) => { fields[f] = { value: n.flds[i] || '', order: i }; });

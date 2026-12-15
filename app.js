@@ -170,6 +170,44 @@ async function anki(action, params = {}, timeout = 8000) {
   } finally { clearTimeout(tm); }
 }
 
+// Every request to Anki costs a round trip (a phone on 4G reaching a Mac over Tailscale: ~100-200 ms), and Anki
+// answers one request at a time anyway. So requests made in the same moment go to Anki together as one `multi`
+// (ak), and while a sync downloads the day's cards the same search is asked only once (akMemo). A whole sync is
+// then a couple of round trips instead of a few dozen.
+let akMemo = null;
+const AK_PURE = new Set(['findCards', 'findNotes', 'getTags', 'deckNames', 'getDeckConfig']);
+// one action's answer inside a `multi` (sent with version 6, so it's {result, error})
+const unwrap = (r) => {
+  if (r && typeof r === 'object' && !Array.isArray(r) && 'result' in r && 'error' in r) { if (r.error) throw new Error(r.error); return r.result; }
+  return r;
+};
+const ak = (() => {
+  let wait = null;
+  function send(list) {
+    if (list.length === 1) { const x = list[0]; anki(x.action, x.params, x.timeout).then(x.ok, x.rej); return; }
+    const timeout = Math.min(120000, Math.max(...list.map((x) => x.timeout)) + 500 * list.length);
+    anki('multi', { actions: list.map((x) => ({ action: x.action, version: 6, params: x.params })) }, timeout).then(
+      (res) => list.forEach((x, i) => { try { x.ok(unwrap(res[i])); } catch (e) { x.rej(e); } }),
+      (e) => list.forEach((x) => x.rej(e)));
+  }
+  return (action, params = {}, timeout = 8000) => {
+    const key = akMemo && AK_PURE.has(action) ? action + JSON.stringify(params) : null;
+    if (key && akMemo.has(key)) return akMemo.get(key);
+    const p = new Promise((ok, rej) => {
+      if (!wait) { wait = []; setTimeout(() => { const list = wait; wait = null; send(list); }, 0); }
+      wait.push({ action, params, timeout, ok, rej });
+    });
+    if (key) { const memo = akMemo; memo.set(key, p); p.catch(() => memo.delete(key)); }
+    return p;
+  };
+})();
+// runs async jobs a few at a time (separate requests, so one big download doesn't hold up the rest)
+async function pool(jobs, n = 4) {
+  const out = new Array(jobs.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, async () => { while (next < jobs.length) { const i = next++; out[i] = await jobs[i](); } }));
+  return out;
+}
+
 const q = (s) => '"' + s.replace(/"/g, '\\"') + '"';
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' };
 
@@ -314,28 +352,80 @@ function markInk(img) {
 }
 document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.card, #exBody, #exCard') && !themeSvgImg(e.target)) markInk(e.target); }, true);
 
+// Pictures are kept on the phone by file name (IDB 'media'), so a sync only downloads the ones it hasn't seen
+// before. After the cards are up, the pictures that came from the phone are checked against Anki in the
+// background (checkMedia), and any that changed in Anki are swapped in. Decks kept on the phone skip all this:
+// their pictures are already on the phone.
+let mediaMap = null, mediaDirty = false, mediaReused = new Set(), mediaCheckedAt = 0;
+const MEDIA_KEEP = 30;   // days a picture no card has used stays saved
+const mediaUri = (n, b64) => `data:${MIME[n.split('.').pop().toLowerCase()] || 'image/png'};base64,${b64}`;
+async function downloadMedia(list, track) {
+  const map = {}, parts = [];
+  for (let i = 0; i < list.length; i += 40) parts.push(list.slice(i, i + 40));
+  let done = 0;
+  if (track) Load.at('media', 0, list.length);
+  await pool(parts.map((chunk) => async () => {
+    const res = await anki('multi', { actions: chunk.map((n) => {
+      let f = n; try { f = decodeURIComponent(n); } catch {}
+      return { action: 'retrieveMediaFile', version: 6, params: { filename: f } };
+    }) }, 30000).catch(() => []);
+    chunk.forEach((n, j) => { let b64 = null; try { b64 = unwrap(res[j]); } catch {} if (typeof b64 === 'string' && b64) map[n] = mediaUri(n, b64); });
+    done += chunk.length; if (track) Load.at('media', done, list.length);
+  }));
+  return map;
+}
+async function saveMedia() {
+  if (!mediaDirty || !mediaMap) return;
+  mediaDirty = false;
+  const old = dayAfter(ankiDay(), -MEDIA_KEEP);
+  for (const [n, e] of Object.entries(mediaMap)) if (e.t < old) delete mediaMap[n];
+  await IDB.set('media', mediaMap);
+}
 async function inlineMedia(cards, track) {
   const names = new Set();
   const re = /<img[^>]+src=["']?([^"' >]+)/gi;
   for (const c of cards) for (const h of [c.q, c.a]) { let m; while ((m = re.exec(h))) if (!/^(https?:|data:)/i.test(m[1])) names.add(m[1]); }
   if (!names.size) return;
-  const list = [...names];
-  const map = {};
-  for (let i = 0; i < list.length; i += 40) {
-    const chunk = list.slice(i, i + 40);
-    if (track) Load.at('media', i, list.length);
-    const res = await anki('multi', { actions: chunk.map((n) => {
-      let f = n; try { f = decodeURIComponent(n); } catch {}
-      return { action: 'retrieveMediaFile', params: { filename: f } };
-    }) }, 30000).catch(() => []);
-    chunk.forEach((n, j) => {
-      const r = res[j]; const b64 = r && (r.result !== undefined ? r.result : r);
-      if (typeof b64 === 'string' && b64) map[n] = `data:${MIME[n.split('.').pop().toLowerCase()] || 'image/png'};base64,${b64}`;
-    });
+  let map = {};
+  if (onPhone() || cfg.demo) map = await downloadMedia([...names], track);
+  else {
+    if (!mediaMap) mediaMap = (await IDB.get('media')) || {};
+    const t = ankiDay(), need = [];
+    for (const n of names) {
+      const e = mediaMap[n];
+      if (!e) { need.push(n); continue; }
+      map[n] = e.d; mediaReused.add(n);
+      if (e.t !== t) { e.t = t; mediaDirty = true; }
+    }
+    if (need.length) {
+      const got = await downloadMedia(need, track);
+      for (const [n, d] of Object.entries(got)) { map[n] = d; mediaMap[n] = { d, t }; mediaReused.delete(n); mediaDirty = true; }
+    }
+    saveMedia();
   }
-  if (track) Load.at('media', list.length, list.length);
+  if (track) Load.at('media', names.size, names.size);
   const sub = (h) => h.replace(/(<img[^>]+src=["']?)([^"' >]+)/gi, (all, pre, src) => map[src] ? pre + map[src] : all);
   for (const c of cards) { c.q = sub(c.q); c.a = sub(c.a); }
+}
+// After a sync: download again the pictures that came from the phone and swap in any that changed in Anki
+// (at most every 10 minutes; the cards are already up, so this never holds anything up).
+async function checkMedia() {
+  if (onPhone() || cfg.demo || !mediaMap || !mediaReused.size || Date.now() - mediaCheckedAt < 10 * 60e3) return;
+  mediaCheckedAt = Date.now();
+  const list = [...mediaReused]; mediaReused = new Set();
+  const got = await downloadMedia(list), swap = new Map();
+  for (const [n, d] of Object.entries(got)) {
+    const e = mediaMap[n];
+    if (e && e.d !== d) { swap.set(e.d, d); e.d = d; mediaDirty = true; }
+  }
+  saveMedia();
+  if (!swap.size) return;
+  const fix = (c) => { if (c) for (const k of ['q', 'a']) for (const [a, b] of swap) if (c[k] && c[k].includes(a)) c[k] = c[k].split(a).join(b); };
+  const curHit = cur && [...swap.keys()].some((a) => (cur.q + cur.a).includes(a));
+  for (const list of [deck, ahead, practice ? practice.saved.deck : []]) for (const c of list) fix(c);
+  fix(cur);
+  if (curHit && curEl && curEl.isConnected) redrawCur();
+  persist(); saveAhead();
 }
 
 /* ---------- learn-by dates ---------- */
@@ -364,6 +454,8 @@ function migrateExams() {
   if (moved) { saveCfg(); try { localStorage.removeItem('fc.exOrder'); localStorage.removeItem('fc.phone.exOrder'); } catch {} }
 }
 migrateExams();
+// a search sent with others (ak); one that fails counts as finding nothing, like a failed action inside a `multi`
+const findIds = (query) => ak('findCards', { query }, 15000).then((r) => (Array.isArray(r) ? r : []), () => []);
 const resIds = (r) => { const v = r && r.result !== undefined ? r.result : r; return Array.isArray(v) ? v : []; };   // one result of a `multi`
 
 // Today's new cards. Anki hands them out in the order they were added, so a deck imported topic by topic
@@ -381,13 +473,13 @@ async function goalNew(scope, base, days = 1) {
   const goals = activeGoals();
   if (!goals.length) return [];
   try {
-    const res = await anki('multi', { actions: goals.flatMap(([t]) => [
-      { action: 'findCards', params: { query: `${base} tag:${q('Topic::' + t)}` } },
-      { action: 'findCards', params: { query: `${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1` } },
-    ]) }, 15000);
+    const res = await Promise.all(goals.map(([t]) => Promise.all([
+      findIds(`${base} tag:${q('Topic::' + t)}`),
+      findIds(`${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1`),
+    ])));
     const groups = [], order = {};
     for (const [i, [t, date]] of goals.entries()) {
-      let fresh = resIds(res[i * 2]); const intro = resIds(res[i * 2 + 1]);
+      let [fresh, intro] = res[i];
       if (cfg.weakFirst) try { const w = await weakestFirst(scope, base, t, fresh); fresh = w.ids; order[t] = w.lecs; } catch {}
       groups.push(fresh.slice(0, learnPace(fresh.length, intro.length, lbDays(date)) * days));
     }
@@ -403,16 +495,13 @@ async function goalNew(scope, base, days = 1) {
 // cards counting as 0. So a lecture you've barely started comes before one you mostly know, and lectures you
 // haven't touched at all go in course order. Cards keep their added order within a lecture; cards with no
 // Lecture:: tag go last. Returns the reordered ids and the lectures in that order (only ones with new cards).
+const weakQueries = (live, base, t) => { const lq = `${live} tag:${q(t)}`; return [lq, `${base} tag:${q(t)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]; };
 async function weakestFirst(scope, base, topic, fresh) {
   if (fresh.length < 2) return { ids: fresh, lecs: [] };
-  const tags = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${topic}::`));
+  const tags = (await ak('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${topic}::`));
   if (!tags.length) return { ids: fresh, lecs: [] };
   const live = `${scope} -is:suspended`;
-  const res = (await anki('multi', { actions: tags.flatMap((t) => {
-    const lq = `${live} tag:${q(t)}`;
-    return [lq, `${base} tag:${q(t)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]
-      .map((query) => ({ action: 'findCards', params: { query } }));
-  }) }, 15000)).map(resIds);
+  const res = await Promise.all(tags.flatMap((t) => weakQueries(live, base, t)).map(findIds));
   const want = new Set(fresh), taken = new Set(), lecs = [];
   tags.forEach((t, i) => {
     const [all, nw, r5, r7, r9] = res.slice(i * 5, i * 5 + 5).map((r) => r.length);
@@ -429,15 +518,14 @@ async function weakestFirst(scope, base, topic, fresh) {
 }
 async function pickNewRest(base, cap, skip) {
   if (cap <= 0) return [];
-  const all = (await anki('findCards', { query: base })).filter((id) => !skip.has(id));
+  const all = (await ak('findCards', { query: base })).filter((id) => !skip.has(id));
   if (!cfg.mixNew || all.length <= cap) return all.slice(0, cap);
   try {
-    const topics = (await anki('getTags', {}, 5000)).filter((t) => /^Topic::[^:]+$/.test(t));
+    const topics = (await ak('getTags', {}, 5000)).filter((t) => /^Topic::[^:]+$/.test(t));
     if (topics.length < 2) return all.slice(0, cap);
-    const res = await anki('multi', { actions: topics.map((t) => ({ action: 'findCards', params: { query: `${base} tag:${q(t)}` } })) }, 15000);
+    const res = await Promise.all(topics.map((t) => ak('findCards', { query: `${base} tag:${q(t)}` }, 15000).catch(() => null)));
     const seen = new Set(), groups = [];
-    for (const r of res) {
-      const ids = r && (r.result !== undefined ? r.result : r);
+    for (const ids of res) {
       if (!Array.isArray(ids)) continue;
       const g = ids.filter((id) => !seen.has(id)); g.forEach((id) => seen.add(id));
       if (g.length) groups.push(g);
@@ -456,57 +544,92 @@ async function pickNewRest(base, cap, skip) {
 async function fetchDeck() {
   Load.use(FETCH_PLAN);
   Load.at('find', 0, 1);
-  const decks = await anki('deckNames');
-  LS.set('decks', decks);
-  const roots = cfg.deck ? [cfg.deck] : decks.filter((d) => !d.includes('::'));
-  let revCap = cfg.revLimit, newCap = cfg.newLimit;
-  try { // respect Anki's own daily limits when available
-    const st = Object.values(await anki('getDeckStats', { decks: roots }));
-    revCap = Math.min(revCap, st.reduce((s, d) => s + d.review_count + d.learn_count, 0));
-    newCap = Math.min(newCap, st.reduce((s, d) => s + d.new_count, 0));
-  } catch {}
-  const scope = cfg.deck ? `deck:${q(cfg.deck)}` : '';
+  akMemo = new Map();
+  try { return await fetchDeckNow(); } finally { akMemo = null; }
+}
+// The searches picking new cards (see pickNew), asked up front with the first request. The tags come from the
+// last sync; if Anki has new ones, those few searches simply follow once getTags answers.
+function warmNew(scope, base, tags) {
+  const live = `${scope} -is:suspended`, quiet = (p) => p.catch(() => {});
+  quiet(ak('findCards', { query: base }));
+  for (const [t] of activeGoals()) {
+    findIds(`${base} tag:${q('Topic::' + t)}`); findIds(`${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1`);
+    if (cfg.weakFirst) for (const l of tags) if (l.startsWith(`Lecture::${t}::`)) weakQueries(live, base, l).forEach(findIds);
+  }
+  if (cfg.mixNew) for (const t of tags) if (/^Topic::[^:]+$/.test(t)) quiet(ak('findCards', { query: `${base} tag:${q(t)}` }, 15000));
+}
+async function fetchDeckNow() {
+  const scope = cfg.deck ? `deck:${q(cfg.deck)}` : '', live = `${scope} -is:suspended -is:buried`;
+  const rootsOf = (decks) => (cfg.deck ? [cfg.deck] : decks.filter((d) => !d.includes('::')));
+  const inScope = (d) => !cfg.deck || d === cfg.deck || d.startsWith(cfg.deck + '::');
+  const lastDecks = LS.get('decks', null), lastTags = LS.get('tagList', []);
+  // The explanation and key-word files are big and rarely change, so cards are built from the copies on
+  // this phone and the files are fetched afresh after the cards are up (refreshExtras). The very first time,
+  // with nothing saved, the cards come up first and their explanations follow a few seconds later.
+  if (!exAll) exAll = await IDB.get('ex');
+  extrasDue = true;
+  const rc = onPhone() ? null : await loadRows();
+  // Everything that doesn't wait on another answer goes in the first request: the deck list, Anki's own daily
+  // limits, what's due, the week ahead, each deck's learning steps and the searches that pick new cards.
+  const namesP = ak('deckNames');
+  const statsP = (async () => { // respect Anki's own daily limits when available
+    const guess = cfg.deck ? [cfg.deck] : lastDecks && rootsOf(lastDecks);
+    let st = guess ? await ak('getDeckStats', { decks: guess }).catch(() => null) : null;
+    const roots = rootsOf(await namesP);
+    if (!st || roots.join('\n') !== guess.join('\n')) st = await ak('getDeckStats', { decks: roots });
+    return Object.values(st);
+  })().catch(() => null);
   // new cards already started today count towards the day's limit, wherever they came from (a lecture you
   // chose to study, an earlier sync): Anki's own count only covers its limit, not this app's
-  try { newCap = Math.min(newCap, Math.max(0, cfg.newLimit - (await anki('findCards', { query: `${scope} introduced:1` })).length)); } catch {}
-  const [due, learn, fresh] = await Promise.all([
-    anki('findCards', { query: `${scope} is:due -is:suspended -is:buried` }),
-    anki('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` }), // learning cards due later today
-    pickNew(scope, newCap),
-  ]);
+  const introP = ak('findCards', { query: `${scope} introduced:1` }).catch(() => null);
+  const dueP = ak('findCards', { query: `${scope} is:due -is:suspended -is:buried` });
+  const learnP = ak('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` });   // learning cards due later today
+  // the coming week: the reviews Anki has due on each day
+  const daysP = Promise.all(Array.from({ length: AHEAD }, (_, i) => ak('findCards', { query: `${live} prop:due=${i + 1}` }, 15000)));
+  daysP.catch(() => {});
+  const tagsP = ak('getTags', {}, 5000).then((t) => { LS.set('tagList', t); return t; }, () => null);
+  const modsP = rc ? askMods(rc) : Promise.resolve(null);
+  for (const d of (lastDecks || []).filter(inScope)) ak('getDeckConfig', { deck: d }).catch(() => {});
+  warmNew(scope, `${scope} is:new -is:suspended -is:buried`, lastTags);
+
+  const [decks, st, intro, due, learn, mods] = await Promise.all([namesP, statsP, introP, dueP, learnP, modsP]);
+  LS.set('decks', decks);
+  tagsP.catch(() => {});
+  let revCap = cfg.revLimit, newCap = cfg.newLimit;
+  if (st) {
+    revCap = Math.min(revCap, st.reduce((s, d) => s + d.review_count + d.learn_count, 0));
+    newCap = Math.min(newCap, st.reduce((s, d) => s + d.new_count, 0));
+  }
+  if (intro) newCap = Math.min(newCap, Math.max(0, cfg.newLimit - intro.length));
+  const fresh = await pickNew(scope, newCap);
   const ids = [...new Set([...due.slice(0, Math.max(revCap, 0)), ...learn, ...fresh])];
   Load.at('ahead', 0, 1);
-  // the coming week: the reviews Anki has due on each day, and each day's share of new cards
+  // ...and each day's share of new cards
   const have = new Set(ids), dayOf = new Map(), today = ankiDay();
   try {
-    const live = `${scope} -is:suspended -is:buried`;
-    const res = await anki('multi', { actions: Array.from({ length: AHEAD }, (_, i) => ({ action: 'findCards', params: { query: `${live} prop:due=${i + 1}` } })) }, 15000);
+    const res = await daysP;
     res.forEach((r, i) => { for (const id of resIds(r)) if (!have.has(id) && !dayOf.has(id)) dayOf.set(id, i + 1); });
     const later = (await pickNew(scope, fresh.length + AHEAD * cfg.newLimit, AHEAD + 1)).filter((id) => !have.has(id) && !dayOf.has(id));
     const per = Math.max(1, Math.ceil(later.length / AHEAD));
     later.forEach((id, j) => dayOf.set(id, Math.min(AHEAD, 1 + Math.floor(j / per))));
   } catch (e) { console.warn('could not fetch the week ahead', e); }
-  const info = await cardsInfo([...ids, ...dayOf.keys()], true);
-  Load.at('extra', 0, 1);
-  // The explanation and key-word files are big and rarely change, so cards are built from the copies on
-  // this phone and the files are fetched afresh after the cards are up (refreshExtras). Only the very
-  // first time, with nothing saved, does loading wait for them.
-  if (!exAll) exAll = await IDB.get('ex');
-  if (!exAll) { exAll = (await loadExplanations()) || {}; IDB.set('ex', exAll); glAll = (await loadMediaJson(GL_FILE)) || {}; IDB.set('gl', glAll); rdAll = (await loadMediaJson(RD_FILE)) || {}; IDB.set('rd', rdAll); }
-  else extrasDue = true;
-  const steps = await deckSteps(info);
-  const cards = await buildCards(info, exAll, (c) => ({
-    ...phaseOf(c, steps),
-    ...(dayOf.has(c.cardId) ? { day: dayAfter(today, dayOf.get(c.cardId)), notBefore: 0 } : {}),
-  }), true);
+  const good = rc ? stillGood(rc, mods, decks) : null;
+  const info = await cardsInfo([...ids, ...dayOf.keys()], true, good);
+  if (rc) keepRows(rc, info, good);
+  const [steps, cards] = await Promise.all([deckSteps(info), buildCards(info, exAll || {}, () => ({}), true)]);
+  const byId = new Map(info.map((c) => [c.cardId, c]));
+  for (const c of cards) {
+    const row = byId.get(c.id);
+    Object.assign(c, phaseOf(row, steps), dayOf.has(c.id) ? { day: dayAfter(today, dayOf.get(c.id)), notBefore: 0 } : {});
+  }
   return { today: weave(cards.filter((c) => !c.day)), ahead: cards.filter((c) => c.day) };
 }
 // each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
 async function deckSteps(info) {
   const steps = {};
-  for (const d of new Set(info.map((c) => c.deckName))) {
-    try { const k = await anki('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays]; } catch {}
-  }
+  await Promise.all([...new Set(info.map((c) => c.deckName))].map(async (d) => {
+    try { const k = await ak('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays]; } catch {}
+  }));
   return steps;
 }
 // where a card is in Anki's learning steps, from its cardsInfo row
@@ -544,22 +667,96 @@ function releaseAhead() {
   return add.length > 0;
 }
 
-async function cardsInfo(ids, track) {
-  const info = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    if (track) Load.at('cards', i, ids.length);
-    info.push(...await anki('cardsInfo', { cards: ids.slice(i, i + 100) }, 20000));
+// Cards downloaded earlier the same Anki day are used again when Anki says nothing about them has changed:
+// the card (its schedule and deck), its note (text and tags) and its note type (templates) all keep their
+// modification times, and within one day the button intervals stay the same too. A card whose deck was
+// renamed is downloaded again. Anything Anki can't vouch for (an older AnkiConnect without these
+// actions) is downloaded as before. Decks on this phone skip this: they're read straight from the phone.
+let rowCache = null;   // {day, url, cards: {id: cardsInfo row}, notes: {id: notesInfo row}, models: [names]}
+async function loadRows() {
+  if (!rowCache) rowCache = (await IDB.get('rows')) || null;
+  if (!rowCache || rowCache.day !== ankiDay() || rowCache.url !== cfg.url) rowCache = { day: ankiDay(), url: cfg.url, cards: {}, notes: {}, models: rowCache ? rowCache.models : [] };
+  return rowCache;
+}
+// asked with the first request of a sync: has anything changed since?
+function askMods(rc) {
+  const cards = Object.keys(rc.cards).map(Number), notes = Object.keys(rc.notes).map(Number), none = () => null;
+  if (!rc.models.length) return Promise.resolve(null);
+  return Promise.all([
+    cards.length ? ak('cardsModTime', { cards }, 15000).catch(none) : [],
+    notes.length ? ak('notesModTime', { notes }, 15000).catch(none) : [],
+    ak('findModelsByName', { modelNames: rc.models }, 15000).catch(none),
+  ]).then(([cm, nm, mm]) => ({ cm, nm, mm }));
+}
+// the cached rows Anki vouches for: {cards: Map, notes: Map, models: {name: mod}}
+function stillGood(rc, mods, decks) {
+  const out = { cards: new Map(), notes: new Map(), models: {} };
+  if (!mods || !Array.isArray(mods.mm)) return out;
+  for (const m of mods.mm) if (m && m.name && m.mod != null) out.models[m.name] = m.mod;
+  if (!Array.isArray(mods.cm) || !Array.isArray(mods.nm)) return out;
+  const nm = new Map(mods.nm.map((n) => [n.noteId, n.mod])), cm = new Map(mods.cm.map((c) => [c.cardId, c.mod])), names = new Set(decks);
+  for (const [id, n] of Object.entries(rc.notes)) if (n.mod != null && nm.get(+id) === n.mod) out.notes.set(+id, n);
+  for (const [id, r] of Object.entries(rc.cards)) {
+    if (r.mod == null || cm.get(+id) !== r.mod || !out.notes.has(r.note) || !names.has(r.deckName)) continue;
+    if (r._model == null || out.models[r.modelName] !== r._model) continue;
+    out.cards.set(+id, r);
   }
+  return out;
+}
+function keepRows(rc, info, good) {
+  const cards = {}, notes = {}, models = new Set(rc.models);
+  for (const r of info) {
+    if (r.modelName) models.add(r.modelName);
+    const m = good.models[r.modelName];
+    if (r.mod == null || m == null) continue;
+    const { notes: _, ...row } = r;
+    cards[r.cardId] = { ...row, _model: r._model != null ? r._model : m };
+  }
+  for (const n of info.notes || []) if (n && n.noteId && n.mod != null) notes[n.noteId] = n;
+  rowCache = { day: rc.day, url: rc.url, cards, notes, models: [...models].slice(-20) };
+  IDB.set('rows', rowCache);
+}
+
+// Cards come in batches of 100, a few batches at a time, each with its notes (for the tags) in the same
+// request. An older AnkiConnect can't find notes by card, so buildCards then asks for those notes itself.
+// `reuse` (from stillGood) holds rows that don't need downloading again.
+async function cardsInfo(ids, track, reuse) {
+  const parts = [], notes = [], kept = [], order = ids;
+  if (reuse) {
+    const want = [];
+    for (const id of ids) { const r = reuse.cards.get(id); if (r) { kept.push({ ...r }); notes.push(reuse.notes.get(r.note)); } else want.push(id); }
+    ids = want;
+  }
+  for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
+  let done = 0;
+  if (track) Load.at('cards', 0, ids.length);
+  const res = await pool(parts.map((part) => async () => {
+    const [ci, ni] = await anki('multi', { actions: [
+      { action: 'cardsInfo', version: 6, params: { cards: part } },
+      { action: 'notesInfo', version: 6, params: { query: 'cid:' + part.join(',') } },
+    ] }, 30000);
+    const rows = unwrap(ci);
+    try { notes.push(...unwrap(ni)); } catch {}
+    done += part.length; if (track) Load.at('cards', done, ids.length);
+    return rows;
+  }));
+  let info = res.flat();
+  if (kept.length) { const byId = new Map([...kept, ...info].map((r) => [r.cardId, r])); info = order.map((id) => byId.get(id)).filter(Boolean); }
   if (track) Load.at('cards', ids.length, ids.length);
+  info.notes = notes;
   return info;
 }
 
 // Turns AnkiConnect cardsInfo rows into our card objects (topic + flag from note tags, explanation, inlined images).
 async function buildCards(info, ex, extra = () => ({}), track) {
   const noteIds = [...new Set(info.map((c) => c.note))], topicOf = {}, lecOf = {}, bad = new Set(), reps = {};
-  for (let i = 0; i < noteIds.length; i += 200) {
-    if (track) Load.at('tags', i, noteIds.length);
-    for (const n of await anki('notesInfo', { notes: noteIds.slice(i, i + 200) }, 20000)) {
+  const got = new Map((info.notes || []).filter((n) => n && n.noteId).map((n) => [n.noteId, n]));
+  const missing = noteIds.filter((id) => !got.has(id)), parts = [];
+  for (let i = 0; i < missing.length; i += 200) parts.push(missing.slice(i, i + 200));
+  if (track) Load.at('tags', 0, 1);
+  for (const list of await pool(parts.map((p) => () => anki('notesInfo', { notes: p }, 20000)))) for (const n of list) if (n && n.noteId) got.set(n.noteId, n);
+  {
+    for (const n of got.values()) {
       const tags = n.tags || [];
       const t = tags.find((x) => x.startsWith('Topic::'));
       if (t) topicOf[n.noteId] = t.slice(7);
@@ -612,10 +809,12 @@ async function refreshExtras() {
     if (gl && JSON.stringify(gl) !== JSON.stringify(glAll)) { glAll = gl; IDB.set('gl', gl); }
     if (rd && JSON.stringify(rd) !== JSON.stringify(rdAll)) { rdAll = rd; IDB.set('rd', rd); if (curEl && cur) showReadBtn(curEl, cur); if (!$('#sheet').hidden) readSpeedUI(); }
     if (ex && JSON.stringify(ex) !== JSON.stringify(exAll)) {
+      const first = !exAll && cur && !cur.ex;   // the very first sync: the card on screen gets its Explain button now
       exAll = ex; IDB.set('ex', ex);
       const lists = [deck, ahead, practice ? practice.saved.deck : []];
       for (const list of lists) for (const c of list) if (c && c.note) c.ex = ex[c.note] || null;
       persist(); saveAhead();
+      if (first && cur.note && ex[cur.note] && curEl && curEl.isConnected && !drag) { cur.ex = ex[cur.note]; redrawCur(); }
     }
   } finally { extrasBusy = false; }
 }
@@ -721,19 +920,19 @@ async function sync(refetch = true, all = false) {
     online = false; retryAt = Date.now() + 30000;
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); setStatus(); updateUndo(); }
-  if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e)).then(() => cacheLectures());
+  if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
+    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures());
 }
 
 /* ---------- loading bar ---------- */
-// Downloading a day of cards takes a few rounds of AnkiConnect requests (finding them, their content in
-// batches of 100, their notes' tags in batches of 200, then their pictures in batches of 40), so the bar
+// Downloading a day of cards takes a few rounds of AnkiConnect requests (finding them, their content and
+// notes in batches of 100, then any pictures not already on the phone in batches of 40), so the bar
 // moves through one slice per step and, inside a slice, by how many of those batches are done.
 // It shows on the stage when there's no card to study yet, and in Settings / Practice when they started it.
 // It only appears if loading takes longer than a moment, so a quick sync never flickers.
 const FETCH_PLAN = {
   find: [0, .08, "Asking Anki for today's cards"], ahead: [.08, .14, 'Looking at the week ahead'],
-  cards: [.14, .5, 'Downloading cards'], extra: [.5, .56, 'Loading explanations'],
-  tags: [.56, .68, 'Reading topics and tags'], media: [.68, 1, 'Downloading pictures'],
+  cards: [.14, .6, 'Downloading cards'], tags: [.6, .68, 'Reading topics and tags'], media: [.68, 1, 'Downloading pictures'],
 };
 const PRACTICE_PLAN = {
   find: [0, .14, 'Finding cards to practise'], cards: [.14, .55, 'Downloading cards'],
@@ -834,6 +1033,7 @@ function makeCard(c, isNext) {
   dashList(el.querySelector('.q')); dashList(el.querySelector('.a'));
   formatCode(el.querySelector('.body'), langOf(c), true);
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
+  Interact.plain(el.querySelector('.body'));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   const b = el.querySelector('.exb');
@@ -1054,6 +1254,7 @@ function openExplain(c, auto) {
   formatCode($('#exBody'), lang, false);
   wrapTables($('#exBody'));
   Interact.setup($('#exBody'));   // step-through diagrams and switches
+  Interact.plain($('#exBody')); Interact.plain(recap);
   for (const d of document.querySelectorAll('#exBody svg, #exBody img, #exCard img')) d.onclick = (e) => { if (e.target.closest('[data-in], .gl, [data-note]')) return; e.stopPropagation(); Zoom.open(d); };
   $('#exTopic').textContent = c.topic ? topicName(c.topic) : '';
   updateBadBtn();
@@ -4045,12 +4246,54 @@ function openSheet(msg, cls) {
   const m = $('#sMsg'); m.textContent = msg || ''; m.className = cls || '';
   shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
+  cardsDirty = false;
+  // nothing set up yet, or something to fix: open "Your cards"; otherwise every group starts closed
+  for (const g of document.querySelectorAll('#sGroups .grp')) g.open = g.id === 'gCards' && (!hasSource() || cls === 'err' || (onPhone() && !phoneCards && !cfg.demo));
   $('#sheet').hidden = false;
+  $('#sheet .panel').scrollTop = 0;
   readSpeedUI();   // again, now Settings is showing, so the sample plays
   syncSourceUI();
-  if (hasSource() && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); }).catch(() => {});
+  sumUI();
+  if (hasSource() && !cfg.demo) anki('deckNames', {}, 4000).then((d) => { LS.set('decks', d); fillDecks(d); sumUI(); }).catch(() => {});
 }
-function closeSheet() { $('#sheet').hidden = true; }
+// Every setting saves the moment it changes. The ones that change which cards you get (deck, daily
+// numbers, the Anki address) fetch the day's cards again when Settings closes.
+let cardsDirty = false;
+function closeSheet() {
+  $('#sheet').hidden = true;
+  if (readEx) readEx.stop();
+  if (cardsDirty && hasSource() && !cfg.demo) {   // a sync already under way finishes first, then this one runs
+    cardsDirty = false;
+    const go = () => (syncing ? setTimeout(go, 300) : sync(true, true));
+    go();
+  }
+}
+// the one line under each group's name, saying how it's set
+const THEME_NAMES = { lcd: 'LCD' };
+function sumUI() {
+  const on = (b) => (b ? 'on' : 'off'), deckName = cfg.deck ? cfg.deck.split('::').pop() : 'all decks';
+  const phoneN = document.querySelectorAll('#sDecks .pdeck').length;
+  $('#sumCards').textContent = cfg.demo ? 'Demo deck (your own cards are safe)'
+    : onPhone() ? (phoneN ? `On this phone · ${cfg.deck ? deckName : phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
+    : cfg.url ? `Anki on your computer · ${deckName}` : 'Not set up yet';
+  $('#sumDaily').textContent = `${cfg.newLimit} new · up to ${cfg.revLimit} reviews`;
+  $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
+  const t = cfg.theme && THEMES[cfg.theme] ? cfg.theme : 'classic';
+  $('#sumLook').textContent = THEME_NAMES[t] || t[0].toUpperCase() + t.slice(1);
+  $('#sumFeel').textContent = `Sound ${on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
+  if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
+}
+for (const ev of ['change', 'input']) $('#sheet .panel').addEventListener(ev, () => setTimeout(sumUI));
+$('#sheet .panel').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(sumUI); });
+// opens one group now (the toggle event that follows finds it already done)
+function openGroup(id) { $('#' + id).open = true; if (id === 'gEx') readSpeedUI(); }
+// one group open at a time (also where <details name> isn't supported), and it scrolls into view
+for (const g of document.querySelectorAll('#sGroups .grp')) g.addEventListener('toggle', () => {
+  if (g.id === 'gEx') readSpeedUI();
+  if (!g.open) return;
+  for (const o of document.querySelectorAll('#sGroups .grp')) if (o !== g && o.open) o.open = false;
+  if (!$('#sheet').hidden) { SFX.pick(); setTimeout(() => g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); }
+});
 $('#gear').onclick = () => openSheet();
 $('#status').onclick = () => { Load.asked = true; sync(true, true); };
 $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
@@ -4074,9 +4317,9 @@ function readSpeedUI() {
   const row = $('#sReadRow'), v = Read.speedOf(cfg.readSpeed);
   row.hidden = !Read.hasReadings();
   $('#sReadSp').value = v; $('#sReadVal').textContent = readVal(v);
-  if (row.hidden || $('#sheet').hidden) { if (readEx) readEx.stop(); return; }
+  if (row.hidden || $('#sheet').hidden || !$('#gEx').open) { if (readEx) readEx.stop(); return; }
   if (!readEx) readEx = Read.sample($('#sReadEx'));
-  readEx.restart();
+  if (!readEx.running) readEx.restart();   // already playing: leave it (opening the group calls this twice)
 }
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
@@ -4098,41 +4341,44 @@ function applyTheme(t) {
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
+  if (document.body && !$('#sheet').hidden) sumUI();
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
+// deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
+const numIn = (el, min, max, dflt) => { const v = Math.round(+el.value); return Number.isFinite(v) && el.value !== '' ? Math.min(max, Math.max(min, v)) : dflt; };
+function cardsChanged() {
+  const next = { deck: $('#sDeck').value, newLimit: numIn($('#sNew'), 0, 9999, cfg.newLimit), revLimit: numIn($('#sRev'), 1, 99999, cfg.revLimit) };
+  if (next.deck === cfg.deck && next.newLimit === cfg.newLimit && next.revLimit === cfg.revLimit) return;
+  Object.assign(cfg, next); saveCfg(); cardsDirty = true; shareUI();
+}
+$('#sDeck').onchange = () => { cardsChanged(); SFX.pick(); };
+for (const id of ['#sNew', '#sRev']) { $(id).oninput = cardsChanged; $(id).onchange = () => { cardsChanged(); const el = $(id); el.value = id === '#sNew' ? cfg.newLimit : cfg.revLimit; }; }
+// the Anki address and password save as you type; Connect checks them and loads the cards straight away
+$('#sUrl').oninput = $('#sKey').oninput = () => { cfg.url = $('#sUrl').value.trim(); cfg.key = $('#sKey').value.trim(); saveCfg(); cardsDirty = true; };
 $('#sSave').onclick = async () => {
-  if (onPhone()) {   // decks on this phone: nothing to connect to, just pick up the new deck and limits
-    Object.assign(cfg, { deck: $('#sDeck').value, newLimit: Math.max(0, +$('#sNew').value || 0), revLimit: Math.max(1, +$('#sRev').value || 300) });
-    if (cfg.demo) await exitDemo(true);
-    saveCfg();
-    if (!phoneCards) { const m = $('#sMsg'); m.className = 'err'; m.textContent = 'Import a deck file first.'; return; }
-    closeSheet(); await sync(true, true);
-    return;
-  }
   const url = $('#sUrl').value.trim();
-  const deckChanged = cfg.deck !== $('#sDeck').value || cfg.newLimit !== Math.max(0, +$('#sNew').value || 0);
-  Object.assign(cfg, {
-    url, key: $('#sKey').value.trim(), deck: $('#sDeck').value,
-    newLimit: Math.max(0, +$('#sNew').value || 0), revLimit: Math.max(1, +$('#sRev').value || 300),
-  });
+  Object.assign(cfg, { url, key: $('#sKey').value.trim() });
+  cardsChanged();
   if (cfg.demo) await exitDemo(true);
   saveCfg();                         // settings are always saved, even offline
-  const m = $('#sMsg'); m.className = ''; m.textContent = 'Connecting…';
+  const m = $('#sMsg'); m.className = ''; m.textContent = url ? 'Connecting…' : '';
+  if (!url) { m.className = 'err'; m.textContent = "Type your computer's Anki address first."; return; }
   try {
     const v = await anki('version', {}, 5000);
     m.className = 'ok'; m.textContent = `Connected (AnkiConnect v${v}). Loading cards…`;
+    cardsDirty = false;
     await sync(true, true);
     closeSheet();
   } catch (e) {
     m.className = 'err';
-    m.textContent = 'Saved. ' + (location.protocol === 'https:' && url.startsWith('http:') && !/localhost|127\.0\.0\.1/.test(url)
-      ? 'iOS blocks plain http from an https page. Use an https URL (e.g. Tailscale Serve).'
+    m.textContent = 'Saved, but ' + (location.protocol === 'https:' && url.startsWith('http:') && !/localhost|127\.0\.0\.1/.test(url)
+      ? 'iPhones block plain http addresses here. Use an https one (for example from Tailscale Serve).'
       : /localhost|127\.0\.0\.1/.test(url) && MOBILE
-      ? 'localhost means this phone, not your Mac. Use your Tailscale https://….ts.net address.'
-      : `Can't reach Anki right now${deckChanged ? '' : ''} — you can keep reviewing cached cards; answers sync when it's back.`);
+      ? 'localhost means this phone, not your computer. Use your Tailscale https://….ts.net address.'
+      : "Anki can't be reached right now. You can keep studying the cards already here; answers are sent when it's back.");
   }
 };
 $('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());
@@ -4146,7 +4392,7 @@ function syncSourceUI() {
   const phone = onPhone();
   for (const b of $('#sSrc').children) { const on = b.dataset.src === cfg.source; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
   $('#sPhone').hidden = !phone; $('#sAnki').hidden = phone; $('#sWebRow').hidden = phone;
-  $('#sSave').textContent = phone ? 'Save' : 'Save & sync';
+  $('#sSave').textContent = 'Connect';
   if (phone) drawPhoneDecks();
   shareUI();
 }
@@ -4305,11 +4551,11 @@ async function exitDemo(fromSettings) {
   await loadSaved();
   releaseAhead();
   render(true); showCombo(); updateUndo(); setStatus(); haptic(1);
-  if (fromSettings === true) return;   // Save & sync carries on from here with the new settings
+  if (fromSettings === true) return;   // Connect carries on from here with the new settings
   closeSheet();
   if (onPhone() && !phoneCards) openSheet('Import a deck to start studying on this phone.');
   else if (hasSource()) sync(true, true);
-  else openSheet('Point this at your AnkiConnect to load your own deck.');
+  else openSheet('Connect to Anki on your computer to load your own deck.');
 }
 $('#demoExit').onclick = () => exitDemo();
 $('#refresh').onclick = () => practice ? startPractice(practice.topics)
@@ -4374,7 +4620,7 @@ const DEMO = [
       cfg.url = 'http://localhost:8765';
       try { await anki('version', {}, 2500); saveCfg(); return sync(true, true); } catch { cfg.url = ''; }
     }
-    return openSheet('Point this at your AnkiConnect, or try the demo.');
+    return openSheet('Connect to Anki on your computer, or try the demo deck.');
   }
   sync(true, true);
 })();

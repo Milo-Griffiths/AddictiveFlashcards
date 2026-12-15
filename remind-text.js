@@ -33,11 +33,11 @@ function reminderText(snap, now = Date.now()) {
   const goal1 = (snap.learnBy || snap.exams || []).map(([t, d]) => [t, Math.round((new Date(d + 'T12:00') - new Date(today + 'T12:00')) / 864e5)])
     .filter(([, n]) => n >= 0 && n <= 21).sort((a, b) => a[1] - b[1])[0];
   const goalBit = goal1 ? (goal1[1] === 0 ? `learn ${goal1[0]} by today` : `${plural(goal1[1], 'day')} to learn ${goal1[0]}`) : '';
-  const flame = streak ? `🔥 ${streak}-day streak` : '';
+  const flame = streak ? `${streak}-day streak` : '';
   const join = (...xs) => xs.filter(Boolean).join(' · ');
 
   if (met) {
-    return { title: "Today's goal is done ✓",
+    return { title: "Today's goal is done",
       body: join(flame, due ? `${plural(due, 'more card')} due if you fancy it` : 'Nothing else due. Nice work.'), due, met };
   }
   if (done) {
@@ -51,7 +51,7 @@ function reminderText(snap, now = Date.now()) {
   }
   const todo = goal && goal !== 'all' ? Math.min(goal, due) : due;
   return {
-    title: streak ? `Keep your ${streak}-day streak going 🔥` : lost ? 'Start a new streak today' : 'Time for today\'s cards',
+    title: streak ? `Keep your ${streak}-day streak going` : lost ? 'Start a new streak today' : 'Time for today\'s cards',
     body: join(`${plural(due, 'card')} due`, `about ${mins(todo)} min`, goalBit),
     due,
     met,

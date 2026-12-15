@@ -130,6 +130,13 @@ function drawRemind(note, cls) {
     ? `Reminders at ${reminderHours().map(hourName).join(' and ')}, skipped once today's goal is done.`
     : cfg.rOn ? 'Reminders have moved to a new server. Tap below to keep getting them.'
     : 'Get a nudge each day with how many cards are due and how your streak is doing.');
+  if (typeof sumUI === 'function' && !$('#sheet').hidden) sumUI();
+}
+// the line under "Daily goal and reminders" in Settings
+function remindSum() {
+  const g = (GOALS.find(([v]) => v === String(cfg.rGoal)) || GOALS[0])[1];
+  const on = signedUp() && !pushSupport() && Notification.permission === 'granted';
+  return `${g === "Finish today's cards" ? "Finish today's cards" : `Goal ${g}`} · ${on ? `reminder at ${reminderHours().map(hourName).join(' and ')}` : 'no reminders'}`;
 }
 $('#rGoal').onchange = (e) => { cfg.rGoal = e.target.value; saveCfg(); SFX.pick(); saveSnap(true); };
 async function timeChanged() {

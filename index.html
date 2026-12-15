@@ -93,103 +93,132 @@
     <div class="grab"></div>
     <div class="head"><h2>Settings</h2><button id="sClose" class="icon" type="button" aria-label="Close settings">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <div id="sSrc" class="seg two" role="radiogroup" aria-label="Where your cards are">
-      <button type="button" role="radio" data-src="anki">Anki on a computer</button><button type="button" role="radio" data-src="phone">On this phone</button>
-    </div>
-    <div id="sPhone" class="srcbox" hidden>
-      <p class="muted">Your decks and progress are saved on this phone, with no computer needed.</p>
-      <div id="sDecks"></div>
-      <button id="sImport" class="primary" type="button">Import a deck file</button>
-      <input id="sFile" type="file" hidden>
-      <p class="muted fine">An Anki deck (.apkg or .colpkg), or a text or CSV file with a question and its answer on each line. You can download free decks from <a href="https://ankiweb.net/shared/decks" target="_blank" rel="noopener">AnkiWeb</a>.</p>
-    </div>
-    <div id="sAnki" class="srcbox">
-    <label>AnkiConnect URL
-      <input id="sUrl" type="url" inputmode="url" placeholder="https://your-mac.tailnet.ts.net" spellcheck="false" autocapitalize="off">
-    </label>
-    <label>API key <small>(optional)</small>
-      <input id="sKey" type="password" placeholder="matches AnkiConnect apiKey">
-    </label>
-    </div>
-    <label>Deck
-      <select id="sDeck"><option value="">All decks</option></select>
-    </label>
-    <div id="sShareBox" class="srcbox" hidden>
-      <button id="sShare" class="ghost" type="button">Share this deck</button>
-      <p id="shMsg" class="muted fine">Sends the cards, explanations and pictures as one file. Your progress stays here.</p>
-    </div>
-    <div class="two">
-      <label>New cards
-        <input id="sNew" type="number" min="0" max="200" inputmode="numeric">
-      </label>
-      <label>Review cap
-        <input id="sRev" type="number" min="1" max="2000" inputmode="numeric">
-      </label>
-    </div>
-    <label class="tog"><input id="sMix" type="checkbox"> Mix topics in new cards</label>
-    <label class="tog" id="sWebRow"><input id="sWeb" type="checkbox"> Sync Anki to AnkiWeb after reviews</label>
-    <label class="tog"><input id="sSound" type="checkbox"> Sound</label>
-    <label class="tog"><input id="sHap" type="checkbox"> Haptics</label>
-    <label id="sHapRow">Vibration strength
-      <select id="sHapLv">
-        <option value="light">Light</option>
-        <option value="medium">Medium</option>
-        <option value="strong">Strong</option>
-      </select>
-    </label>
-    <label class="tog"><input id="sStreak" type="checkbox"> Streak effects</label>
-    <label>Show the explanation automatically
-      <select id="sAutoEx">
-        <option value="hard">After Hard or Again</option>
-        <option value="again">After Again only</option>
-        <option value="off">Never (use the Explain button)</option>
-      </select>
-    </label>
-    <label class="tog" id="sSkipRow"><input id="sSkipRead" type="checkbox"> Not if I already opened it on that card</label>
-    <label id="sReadRow" hidden><span class="rhead">“In words” reading speed <b id="sReadVal">Normal</b></span>
-      <input id="sReadSp" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="“In words” reading speed">
-      <span class="rends" aria-hidden="true"><span>Slower</span><span>Faster</span></span>
-      <span id="sReadEx" aria-hidden="true"></span>
-    </label>
-    <h3 class="shead">Look</h3>
-    <div id="sTheme" class="themes" role="radiogroup" aria-label="Theme">
-      <button type="button" role="radio" data-theme="classic"><i class="sw"><b></b><em></em></i><span>Classic</span></button>
-      <button type="button" role="radio" data-theme="paper"><i class="sw"><b></b><em></em></i><span>Paper</span></button>
-      <button type="button" role="radio" data-theme="print"><i class="sw"><b></b><em></em></i><span>Print</span></button>
-      <button type="button" role="radio" data-theme="terminal"><i class="sw"><b></b><em></em></i><span>Terminal</span></button>
-      <button type="button" role="radio" data-theme="graphite"><i class="sw"><b></b><em></em></i><span>Graphite</span></button>
-      <button type="button" role="radio" data-theme="chalk"><i class="sw"><b></b><em></em></i><span>Chalk</span></button>
-      <button type="button" role="radio" data-theme="blueprint"><i class="sw"><b></b><em></em></i><span>Blueprint</span></button>
-      <button type="button" role="radio" data-theme="riso"><i class="sw"><b></b><em></em></i><span>Riso</span></button>
-      <button type="button" role="radio" data-theme="letterpress"><i class="sw"><b></b><em></em></i><span>Letterpress</span></button>
-      <button type="button" role="radio" data-theme="status"><i class="sw"><b></b><em></em></i><span>Status</span></button>
-      <button type="button" role="radio" data-theme="lcd"><i class="sw"><b></b><em></em></i><span>LCD</span></button>
-      <button type="button" role="radio" data-theme="cork"><i class="sw"><b></b><em></em></i><span>Cork</span></button>
-    </div>
-    <h3 class="shead">Daily goal &amp; reminders</h3>
-    <label>Daily goal
-      <select id="rGoal"></select>
-    </label>
-    <div class="two">
-      <label>Remind me at
-        <select id="rAt1"></select>
-      </label>
-      <label>And again at
-        <select id="rAt2"></select>
-      </label>
-    </div>
-    <p id="rMsg"></p>
-    <button id="rOn" class="ghost" type="button">Turn on reminders</button>
-    <div id="rOnRow" class="two" hidden>
-      <button id="rTest" class="primary" type="button">Send a test</button>
-      <button id="rOff" class="ghost" type="button">Turn off</button>
-    </div>
     <p id="sMsg"></p>
     <div id="sLd" class="ld sm" role="progressbar" aria-label="Loading cards from Anki" aria-valuemin="0" aria-valuemax="100" hidden><b></b></div>
-    <div class="btns">
-      <button id="sSave" class="primary" type="button">Save &amp; sync</button>
-      <button id="sDemo" class="ghost" type="button">Try demo deck</button>
+    <!-- Each group shows one line saying how it's set; tap it to change it. Every change saves at once. -->
+    <div id="sGroups">
+    <details class="grp" id="gCards" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg><span class="gt"><b>Your cards</b><small class="gsum" id="sumCards"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <div id="sSrc" class="seg two" role="radiogroup" aria-label="Where your cards are">
+          <button type="button" role="radio" data-src="anki">Anki on a computer</button><button type="button" role="radio" data-src="phone">On this phone</button>
+        </div>
+        <div id="sPhone" class="srcbox" hidden>
+          <p class="muted">Your decks and progress are saved on this phone, with no computer needed.</p>
+          <div id="sDecks"></div>
+          <button id="sImport" class="primary" type="button">Import a deck file</button>
+          <input id="sFile" type="file" hidden>
+          <p class="muted fine">An Anki deck (.apkg or .colpkg), or a text or CSV file with a question and its answer on each line. You can download free decks from <a href="https://ankiweb.net/shared/decks" target="_blank" rel="noopener">AnkiWeb</a>.</p>
+        </div>
+        <div id="sAnki" class="srcbox">
+          <label>Your computer's Anki address
+            <input id="sUrl" type="url" inputmode="url" placeholder="https://your-mac.tailnet.ts.net" spellcheck="false" autocapitalize="off">
+          </label>
+          <label>Password <small>(only if you gave AnkiConnect an API key)</small>
+            <input id="sKey" type="password" placeholder="Leave empty if you didn't">
+          </label>
+          <button id="sSave" class="primary" type="button">Connect</button>
+        </div>
+        <label>Which deck
+          <select id="sDeck"><option value="">All decks</option></select>
+        </label>
+        <div id="sShareBox" class="srcbox" hidden>
+          <button id="sShare" class="ghost" type="button">Share this deck</button>
+          <p id="shMsg" class="muted fine">Sends the cards, explanations and pictures as one file. Your progress stays here.</p>
+        </div>
+        <label class="tog" id="sWebRow"><input id="sWeb" type="checkbox"> Back up to AnkiWeb after studying</label>
+      </div>
+    </details>
+    <details class="grp" id="gDaily" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="gt"><b>Cards each day</b><small class="gsum" id="sumDaily"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <div class="two">
+          <label>New cards a day
+            <input id="sNew" type="number" min="0" max="200" inputmode="numeric">
+          </label>
+          <label>Most reviews a day
+            <input id="sRev" type="number" min="1" max="2000" inputmode="numeric">
+          </label>
+        </div>
+        <label class="tog"><input id="sMix" type="checkbox"> Mix topics in new cards</label>
+      </div>
+    </details>
+    <details class="grp" id="gEx" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3z"/><path d="M9.5 21h5"/></svg><span class="gt"><b>Explanations</b><small class="gsum" id="sumEx"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <label>Show the explanation by itself
+          <select id="sAutoEx">
+            <option value="hard">After Hard or Again</option>
+            <option value="again">After Again only</option>
+            <option value="off">Never (tap Explain instead)</option>
+          </select>
+        </label>
+        <label class="tog" id="sSkipRow"><input id="sSkipRead" type="checkbox"> Not if I already read it for that card</label>
+        <label id="sReadRow" hidden><span class="rhead">“In words” reading speed <b id="sReadVal">Normal</b></span>
+          <input id="sReadSp" type="range" min="0.5" max="2" step="0.1" value="1" aria-label="“In words” reading speed">
+          <span class="rends" aria-hidden="true"><span>Slower</span><span>Faster</span></span>
+          <span id="sReadEx" aria-hidden="true"></span>
+        </label>
+      </div>
+    </details>
+    <details class="grp" id="gLook" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.5-.8 1.5-1.6 0-1.2-1-1.4-1-2.6 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg><span class="gt"><b>Look</b><small class="gsum" id="sumLook"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <div id="sTheme" class="themes" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" data-theme="classic"><i class="sw"><b></b><em></em></i><span>Classic</span></button>
+          <button type="button" role="radio" data-theme="paper"><i class="sw"><b></b><em></em></i><span>Paper</span></button>
+          <button type="button" role="radio" data-theme="print"><i class="sw"><b></b><em></em></i><span>Print</span></button>
+          <button type="button" role="radio" data-theme="terminal"><i class="sw"><b></b><em></em></i><span>Terminal</span></button>
+          <button type="button" role="radio" data-theme="graphite"><i class="sw"><b></b><em></em></i><span>Graphite</span></button>
+          <button type="button" role="radio" data-theme="chalk"><i class="sw"><b></b><em></em></i><span>Chalk</span></button>
+          <button type="button" role="radio" data-theme="blueprint"><i class="sw"><b></b><em></em></i><span>Blueprint</span></button>
+          <button type="button" role="radio" data-theme="riso"><i class="sw"><b></b><em></em></i><span>Riso</span></button>
+          <button type="button" role="radio" data-theme="letterpress"><i class="sw"><b></b><em></em></i><span>Letterpress</span></button>
+          <button type="button" role="radio" data-theme="status"><i class="sw"><b></b><em></em></i><span>Status</span></button>
+          <button type="button" role="radio" data-theme="lcd"><i class="sw"><b></b><em></em></i><span>LCD</span></button>
+          <button type="button" role="radio" data-theme="cork"><i class="sw"><b></b><em></em></i><span>Cork</span></button>
+        </div>
+      </div>
+    </details>
+    <details class="grp" id="gFeel" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><span class="gt"><b>Sound and vibration</b><small class="gsum" id="sumFeel"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <label class="tog"><input id="sSound" type="checkbox"> Sound</label>
+        <label class="tog"><input id="sHap" type="checkbox"> Vibration</label>
+        <label id="sHapRow">How strong
+          <select id="sHapLv">
+            <option value="light">Light</option>
+            <option value="medium">Medium</option>
+            <option value="strong">Strong</option>
+          </select>
+        </label>
+        <label class="tog"><input id="sStreak" type="checkbox"> Celebrate streaks</label>
+      </div>
+    </details>
+    <details class="grp" id="gRemind" name="sgrp">
+      <summary><svg class="gi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="gt"><b>Daily goal and reminders</b><small class="gsum" id="sumRemind"></small></span><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>
+      <div class="gbody">
+        <label>Daily goal
+          <select id="rGoal"></select>
+        </label>
+        <div class="two">
+          <label>Remind me at
+            <select id="rAt1"></select>
+          </label>
+          <label>And again at
+            <select id="rAt2"></select>
+          </label>
+        </div>
+        <p id="rMsg"></p>
+        <button id="rOn" class="ghost" type="button">Turn on reminders</button>
+        <div id="rOnRow" class="two" hidden>
+          <button id="rTest" class="primary" type="button">Send a test</button>
+          <button id="rOff" class="ghost" type="button">Turn off</button>
+        </div>
+      </div>
+    </details>
     </div>
+    <button id="sDemo" class="ghost" type="button">Try demo deck</button>
   </form>
 </div>
 

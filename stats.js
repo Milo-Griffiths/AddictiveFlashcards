@@ -218,7 +218,7 @@ function draw(animate) {
     secStruggle(),
     secRecords(st, bestCombo, todayN),
   ].join('');
-  stBody.innerHTML = html;
+  stBody.innerHTML = html; Interact.plain(stBody);
   whenLine();
   stBody.classList.toggle('still', !animate);
   if (animate) {
@@ -337,7 +337,7 @@ function lbHint(r) {
 function lbChip(r) {
   const d = (cfg.learnBy || {})[r.t], days = d ? daysUntil(d) : null;
   if (!d) return '<span class="lb-chip add">+ Learn by</span>';
-  if (days >= 0 && !r.unseen) return '<span class="lb-chip done">Learned ✓</span>';
+  if (days >= 0 && !r.unseen) return '<span class="lb-chip done">Learned</span>';
   return `<span class="lb-chip${days < 0 ? ' past' : days <= 3 ? ' soon' : ''}">${days < 0 ? 'Date passed' : days === 0 ? 'Learn today' : `Learn by ${fmtDay(d).replace(/^\w+ /, '')}`}</span>`;
 }
 // all the goals together: how many new cards a day they ask for, against the daily new-card limit
