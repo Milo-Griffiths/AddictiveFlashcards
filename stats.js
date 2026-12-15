@@ -218,7 +218,7 @@ function draw(animate) {
     secStruggle(),
     secRecords(st, bestCombo, todayN),
   ].join('');
-  stBody.innerHTML = html;
+  stBody.innerHTML = html; Interact.plain(stBody);
   whenLine();
   stBody.classList.toggle('still', !animate);
   if (animate) {

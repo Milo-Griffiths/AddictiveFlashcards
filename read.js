@@ -177,7 +177,7 @@ const Read = (() => {
     const body = $('#exBody');
     body.innerHTML = '';
     box = build(lines);
-    body.appendChild(box);
+    body.appendChild(Interact.plain(box));
     go(-1);
     ex.hidden = false; $('#exPanel').scrollTop = 0;
     haptic(1); if (!wasOpen) SFX.open();

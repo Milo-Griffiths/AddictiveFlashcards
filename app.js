@@ -1033,6 +1033,7 @@ function makeCard(c, isNext) {
   dashList(el.querySelector('.q')); dashList(el.querySelector('.a'));
   formatCode(el.querySelector('.body'), langOf(c), true);
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
+  Interact.plain(el.querySelector('.body'));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   const b = el.querySelector('.exb');
@@ -1243,6 +1244,7 @@ function openExplain(c, auto) {
   formatCode($('#exBody'), lang, false);
   wrapTables($('#exBody'));
   Interact.setup($('#exBody'));   // step-through diagrams and switches
+  Interact.plain($('#exBody')); Interact.plain(recap);
   for (const d of document.querySelectorAll('#exBody svg, #exBody img, #exCard img')) d.onclick = (e) => { if (e.target.closest('[data-in], .gl, [data-note]')) return; e.stopPropagation(); Zoom.open(d); };
   $('#exTopic').textContent = c.topic ? topicName(c.topic) : '';
   updateBadBtn();
