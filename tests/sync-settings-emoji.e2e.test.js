@@ -91,6 +91,8 @@ test('faster syncs, grouped settings, plain symbols', { skip: !chromium && 'Play
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(url);
     await page.waitForFunction(() => typeof Local !== 'undefined' && typeof sync === 'function');
+    // a first run with no Anki ends by opening Settings; wait for that, so it can't land in the middle of a test
+    await page.waitForFunction(() => !$('#sheet').hidden);
     return { page, errors };
   };
 
@@ -164,9 +166,8 @@ test('faster syncs, grouped settings, plain symbols', { skip: !chromium && 'Play
     assert.equal(await page.evaluate(() => LS.get('cfg', {}).newLimit), 7);
     assert.equal(await page.textContent('#sumDaily'), '7 new · up to 300 reviews');
     // closing fetches the day's cards again with the new number
-    await page.evaluate(() => { window.__log = []; closeSheet(); });
-    await page.waitForFunction(() => window.__log.length > 0 && !syncing);
-    assert.equal(await page.evaluate(() => deck.filter((c) => c.isNew).length), 7);
+    await page.evaluate(() => closeSheet());
+    await page.waitForFunction(() => deck.filter((c) => c.isNew).length === 7, null, { timeout: 15000 });
     assert.deepEqual(errors, []);
   });
 

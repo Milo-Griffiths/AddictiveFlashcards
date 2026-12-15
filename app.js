@@ -4248,7 +4248,11 @@ let cardsDirty = false;
 function closeSheet() {
   $('#sheet').hidden = true;
   if (readEx) readEx.stop();
-  if (cardsDirty) { cardsDirty = false; if (hasSource() && !cfg.demo && !syncing) sync(true, true); }
+  if (cardsDirty && hasSource() && !cfg.demo) {   // a sync already under way finishes first, then this one runs
+    cardsDirty = false;
+    const go = () => (syncing ? setTimeout(go, 300) : sync(true, true));
+    go();
+  }
 }
 // the one line under each group's name, saying how it's set
 const THEME_NAMES = { lcd: 'LCD' };
@@ -4267,6 +4271,8 @@ function sumUI() {
 }
 for (const ev of ['change', 'input']) $('#sheet .panel').addEventListener(ev, () => setTimeout(sumUI));
 $('#sheet .panel').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(sumUI); });
+// opens one group now (the toggle event that follows finds it already done)
+function openGroup(id) { $('#' + id).open = true; if (id === 'gEx') readSpeedUI(); }
 // one group open at a time (also where <details name> isn't supported), and it scrolls into view
 for (const g of document.querySelectorAll('#sGroups .grp')) g.addEventListener('toggle', () => {
   if (g.id === 'gEx') readSpeedUI();
@@ -4299,7 +4305,7 @@ function readSpeedUI() {
   $('#sReadSp').value = v; $('#sReadVal').textContent = readVal(v);
   if (row.hidden || $('#sheet').hidden || !$('#gEx').open) { if (readEx) readEx.stop(); return; }
   if (!readEx) readEx = Read.sample($('#sReadEx'));
-  readEx.restart();
+  if (!readEx.running) readEx.restart();   // already playing: leave it (opening the group calls this twice)
 }
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
