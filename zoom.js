@@ -37,6 +37,8 @@ const Zoom = (() => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return;
     src = el; closing = false;
+    const toned = el.closest('[data-tone]');                       // Cork: the enlarged picture sits on the paper of the note it came from
+    if (toned) root.dataset.tone = toned.dataset.tone; else delete root.dataset.tone;
     const node = el.cloneNode(true);
     node.onclick = null;
     node.style.cssText = 'display:block;width:100%;height:100%;margin:0;max-width:none;max-height:none;visibility:visible';
