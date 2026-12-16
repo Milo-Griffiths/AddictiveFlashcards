@@ -465,6 +465,64 @@ function makeLocal(opt = {}) {
       await write((s) => s('notes').put(n), ['notes']);
       return null;
     },
+    // Note types and their fields, for the New card sheet
+    modelNames: () => Object.values(col.models).map((m) => m.name).sort(),
+    modelFieldNames: ({ modelName }) => {
+      const m = Object.values(col.models).find((x) => x.name === modelName);
+      if (!m) throw new Error('model was not found: ' + modelName);
+      return m.flds.slice();
+    },
+    // A new note, with a new card for each of its note type's cards that has something on its front (as Anki
+    // does). The cards start as new cards, after the ones already waiting.
+    addNote: async ({ note }) => {
+      if (M) return M.add(note);                               // an Anki copy: the note goes to Anki, then comes back
+      const m = note && Object.values(col.models).find((x) => x.name === note.modelName);
+      if (!m) throw new Error('model was not found: ' + (note && note.modelName));
+      const flds = m.flds.map((f) => String((note.fields || {})[f] ?? ''));
+      if (isEmpty(flds[0])) throw new Error('cannot create note because it is empty');
+      let d = deckIdByName(note.deckName || 'Default'), newDeck = null;
+      if (!d) { let id = 1; for (const k of Object.keys(col.decks)) id = Math.max(id, +k + 1); d = newDeck = { id, name: note.deckName || 'Default', conf: DEFAULT_CONF }; }
+      let id = Date.now(); while (col.notes.has(id)) id++;
+      const n = { id, guid: 'fc' + id.toString(36) + Math.random().toString(36).slice(2, 8), mid: m.id, flds, tags: tagsOf(note.tags) };
+      col.notes.set(n.id, n);
+      let maxPos = 0; for (const c of col.cards.values()) if (c.type === 0 && c.due > maxPos) maxPos = c.due;
+      const ords = [];
+      if (m.type === 1) {                                      // cloze: one card per {{cN::…}}
+        const nums = new Set(); let x; const re = /\{\{c(\d+)::/g;
+        for (const f of flds) while ((x = re.exec(f))) nums.add(+x[1] - 1);
+        ords.push(...[...nums].sort((a, b) => a - b));
+      } else {
+        // a card whose front comes out the same with every field empty has nothing on it
+        const blank = { ...n, flds: flds.map(() => '') };
+        (m.tmpls || []).forEach((t, ord) => {
+          const probe = { id: -1, nid: n.id, did: d.id, ord };
+          const full = strip(render(probe).question).trim();
+          col.notes.set(n.id, blank); const none = strip(render(probe).question).trim(); col.notes.set(n.id, n);
+          if (full && full !== none) ords.push(ord);
+        });
+        if (!ords.length && m.tmpls && m.tmpls.length) ords.push(0);
+      }
+      const cards = [];
+      let cid = id; for (const ord of ords) { while (col.cards.has(cid)) cid++; cards.push({ id: cid, nid: n.id, did: d.id, ord, type: 0, queue: 0, due: ++maxPos, ivl: 0, left: 0, reps: 0, lapses: 0, s: 0, d: 0, lr: 0, first: 0 }); cid++; }
+      if (!cards.length) { col.notes.delete(n.id); throw new Error('cannot create note because it would have no cards'); }
+      const decks = newDeck ? { ...col.decks, [newDeck.id]: newDeck } : col.decks;
+      await write((s) => { s('notes').put(n); for (const c of cards) s('cards').put(c); if (newDeck) s('meta').put(decks, 'decks'); }, ['notes', 'cards', 'meta']);
+      col.decks = decks;
+      for (const c of cards) col.cards.set(c.id, c);
+      return n.id;
+    },
+    // Notes go with all their cards and the cards' review history
+    deleteNotes: async ({ notes }) => {
+      if (M) return M.del((notes || []).map(Number));
+      const gone = new Set((notes || []).map(Number)), cards = [...col.cards.values()].filter((c) => gone.has(c.nid));
+      await write((s) => {
+        for (const id of gone) s('notes').delete(id);
+        for (const c of cards) { s('cards').delete(c.id); for (const r of col.revlog.get(c.id) || []) s('revlog').delete(r.id); }
+      }, ['notes', 'cards', 'revlog']);
+      for (const id of gone) col.notes.delete(id);
+      for (const c of cards) { col.cards.delete(c.id); col.revlog.delete(c.id); }
+      return null;
+    },
     removeTags: async ({ notes, tags }) => {
       const drop = new Set(tagsOf(tags).map((t) => t.toLowerCase())), changed = [];
       for (const id of notes || []) { const n = col.notes.get(+id); if (!n) continue; n.tags = n.tags.filter((x) => !drop.has(x.toLowerCase())); changed.push(n); }

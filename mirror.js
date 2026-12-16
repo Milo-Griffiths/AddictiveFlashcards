@@ -38,6 +38,8 @@ const Mirror = (() => {
     saved: () => changed(),
     tagOp: (nids, tags, on) => { if (nids.length && tags.length) { ops.push({ nids, tags, on }); saveMeta().catch(() => {}); } },
     edit: (note) => edit(note),
+    add: (note) => add(note),
+    del: (nids) => del(nids),
   };
   const L = makeLocal({ db: 'flowcards-mirror', mirror: hooks }), S = L.store;
 
@@ -382,9 +384,10 @@ const Mirror = (() => {
   async function push() {
     const col = await L.load();
     await homeBack();                                         // a sync cut off half way: put cards back in their decks
+    await sendNotes();                                        // cards deleted and added on the phone
     const dirty = [...col.cards.values()].filter((c) => c.dirty || c.susp || (col.revlog.get(c.id) || []).some((r) => r.mine));
     if (!dirty.length && !ops.length) return 0;
-    if (!dirty.length && !ops.some((o) => !o.edit)) { await sendEdits(); return 0; }
+    if (!dirty.length && !ops.some((o) => o.nids)) { await sendEdits(); return 0; }
     const mods = new Map();
     for (const part of chunks(dirty.map((c) => c.id), 2000)) for (const r of await legacy('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) mods.set(r.cardId, r.mod);
     const today = S.dayNo(), sent = [], rows = [], review = [], fsrsMove = [], suspend = [], unsuspend = [], learnWait = [];
@@ -436,7 +439,7 @@ const Mirror = (() => {
     if (unsuspend.length) await legacy('unsuspend', { cards: unsuspend }, 60000);
     // 3. card edits, then tags (leech, reports and flags made on the phone)
     await sendEdits();
-    const tagOps = ops.filter((o) => !o.edit);
+    const tagOps = ops.filter((o) => o.nids);
     for (const o of tagOps) await legacy(o.on ? 'addTags' : 'removeTags', { notes: o.nids, tags: o.tags.join(' ') }, 60000);
     // done: mark it all as sent
     const pushed = new Set();
@@ -553,6 +556,68 @@ const Mirror = (() => {
       put.add(n); for (const c of drawNote(col, n.id, before)) cards.add(c);
     }
     await S.write((s) => { for (const n of put) s('notes').put(n); for (const c of cards) s('cards').put(c); }, ['notes', 'cards']);
+  }
+
+  /* ---------- new and deleted notes ---------- */
+  // A deleted note goes from the phone's copy at once (with its cards and their history) and waits in `ops` as
+  // {del: noteId, at}. A new note waits as {add: key, note: {deckName, modelName, fields, tags}, at}: it isn't on
+  // the phone's copy until Anki has made it, so its cards (with Anki's own ids) come down with the next download.
+  // Both are sent straight away when Anki can be reached, otherwise at the next sync, before anything else.
+  async function add(note) {
+    const col = await L.load();
+    const m = note && Object.values(col.models).find((x) => x.name === note.modelName);
+    if (!m) throw new Error('model was not found: ' + (note && note.modelName));
+    const fields = {}; for (const f of m.flds) fields[f] = String((note.fields || {})[f] ?? '');
+    if (!fields[m.flds[0]] || !fields[m.flds[0]].replace(/<[^>]*>|&nbsp;|\s/g, '')) throw new Error('cannot create note because it is empty');
+    const tags = (Array.isArray(note.tags) ? note.tags : String(note.tags || '').split(/\s+/)).filter(Boolean);
+    const o = { add: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), note: { deckName: note.deckName, modelName: m.name, fields, tags }, at: Date.now() };
+    ops.push(o); await saveMeta(); changed();
+    let sent = false;
+    if (conn.url && !busy) { try { sent = (await sendNotes([o.add], 8000)).includes(o.add); } catch {} }
+    return { sent };
+  }
+  async function del(nids) {
+    const col = await L.load(), gone = new Set(nids), at = Date.now();
+    const cards = [...col.cards.values()].filter((c) => gone.has(c.nid));
+    // edits and tags still waiting for these notes have nothing to go to now
+    ops = ops.filter((o) => !(o.edit && gone.has(o.edit)));
+    for (const o of ops) if (o.nids) o.nids = o.nids.filter((n) => !gone.has(n));
+    ops = ops.filter((o) => !o.nids || o.nids.length);
+    for (const nid of gone) ops.push({ del: nid, at });
+    await S.write((s) => {
+      for (const id of gone) s('notes').delete(id);
+      for (const c of cards) { s('cards').delete(c.id); for (const r of col.revlog.get(c.id) || []) s('revlog').delete(r.id); }
+      s('meta').put(ops, 'ops');
+    }, ['notes', 'cards', 'revlog', 'meta']);
+    for (const id of gone) col.notes.delete(id);
+    for (const c of cards) { col.cards.delete(c.id); col.revlog.delete(c.id); }
+    changed();
+    let sent = false;
+    if (conn.url && !busy) { try { const done = await sendNotes(nids, 8000); sent = nids.every((n) => done.includes(n)); } catch {} }
+    return { sent };
+  }
+  // Sends waiting deletions and new notes (all, or these: note ids / add keys). Returns those Anki now has.
+  async function sendNotes(only = null, timeout = 30000) {
+    const list = ops.filter((o) => (o.add || o.del) && (!only || only.includes(o.add || o.del)));
+    if (!list.length) return [];
+    const done = new Set();
+    const dels = list.filter((o) => o.del);
+    if (dels.length) { await legacy('deleteNotes', { notes: dels.map((o) => o.del) }, timeout); for (const o of dels) done.add(o); }
+    const adds = list.filter((o) => o.add);
+    if (adds.length) {
+      // the deck is made first if it isn't there (createDeck leaves one that is alone)
+      const res = await multi(adds.flatMap((o) => [['createDeck', { deck: o.note.deckName }], ['addNote', { note: { ...o.note, options: { allowDuplicate: true } } }]]), timeout);
+      adds.forEach((o, i) => {
+        const r = res[2 * i + 1];
+        if (!r.error && r.result) done.add(o);
+        // Anki keeps refusing it (its note type gone, say): stop after a few syncs rather than hold the rest up
+        else if ((o.tries = (o.tries || 0) + 1) >= 5) { console.warn('Anki would not add a card', o.note, r.error); done.add(o); }
+      });
+    }
+    ops = ops.filter((o) => !done.has(o));
+    await saveMeta();
+    changed();
+    return [...done].map((o) => o.add || o.del);
   }
 
   /* ---------- the whole sync ---------- */

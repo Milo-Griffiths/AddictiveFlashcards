@@ -838,7 +838,7 @@ svg .dot { fill: currentColor; }
 #tHead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; position: sticky; top: -10px; z-index: 3; margin: -10px -20px 0; padding: 10px 20px 8px; background: inherit; border-radius: inherit; }
 #tHead .trow { display: flex; align-items: center; gap: 8px; }
 #tHead #search { flex: 1; min-width: 0; }
-#tClose { flex: none; width: 46px; height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--field); color: var(--text); }
+#tClose, #tAdd { flex: none; width: 46px; height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--field); color: var(--text); }
 #topics .panel.dragging { animation: none; transition: none; }
 #topics .panel.settle { transition: transform .22s cubic-bezier(.2,.9,.3,1); }
 #topics .panel.away { transition: transform .2s cubic-bezier(.5,0,.75,.4); transform: translateY(110%); }
@@ -916,9 +916,34 @@ svg .dot { fill: currentColor; }
 #edit .fld ul, #edit .fld ol { padding-left: 22px; margin: 4px 0; }
 #edMsg { margin: 0; font-size: 13px; line-height: 1.4; }
 #edMsg.bad { color: var(--again); }
-.edBtns { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+#edRow { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 10px; }
+#edRow > * { min-width: 0; }
+/* a narrow phone: the bin without its word, and the top of the topics sheet a little tighter */
+@media (max-width: 359px) {
+  #edDel span { display: none; }
+  #edRow { gap: 8px; }
+  #tHead .trow { gap: 6px; }
+  #tClose, #tAdd { width: 42px; }
+}
+#edRow[hidden], #edDel[hidden], #edMeta[hidden], #edTypeRow[hidden] { display: none; }
+#edRow:has(#edDel[hidden]) { grid-template-columns: auto 1fr; }
 #edHtml.on { color: var(--accent); border-color: var(--accent); }
-#edHtml:disabled, #edSave:disabled { opacity: .45; }
+#edHtml:disabled, #edSave:disabled, #edDel:disabled, #edAskYes:disabled { opacity: .45; }
+/* Delete: a quiet bin, then a plain question before anything goes */
+#edDel { display: inline-flex; align-items: center; gap: 6px; padding: 11px 14px; color: var(--again); border-color: rgba(var(--again-rgb), .35); }
+#edAsk { display: grid; gap: 12px; padding: 14px; border-radius: 14px; border: 1px solid rgba(var(--again-rgb), .45); background: rgba(var(--again-rgb), .08); }
+#edAsk[hidden] { display: none; }
+#edAsk p { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text); }
+#edAsk .edBtns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#edAskYes { background: var(--again); color: #fff; }
+html[data-theme=classic] #edAskYes, html:not([data-theme]) #edAskYes, html[data-theme=graphite] #edAskYes, html[data-theme=chalk] #edAskYes { color: var(--bg); }
+/* New card: deck, card type and tags under the fields */
+#edMeta { display: grid; gap: 12px; }
+#edit select.fld { min-height: 48px; padding-right: 36px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+  background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+#edit input.fld { min-height: 48px; }
+#edit input.fld::placeholder { color: var(--dim); opacity: .8; }
 
 /* ---------- lectures, nested under a topic ---------- */
 #lecList, #pLectures { margin-top: 12px; }
