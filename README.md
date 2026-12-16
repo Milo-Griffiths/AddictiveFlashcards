@@ -193,6 +193,7 @@ At the next sync with Anki open, every answer goes back with its real time and t
 - **Reviewed in Anki or AnkiDroid too?** If a card was studied in Anki since the last sync as well as on the phone, Anki's schedule wins and the phone's answer is still added to the card's history. Anki can then give that card one interval a little longer than it would have, once.
 - **Cards in their learning steps** (with today's AnkiConnect) are sent once they leave their steps, usually the same or next day. Until then they show as waiting (↑) in the status pill.
 - **FSRS:** the phone keeps each card's exact memory state. Anki rebuilds it from the review history at the sync (a few thousandths off at most), and nothing in Anki is reset or asks for a full AnkiWeb sync.
+- **Editing a card** (the faint pencil on a flipped card) works without Anki too: the card shows the new text straight away and the change goes to Anki at the next sync. If the same note was also changed in Anki after your edit, Anki's change is kept.
 - Turning it off sends anything still waiting first, then removes the copy from the phone.
 
 ## Topics and practice mode

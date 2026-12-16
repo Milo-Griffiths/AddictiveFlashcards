@@ -1575,7 +1575,7 @@ async function openEdit(c) {
     edMsg(''); $('#edSave').disabled = false; $('#edHtml').disabled = false;
   } catch (e) {
     if (edCard !== c) return;
-    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onPhone() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. Editing needs Anki open on your computer.', true);
+    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onLocal() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. Editing needs Anki open on your computer.', true);
   }
 }
 function closeEdit() {
@@ -1615,7 +1615,8 @@ async function saveEdit() {
       toast('Saved (demo: only on this screen)'); haptic(1); SFX.pick(true);
       return;
     }
-    await anki('updateNoteFields', { note: { id: c.note, fields: changed } }, 15000);
+    const res = await anki('updateNoteFields', { note: { id: c.note, fields: changed } }, 15000);
+    const later = mirrorOn() && res && res.sent === false;   // the whole deck is on the phone: Anki gets it at the next sync
     // Anki skips the change if the note is open in its Browse window, so check it took
     const [n] = await anki('notesInfo', { notes: [c.note] }, 10000);
     const nf = (n && n.fields) || {};
@@ -1624,14 +1625,15 @@ async function saveEdit() {
       return;
     }
     closeEdit();
-    toast(onPhone() ? 'Saved' : 'Saved to Anki'); haptic(1); SFX.pick(true);
+    toast(onPhone() ? 'Saved' : later ? 'Saved · goes to Anki at the next sync' : 'Saved to Anki'); haptic(1); SFX.pick(true);
+    if (later) { await mirrorCount(); setStatus(); }
     const names = Object.keys(nf).sort((a, b) => nf[a].order - nf[b].order);
     try {
       const fresh = await buildCards(await cardsInfo((n.cards && n.cards.length) ? n.cards : [c.id]), exAll || (await IDB.get('ex')) || {});
       edApply(new Map(fresh.map((x) => [x.id, x])), c.note, names.map((k) => nf[k].value));
     } catch { toast('Saved · the new text shows on the next sync'); }
   } catch (e) {
-    edMsg(onPhone() ? 'Couldn’t save: ' + (e.message || e) : 'Couldn’t save: can’t reach Anki. Your changes are still here, so try again in a moment.', true);
+    edMsg(onLocal() ? 'Couldn’t save: ' + (e.message || e) : 'Couldn’t save: can’t reach Anki. Your changes are still here, so try again in a moment.', true);
   } finally {
     edBusy = false; if (!$('#edit').hidden) $('#edSave').disabled = false;
   }

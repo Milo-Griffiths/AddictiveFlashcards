@@ -232,8 +232,11 @@ const Mirror = (() => {
     for (const part of chunks(nids, 2000)) for (const r of await legacy('notesModTime', { notes: part }, 60000)) if (r && r.noteId) nm.set(r.noteId, r.mod);
     const noteChanged = new Set(nids.filter((n) => { const x = col.notes.get(n); return !x || x.amod !== nm.get(n); }));
     // a note type's templates changed (findModelsByName carries its mod time): its cards look different
-    const modelMods = {};
-    try { for (const m of await legacy('findModelsByName', { modelNames: must(modelsR) }, 30000)) if (m && m.name) modelMods[m.name] = m.mod; } catch {}
+    const modelMods = {}, modelFull = {};
+    try { for (const m of await legacy('findModelsByName', { modelNames: must(modelsR) }, 30000)) if (m && m.name) { modelMods[m.name] = m.mod; modelFull[m.name] = m; } } catch {}
+    // the templates, so a card edited on the phone can be drawn again there before Anki has the change
+    const tmplsOf = (name, prev) => { const m = modelFull[name]; return m && Array.isArray(m.tmpls) ? m.tmpls.map((t) => ({ name: t.name, ord: t.ord, qfmt: t.qfmt || '', afmt: t.afmt || '' })) : (prev && prev.tmpls) || []; };
+    const typeOf = (name, prev) => (modelFull[name] && modelFull[name].type != null ? modelFull[name].type : (prev && prev.type) || 0);
     const modelChanged = new Set(Object.keys(modelMods).filter((n) => col.models[n] && col.models[n].amod !== modelMods[n]));
     const todoSet = new Set(todo);
     for (const c of have.values()) if (wanted.has(c.id) && !todoSet.has(c.id) && (noteChanged.has(c.nid) || modelChanged.has((col.notes.get(c.nid) || {}).mid))) { todo.push(c.id); todoSet.add(c.id); }
@@ -284,8 +287,8 @@ const Mirror = (() => {
       const old = have.get(r.cardId), log = logs.get(r.cardId) || [], m = mems.get(r.cardId);
       const unsent = old ? (col.revlog.get(old.id) || []).filter((x) => x.mine) : [];
       const dayDue = isDayDue(r.type, r.queue, r.due);
-      if (r.modelName) models[r.modelName] = { ...(models[r.modelName] || {}), id: r.modelName, name: r.modelName, css: r.css || '', amod: modelMods[r.modelName] ?? null, type: 0,
-        flds: r.fields ? Object.entries(r.fields).sort((a, b) => a[1].order - b[1].order).map(([k]) => k) : (models[r.modelName] || {}).flds || [], tmpls: [] };
+      if (r.modelName) models[r.modelName] = { ...(models[r.modelName] || {}), id: r.modelName, name: r.modelName, css: r.css || '', amod: modelMods[r.modelName] ?? null, type: typeOf(r.modelName, models[r.modelName]),
+        flds: r.fields ? Object.entries(r.fields).sort((a, b) => a[1].order - b[1].order).map(([k]) => k) : (models[r.modelName] || {}).flds || [], tmpls: tmplsOf(r.modelName, models[r.modelName]) };
       const allLog = [...log, ...unsent.filter((u) => !log.some((x) => x.id === u.id))].sort((a, b) => a.id - b.id);
       // The FSRS memory. A card the phone just sent keeps the phone's own: exactly what Anki would hold had you
       // studied it there (the new AnkiConnect can't write it, so Anki works its own out again from the history,
@@ -306,8 +309,9 @@ const Mirror = (() => {
     for (const n of notes.values()) {
       const flds = Object.entries(n.fields || {}).sort((a, b) => a[1].order - b[1].order);
       putNotes.push({ id: n.noteId, guid: '', mid: n.modelName, flds: flds.map(([, v]) => v.value), tags: n.tags || [], amod: nm.get(n.noteId) ?? n.mod ?? null });
-      if (n.modelName && !models[n.modelName]) models[n.modelName] = { id: n.modelName, name: n.modelName, css: '', amod: modelMods[n.modelName] ?? null, type: 0, flds: flds.map(([k]) => k), tmpls: [] };
+      if (n.modelName && !models[n.modelName]) models[n.modelName] = { id: n.modelName, name: n.modelName, css: '', amod: modelMods[n.modelName] ?? null, type: typeOf(n.modelName), flds: flds.map(([k]) => k), tmpls: tmplsOf(n.modelName) };
     }
+    for (const [name, m] of Object.entries(models)) if (modelFull[name]) m.tmpls = tmplsOf(name, m), m.type = typeOf(name, m);
     const keepNotes = new Set([...have.values()].filter((c) => wanted.has(c.id)).map((c) => c.nid).concat(putCards.map((c) => c.nid)));
     const goneNotes = [...col.notes.keys()].filter((n) => !keepNotes.has(n));
     await S.write((s) => {
@@ -326,6 +330,7 @@ const Mirror = (() => {
       const c2 = await L.load(), fix = [...c2.cards.values()].filter((c) => c.adue != null && c.due == null);
       if (fix.length) { for (const c of fix) c.due = c.adue + meta.offset; await S.write((s) => { for (const c of fix) s('cards').put(c); }, ['cards']); }
     }
+    await keepEdits();
     return { cards: ids.length, downloaded: putCards.length, removed: gone.length };
   }
 
@@ -379,6 +384,7 @@ const Mirror = (() => {
     await homeBack();                                         // a sync cut off half way: put cards back in their decks
     const dirty = [...col.cards.values()].filter((c) => c.dirty || c.susp || (col.revlog.get(c.id) || []).some((r) => r.mine));
     if (!dirty.length && !ops.length) return 0;
+    if (!dirty.length && !ops.some((o) => !o.edit)) { await sendEdits(); return 0; }
     const mods = new Map();
     for (const part of chunks(dirty.map((c) => c.id), 2000)) for (const r of await legacy('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) mods.set(r.cardId, r.mod);
     const today = S.dayNo(), sent = [], rows = [], review = [], fsrsMove = [], suspend = [], unsuspend = [], learnWait = [];
@@ -428,8 +434,10 @@ const Mirror = (() => {
     for (const c of review) if (c.queue === -1) suspend.push(c.id);           // a leech the deck suspends (setDueDate un-suspends)
     if (suspend.length) await legacy('suspend', { cards: suspend }, 60000);
     if (unsuspend.length) await legacy('unsuspend', { cards: unsuspend }, 60000);
-    // 3. tags (leech, reports and flags made on the phone)
-    for (const o of ops.slice()) await legacy(o.on ? 'addTags' : 'removeTags', { notes: o.nids, tags: o.tags.join(' ') }, 60000);
+    // 3. card edits, then tags (leech, reports and flags made on the phone)
+    await sendEdits();
+    const tagOps = ops.filter((o) => !o.edit);
+    for (const o of tagOps) await legacy(o.on ? 'addTags' : 'removeTags', { notes: o.nids, tags: o.tags.join(' ') }, 60000);
     // done: mark it all as sent
     const pushed = new Set();
     await S.write((s) => {
@@ -440,24 +448,111 @@ const Mirror = (() => {
         c.wrote = review.includes(c);
         s('cards').put(c); pushed.add(c.id);
       }
-      ops = []; s('meta').put(ops, 'ops');
+      ops = ops.filter((o) => !tagOps.includes(o)); s('meta').put(ops, 'ops');
     }, ['cards', 'revlog', 'meta']);
     S.forget();
     return pushed.size;
   }
 
-  /* ---------- note edits: straight to Anki, then back ---------- */
+  /* ---------- note edits ---------- */
+  // An edit shows on the phone at once (the note, and its cards drawn again from their note type's templates)
+  // and waits in `ops` as {edit: noteId, fields, at, base} until Anki has it: sent straight away when Anki can be
+  // reached, otherwise at the next sync. base: the note's modification time in Anki when it was edited, to
+  // tell whether Anki changed it too.
+  const editsOf = () => ops.filter((o) => o.edit);
+  function drawNote(col, nid, before) {
+    const n = col.notes.get(nid), m = n && col.models[n.mid];
+    if (!n) return [];
+    const names = (m && m.flds) || [], cards = [...col.cards.values()].filter((c) => c.nid === nid);
+    for (const c of cards) {
+      // Anki's drawing starts with the note type's styles: keep them
+      const style = (/^\s*<style>[\s\S]*?<\/style>/.exec(c.q || '') || [''])[0];
+      if (m && m.tmpls && m.tmpls.length) {
+        const q0 = c.q, a0 = c.a; c.q = null; c.a = null;
+        try { const r = S.render(c); c.q = style + r.question; c.a = style + r.answer; } catch { c.q = q0; c.a = a0; }
+      } else if (before) {
+        // no templates on the phone yet: swap each changed field's old text for the new
+        names.forEach((k, i) => {
+          const was = before[i] || '', now = n.flds[i] || '';
+          if (was && was !== now) { c.q = String(c.q || '').split(was).join(now); c.a = String(c.a || '').split(was).join(now); }
+        });
+      }
+    }
+    return cards;
+  }
+  // the edit on the phone's copy (no Anki needed)
+  function editHere(col, note, at) {
+    const n = col.notes.get(+note.id);
+    if (!n) throw new Error('note was not found');
+    const names = (col.models[n.mid] || { flds: [] }).flds, before = n.flds.slice(), flds = n.flds.slice();
+    for (const [k, v] of Object.entries(note.fields || {})) {
+      const i = names.indexOf(k);
+      if (i < 0) throw new Error(`field ${k} was not found`);
+      flds[i] = String(v);
+    }
+    n.flds = flds;
+    const cards = drawNote(col, n.id, before);
+    const was = ops.find((o) => o.edit === n.id);
+    if (was) { Object.assign(was.fields, note.fields); was.at = at; }
+    else ops.push({ edit: n.id, fields: { ...note.fields }, at, base: n.amod ?? null });
+    return { n, cards };
+  }
   async function edit(note) {
-    await legacy('updateNoteFields', { note }, 20000);
-    const col = await L.load(), ids = [...col.cards.values()].filter((c) => c.nid === +note.id).map((c) => c.id);
-    const fields = meta.mode === 'new' ? { fields: ['cardId', 'question', 'answer', 'mod'] } : {};
-    const [ci, ni] = await multi([['cardsInfo', { cards: ids, ...fields }], ['notesInfo', { notes: [+note.id] }]], 30000);
-    const rows = must(ci), n = must(ni)[0];
-    for (const r of rows) { const c = col.cards.get(r.cardId); if (c) { c.q = r.question; c.a = r.answer; } }
-    const nn = col.notes.get(+note.id);
-    if (nn && n) { nn.flds = Object.entries(n.fields || {}).sort((a, b) => a[1].order - b[1].order).map(([, v]) => v.value); nn.tags = n.tags || nn.tags; }
-    await S.write((s) => { for (const id of ids) s('cards').put(col.cards.get(id)); if (nn) s('notes').put(nn); }, ['cards', 'notes']);
-    return null;
+    const col = await L.load(), { n, cards } = editHere(col, note, Date.now());
+    await S.write((s) => { s('notes').put(n); for (const c of cards) s('cards').put(c); s('meta').put(ops, 'ops'); }, ['notes', 'cards', 'meta']);
+    changed();
+    let sent = false;
+    if (conn.url && !busy) { try { sent = (await sendEdits([n.id], 8000)).includes(n.id); } catch {} }
+    return { sent };
+  }
+  // Sends waiting edits (all, or these notes'). If Anki changed the note too since, the newer change wins.
+  // Returns the notes now settled; an edit Anki didn't take (the note open in its Browse window) keeps waiting.
+  async function sendEdits(only = null, timeout = 30000) {
+    const list = editsOf().filter((o) => !only || only.includes(o.edit));
+    if (!list.length) return [];
+    const mods = new Map();
+    for (const r of await legacy('notesModTime', { notes: list.map((o) => o.edit) }, timeout)) if (r && r.noteId) mods.set(r.noteId, r.mod);
+    const done = [], send = [];
+    for (const o of list) {
+      if (!mods.has(o.edit)) { done.push(o.edit); continue; }                       // deleted in Anki
+      const m = mods.get(o.edit);
+      if (o.base != null && m !== o.base && m * 1000 > o.at) { done.push(o.edit); continue; }   // Anki's is newer
+      send.push(o);
+    }
+    if (send.length) {
+      const res = await multi(send.map((o) => ['updateNoteFields', { note: { id: o.edit, fields: o.fields } }]), timeout);
+      const info = await legacy('notesInfo', { notes: send.map((o) => o.edit) }, timeout);
+      send.forEach((o, i) => {
+        const f = (info[i] && info[i].fields) || {};
+        if (!res[i].error && Object.entries(o.fields).every(([k, v]) => f[k] && f[k].value === v)) done.push(o.edit);
+        // Anki took it but keeps the text a little differently: stop after a few goes rather than wait forever
+        else if (!res[i].error && (o.tries = (o.tries || 0) + 1) >= 3) done.push(o.edit);
+      });
+    }
+    const settled = new Set(done);
+    ops = ops.filter((o) => !(o.edit && settled.has(o.edit) && list.includes(o)));
+    await saveMeta();
+    // read back from Anki on the next download (its own drawing of the cards)
+    if (done.length) {
+      const col = await L.load(), put = [];
+      for (const nid of done) { const n = col.notes.get(nid); if (n) { n.amod = -1; put.push(n); } }
+      await S.write((s) => { for (const n of put) s('notes').put(n); }, ['notes']);
+    }
+    changed();
+    return done;
+  }
+  // after a download: edits still waiting stay on the phone's copy
+  async function keepEdits() {
+    const list = editsOf();
+    if (!list.length) return;
+    const col = await L.load(), put = new Set(), cards = new Set();
+    for (const o of list) {
+      const n = col.notes.get(o.edit); if (!n) continue;
+      const names = (col.models[n.mid] || { flds: [] }).flds, before = n.flds.slice();
+      for (const [k, v] of Object.entries(o.fields)) { const i = names.indexOf(k); if (i >= 0) n.flds[i] = String(v); }
+      put.add(n); for (const c of drawNote(col, n.id, before)) cards.add(c);
+    }
+    await S.write((s) => { for (const n of put) s('notes').put(n); for (const c of cards) s('cards').put(c); }, ['notes', 'cards']);
   }
 
   /* ---------- the whole sync ---------- */

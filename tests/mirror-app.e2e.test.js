@@ -12,7 +12,7 @@ const path = require('node:path');
 
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch {}
-const { PY, NEW, FAKETIME, DAY, START, harness, BUILD, STATE } = require('./anki/lib.js');
+const { PY, NEW, OLD, FAKETIME, DAY, START, harness, BUILD, STATE } = require('./anki/lib.js');
 const skip = !chromium || !PY || !NEW || !FAKETIME ? 'needs Playwright, ANKI_PY, ANKI_CONNECT and libfaketime' : false;
 
 const ROOT = path.join(__dirname, '..');
@@ -28,8 +28,8 @@ function serve() {
   });
 }
 
-async function run(t, fsrs) {
-  const A = await harness(NEW, false), srv = await serve();
+async function run(t, fsrs, old = false) {
+  const A = await harness(old ? OLD : NEW, old), srv = await serve();
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC', serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
@@ -87,6 +87,34 @@ async function run(t, fsrs) {
     const due2 = await page.evaluate(async () => (await Mirror.call('findCards', { query: 'deck:Course is:due' })).length);
     assert.ok(due2 > 0 && (await page.evaluate(() => deck.length)) > 0, 'the next day\'s cards come from the copy, Anki closed');
     const day2 = await study(5);
+
+    // edit a card with Anki out of reach: it shows at once and waits for the sync
+    const ed = await page.evaluate(async () => {
+      if (!curEl.classList.contains('revealed')) reveal();
+      const c = cur; await openEdit(c);
+      for (let i = 0; i < 50 && $('#edSave').disabled; i++) await new Promise((r) => setTimeout(r, 50));
+      const f = $('#edFields').children[0];
+      const was = edValue(f), now = was + ' <i>edited</i>';
+      f._ed.innerHTML = now;
+      const before = mirrorWaiting;
+      await saveEdit();
+      return { id: c.id, note: c.note, name: f.dataset.name, now: edValue(f), q: cur && cur.id === c.id ? cur.q : null, toast: $('#toast') ? $('#toast').textContent : '', before, after: mirrorWaiting };
+    });
+    assert.ok(ed.q && ed.q.includes('<i>edited</i>'), 'the card shows the new text at once');
+    assert.equal(ed.after, ed.before + 1, 'the edit waits to go to Anki');
+    const drawnHere = await page.evaluate(async (nid) => [...(await Mirror.store.load()).cards.values()].filter((c) => c.nid === nid).map((c) => [c.id, c.q, c.a]), ed.note);
+    const notes = await page.evaluate(async (skip) => [...(await Mirror.store.load()).notes.values()].filter((x) => x.id !== skip).slice(0, 2).map((x) => x.id), ed.note);
+    const [early, other] = notes;
+    // Anki changed a note before the phone's edit of it (since the last sync): the phone's edit still goes, and
+    // Anki's change to the other field stays. Then Anki changes the other one after the phone's edit: Anki's wins.
+    await page.unroute(A.url + '/**');
+    A.setTime(now - 60e3); await A.ctl(`n = col.get_note(${early}); n['Front'] = 'anki front'; col.update_note(n); out = True`);
+    await page.route(A.url + '/**', (r) => r.abort());
+    await page.evaluate(async (ids) => { for (const id of ids) await Mirror.call('updateNoteFields', { note: { id, fields: { Back: 'phone back' } } }); }, notes);
+    await page.unroute(A.url + '/**');
+    now += 600e3; A.setTime(now);
+    await A.ctl(`n = col.get_note(${other}); n['Back'] = 'anki back'; col.update_note(n); out = True`);
+    await page.route(A.url + '/**', (r) => r.abort());
     const studied = [...day1, ...day2];
 
     // Anki back: everything goes over
@@ -103,6 +131,14 @@ async function run(t, fsrs) {
       const a = anki[p.id];
       for (const k of ['type', 'queue', 'ivl', 'reps', 'lapses']) assert.equal(a[k], p[k], `card ${p.id} ${k} in Anki matches the phone`);
     }
+    const ankiNote = await A.ctl(`n = col.get_note(${ed.note}); out = n[${JSON.stringify(ed.name)}]`);
+    assert.equal(ankiNote, ed.now, "Anki has the phone's edit");
+    assert.equal(await A.ctl(`out = col.get_note(${other})['Back']`), 'anki back', "Anki's later change is kept");
+    assert.deepEqual(await A.ctl(`n = col.get_note(${early}); out = [n['Front'], n['Back']]`), ['anki front', 'phone back'], "an earlier change in Anki and the phone's edit both stay");
+    const shown = await page.evaluate(async (id) => (await Mirror.store.load()).cards.get(id).q, ed.id);
+    assert.ok(shown.includes('<i>edited</i>'), 'the phone shows Anki\'s drawing of the edited card');
+    const drawnAnki = await page.evaluate(async (nid) => [...(await Mirror.store.load()).cards.values()].filter((c) => c.nid === nid).map((c) => [c.id, c.q, c.a]), ed.note);
+    assert.deepEqual(drawnHere, drawnAnki, 'the phone drew the edited card just as Anki does');
     const sentRows = (await rowsAt()) - rows0;
     const held = new Set(phone.filter((p) => p.dirty).map((p) => p.id)), keptBack = held.size;
     assert.equal(sentRows, studied.filter((id) => !held.has(id)).length, 'Anki has every answer of the cards sent');
@@ -122,3 +158,4 @@ async function run(t, fsrs) {
 
 test('whole deck on the phone, in the app: FSRS', { skip, timeout: 600000 }, (t) => run(t, true));
 test('whole deck on the phone, in the app: SM-2', { skip, timeout: 600000 }, (t) => run(t, false));
+test('whole deck on the phone, in the app: old AnkiConnect', { skip: skip || (!OLD && 'needs ANKI_CONNECT_OLD'), timeout: 600000 }, (t) => run(t, true, true));
