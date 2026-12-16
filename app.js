@@ -49,7 +49,7 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, nightShift: true, wear: true, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
@@ -1045,7 +1045,7 @@ function makeCard(c, isNext) {
   const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
   el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
   const worn = Ambient.wearOf(c); if (worn) el.dataset.wear = worn;   // the more you've reviewed it, the more worn it looks
-  el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="nt" aria-hidden="true"></div><div class="lbl"></div>
+  el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
     <div class="foot"><span class="tag"></span><span class="iv"></span><button class="edt" type="button" aria-label="Edit this card" hidden>
@@ -4262,7 +4262,7 @@ function fillDecks(names) {
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sNight').checked = cfg.nightShift !== false; $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
@@ -4366,12 +4366,10 @@ function applyTheme(t) {
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
-  Ambient.apply();   // night shift and wear are per theme (ambient.js)
   if (document.body && !$('#sheet').hidden) sumUI();
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
-$('#sNight').onchange = (e) => { cfg.nightShift = e.target.checked; saveCfg(); Ambient.apply(); SFX.pick(e.target.checked); };
 $('#sWear').onchange = (e) => { cfg.wear = e.target.checked; saveCfg(); if (cur) render(); SFX.pick(e.target.checked); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 

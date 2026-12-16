@@ -1,4 +1,4 @@
-// Browser test: night shift and wear and tear (ambient.js) and Status's card names. Run: node --test tests/*.test.js
+// Browser test: wear and tear (ambient.js) and Status's card names. Run: node --test tests/*.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -24,7 +24,7 @@ function serve() {
 
 const THEMES = ['classic', 'paper', 'print', 'terminal', 'graphite', 'chalk', 'blueprint', 'riso', 'letterpress', 'status', 'lcd', 'cork'];
 
-test('night shift, wear and tear, Status card names', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
+test('wear and tear, Status card names', { skip: !chromium && 'Playwright is not installed' }, async (t) => {
   const srv = await serve(), url = `http://localhost:${srv.address().port}/`;
   const browser = await chromium.launch();
   t.after(async () => { await browser.close(); srv.close(); });
@@ -39,11 +39,6 @@ test('night shift, wear and tear, Status card names', { skip: !chromium && 'Play
     assert.equal(await page.evaluate(() => { cfg.wear = false; const w = Ambient.wearOf({ reps: 99 }); cfg.wear = true; return w; }), 0);
   });
 
-  await t.test('night shift runs from 10 pm to 5 am', async () => {
-    const at = (h, m = 0) => page.evaluate(([h, m]) => Ambient.isNight(new Date(2026, 0, 1, h, m)), [h, m]);
-    assert.equal(await at(21, 59), false); assert.equal(await at(22), true); assert.equal(await at(4, 59), true); assert.equal(await at(5), false);
-  });
-
   await page.evaluate(() => { startDemo(); LS.set('hinted', true); });
   await page.waitForTimeout(600);
   await page.evaluate(() => { if (!$('#sheet').hidden) closeSheet(); });
@@ -51,15 +46,15 @@ test('night shift, wear and tear, Status card names', { skip: !chromium && 'Play
   await t.test('the effects sit under the card and never catch a tap, in every theme', async () => {
     for (const theme of THEMES) {
       const r = await page.evaluate((theme) => {
-        applyTheme(theme); Ambient.force({ night: true, wear: 3 }); render();
+        applyTheme(theme); Ambient.force(3); render();
         const rc = curEl.getBoundingClientRect(), hit = document.elementFromPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
-        const layers = [...curEl.querySelectorAll('.wr, .nt')].map((e) => [getComputedStyle(e).zIndex, getComputedStyle(e).pointerEvents]);
-        return { onCard: curEl.contains(hit) && !hit.matches('.wr, .nt'), layers, wide: document.documentElement.scrollWidth > innerWidth };
+        const layers = [...curEl.querySelectorAll('.wr')].map((e) => [getComputedStyle(e).zIndex, getComputedStyle(e).pointerEvents]);
+        return { onCard: curEl.contains(hit) && !hit.matches('.wr'), layers, wide: document.documentElement.scrollWidth > innerWidth };
       }, theme);
       assert.ok(r.onCard, theme); assert.ok(!r.wide, theme);
-      assert.deepEqual(r.layers, [['-1', 'none'], ['-1', 'none']], theme);
+      assert.deepEqual(r.layers, [['-1', 'none']], theme);
     }
-    await page.evaluate(() => Ambient.force({}));
+    await page.evaluate(() => Ambient.force());
   });
 
   await t.test('a much-reviewed card carries its wear level', async () => {
@@ -78,11 +73,11 @@ test('night shift, wear and tear, Status card names', { skip: !chromium && 'Play
     assert.match(tab, /BOSS/);
   });
 
-  await t.test('Settings can turn both off', async () => {
+  await t.test('Settings can turn it off', async () => {
     await page.evaluate(() => { openSheet(); openGroup('gLook'); });
     await page.locator('#sWear').scrollIntoViewIfNeeded();
-    await page.click('#sWear'); await page.click('#sNight');
-    assert.deepEqual(await page.evaluate(() => [cfg.wear, cfg.nightShift, 'wear' in curEl.dataset, 'night' in document.documentElement.dataset]), [false, false, false, false]);
+    await page.click('#sWear');
+    assert.deepEqual(await page.evaluate(() => [cfg.wear, 'wear' in curEl.dataset]), [false, false]);
   });
   assert.deepEqual(errors, []);
 });
