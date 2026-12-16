@@ -50,7 +50,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -70,7 +70,8 @@ saveCfg();
 let deck = [];        // remaining cards (cards answered "again" are re-inserted)
 let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t}, or suspends: {uid, cardId, suspend: true, t}
 let tagQueue = [];    // flags waiting to be pushed as note tags: {note, on, tag} (no tag = bad explanation)
-// Cards for the coming days, downloaded ahead so you can study for a week without reaching Anki.
+// Cards for the coming days, downloaded ahead so you can study for a week (or up to 4, Settings → Your cards)
+// without reaching Anki.
 // Each has `day` (the Anki day it's released on). `repeat` cards are the app's own re-showing of a card you
 // already answered offline: their answers stay on the phone, since Anki only takes the first one (see answer()).
 let ahead = [];
@@ -78,7 +79,8 @@ let ahead = [];
 // every answer, and straight away when the app is hidden
 let aheadT = 0;
 const saveAhead = (now) => { clearTimeout(aheadT); if (now === true) IDB.set('ahead', ahead); else aheadT = setTimeout(() => IDB.set('ahead', ahead), 1500); };
-const AHEAD = 6;                                               // today + 6 = a week
+const AHEAD_DAYS = [7, 14, 28];
+const aheadN = () => (AHEAD_DAYS.includes(+cfg.aheadDays) ? +cfg.aheadDays : 7) - 1;   // days after today (6 = a week)
 const ankiDay = (ms = Date.now()) => new Date(ms - 4 * 3600e3).toLocaleDateString('en-CA');   // Anki's day starts at 4am
 const dayAfter = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
 // days in one of Anki's interval labels ("10m", "3d", "1.5mo"…); 0 for anything due again today
@@ -585,6 +587,7 @@ async function fetchDeckNow() {
   const dueP = ak('findCards', { query: `${scope} is:due -is:suspended -is:buried` });
   const learnP = ak('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` });   // learning cards due later today
   // the coming week: the reviews Anki has due on each day
+  const AHEAD = aheadN();
   const daysP = Promise.all(Array.from({ length: AHEAD }, (_, i) => ak('findCards', { query: `${live} prop:due=${i + 1}` }, 15000)));
   daysP.catch(() => {});
   const tagsP = ak('getTags', {}, 5000).then((t) => { LS.set('tagList', t); return t; }, () => null);
@@ -628,18 +631,18 @@ async function fetchDeckNow() {
 async function deckSteps(info) {
   const steps = {};
   await Promise.all([...new Set(info.map((c) => c.deckName))].map(async (d) => {
-    try { const k = await ak('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays]; } catch {}
+    try { const k = await ak('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays, k.new.ints]; } catch {}
   }));
   return steps;
 }
 // where a card is in Anki's learning steps, from its cardsInfo row
 function phaseOf(c, steps) {
-  const [learnSteps, lapseSteps] = steps[c.deckName] || [[1, 10], [10]];
+  const [learnSteps, lapseSteps, ints] = steps[c.deckName] || [[1, 10], [10]];
   const phase = c.type === 0 ? 'new' : c.type === 1 ? 'learn' : c.type === 3 ? 'relearn' : 'review';
   const list = phase === 'relearn' ? lapseSteps : learnSteps;
   const left = (c.left || 0) % 1000;
   return {
-    phase, steps: learnSteps, lapse: lapseSteps,
+    phase, steps: learnSteps, lapse: lapseSteps, ints: ints || [1, 4],
     step: phase === 'learn' || phase === 'relearn' ? Math.max(0, list.length - left) : 0,
     // intraday learning cards (queue 1) carry an epoch-seconds due time
     notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
@@ -933,7 +936,7 @@ async function sync(refetch = true, all = false) {
 // It shows on the stage when there's no card to study yet, and in Settings / Practice when they started it.
 // It only appears if loading takes longer than a moment, so a quick sync never flickers.
 const FETCH_PLAN = {
-  find: [0, .08, "Asking Anki for today's cards"], ahead: [.08, .14, 'Looking at the week ahead'],
+  find: [0, .08, "Asking Anki for today's cards"], ahead: [.08, .14, 'Looking at the days ahead'],
   cards: [.14, .6, 'Downloading cards'], tags: [.6, .68, 'Reading topics and tags'], media: [.68, 1, 'Downloading pictures'],
 };
 const PRACTICE_PLAN = {
@@ -2614,18 +2617,19 @@ function answer(ease, dir, px, py) {
       while (i >= 0 && !(deck[i].isNew && !deck[i].extra && !deck[i].learn && deck[i].lec !== card.lec)) i--;   // never one from the lecture you're studying
       if (i >= 0) { h.gaveWay = { card: deck[i], at: i }; deck.splice(i, 1); total--; }
     }
+    // Anki reschedules this card from this answer, so drop any copy downloaded for later on, and (in case
+    // you're still offline then) bring it back on the day Anki would, as an offline repeat. Repeats keep
+    // coming back the same way, so a few weeks offline still works the cards you've seen.
     if (!card.repeat) {
-      // Anki reschedules this card from this answer, so drop any copy downloaded for later this week, and
-      // (in case you're still offline then) bring it back on the day Anki said, as an offline repeat
       h.aheadOut = ahead.filter((c) => c.id === card.id);
       if (h.aheadOut.length) ahead = ahead.filter((c) => c.id !== card.id);
-      const d = !ns && card.next ? labelDays(card.next[ease - 1]) : 0;
-      if (d >= 1 && d <= AHEAD) {
-        h.aheadIn = { ...card, repeat: true, isNew: false, learn: false, phase: 'review', step: 0, next: null, notBefore: 0, day: dayAfter(ankiDay(), d) };
-        ahead.push(h.aheadIn);
-      }
-      if (h.aheadIn || h.aheadOut.length) saveAhead();
     }
+    const d = ns ? 0 : offlineGap(card, ease);
+    if (d >= 1 && d <= aheadN()) {
+      h.aheadIn = { ...card, repeat: true, isNew: false, learn: false, phase: 'review', step: 0, next: null, notBefore: 0, gap: d, day: dayAfter(ankiDay(), d) };
+      ahead.push(h.aheadIn);
+    }
+    if (h.aheadIn || h.aheadOut.length) saveAhead();
   }
 
   if (ease === 1 && !(practice && practice.mode === 'mistakes')) h.mistake = addMistake(card);
@@ -2675,6 +2679,19 @@ function answer(ease, dir, px, py) {
   if (card.ex && ease <= autoAt && !alreadyRead) setTimeout(() => { if ($('#ex').hidden && $('#sheet').hidden) openExplain(card, true); }, exWait);
 
   scheduleFlush(); setStatus(); updateUndo();
+}
+// Days until an offline repeat of a card that just left today's queue. A card's first answer uses the interval
+// Anki showed on its button. After that (a card that graduated from its learning steps today, or a repeat)
+// there's no word from Anki, so it follows Anki's rules roughly: graduating intervals from the deck's
+// options, 1 day after relearning, and the gap since it was last seen grown by about what Anki gives
+// (Hard ×1.2, Good ×2.5, Easy ×3.5). Anki itself only gets the first answer; it reschedules on the next sync.
+function offlineGap(card, ease) {
+  if (!card.repeat && card.next && card.next[ease - 1]) { const d = labelDays(card.next[ease - 1]); if (d) return d; }
+  const ph = card.phase || (card.isNew ? 'new' : card.learn ? 'learn' : 'review');
+  if (ph === 'new' || ph === 'learn') { const ints = card.ints || [1, 4]; return Math.max(1, ease === 4 ? ints[1] || 4 : ints[0] || 1); }
+  if (ph === 'relearn') return 1;
+  const g = Math.max(1, card.gap || card.ivl || 1);
+  return Math.max(ease === 2 ? 1 : g + 1, Math.round(g * [0, 1, 1.2, 2.5, 3.5][ease]));
 }
 // Anki (v3) learning-step rules. Returns the card's next local state, or null if it leaves today's queue.
 function nextStep(card, ease) {
@@ -4264,6 +4281,7 @@ function openSheet(msg, cls) {
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
   $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
+  $('#sAhead').value = String(aheadN() + 1);
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
   readSpeedUI();
@@ -4348,6 +4366,7 @@ function readSpeedUI() {
 }
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
+$('#sAhead').onchange = (e) => { cfg.aheadDays = +e.target.value; saveCfg(); cardsDirty = true; };
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
 // theme: applied at once; the <head> script re-applies it before the first paint on the next launch

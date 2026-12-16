@@ -119,6 +119,14 @@
             <input id="sKey" type="password" placeholder="Leave empty if you didn't">
           </label>
           <button id="sSave" class="primary" type="button">Connect</button>
+          <label>Study without Anki for up to
+            <select id="sAhead">
+              <option value="7">1 week</option>
+              <option value="14">2 weeks</option>
+              <option value="28">4 weeks</option>
+            </select>
+          </label>
+          <p class="muted fine">Each sync downloads this far ahead, so you can keep going with Anki closed. Answers go to Anki at the next sync.</p>
         </div>
         <label>Which deck
           <select id="sDeck"><option value="">All decks</option></select>
