@@ -50,7 +50,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -62,6 +62,11 @@ cfg.demo = false;
 // A phone that has never been pointed at Anki starts on the phone, so it works with no computer at all.
 if (cfg.source !== 'anki' && cfg.source !== 'phone') cfg.source = !cfg.url && MOBILE ? 'phone' : 'anki';
 const onPhone = () => cfg.source === 'phone';
+// Settings → Keep the whole deck on this phone (mirror.js): once downloaded, the app studies from that copy,
+// connected or not, and each sync sends the answers back to Anki
+let mirrorReady = false, mirrorWaiting = 0;
+const mirrorOn = () => !!cfg.mirror && !onPhone() && !!cfg.url && !cfg.demo && mirrorReady;
+const onLocal = () => onPhone() || mirrorOn();
 const hasSource = () => onPhone() || !!cfg.url;
 const saveCfg = () => LS.set('cfg', { ...cfg, demo: false });
 saveCfg();
@@ -70,7 +75,8 @@ saveCfg();
 let deck = [];        // remaining cards (cards answered "again" are re-inserted)
 let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t}, or suspends: {uid, cardId, suspend: true, t}
 let tagQueue = [];    // flags waiting to be pushed as note tags: {note, on, tag} (no tag = bad explanation)
-// Cards for the coming days, downloaded ahead so you can study for a week without reaching Anki.
+// Cards for the coming days, downloaded ahead so you can study for a week (or up to 4, Settings → Your cards)
+// without reaching Anki.
 // Each has `day` (the Anki day it's released on). `repeat` cards are the app's own re-showing of a card you
 // already answered offline: their answers stay on the phone, since Anki only takes the first one (see answer()).
 let ahead = [];
@@ -78,8 +84,11 @@ let ahead = [];
 // every answer, and straight away when the app is hidden
 let aheadT = 0;
 const saveAhead = (now) => { clearTimeout(aheadT); if (now === true) IDB.set('ahead', ahead); else aheadT = setTimeout(() => IDB.set('ahead', ahead), 1500); };
-const AHEAD = 6;                                               // today + 6 = a week
-const ankiDay = (ms = Date.now()) => new Date(ms - 4 * 3600e3).toLocaleDateString('en-CA');   // Anki's day starts at 4am
+const AHEAD_DAYS = [7, 14, 28];
+const aheadN = () => (AHEAD_DAYS.includes(+cfg.aheadDays) ? +cfg.aheadDays : 7) - 1;   // days after today (6 = a week)
+// Anki's day starts at 4am (or the hour that collection is set to, once the whole deck is on the phone)
+const rollHour = () => (cfg.mirror && cfg.rollHour != null ? cfg.rollHour : 4);
+const ankiDay = (ms = Date.now()) => new Date(ms - rollHour() * 3600e3).toLocaleDateString('en-CA');
 const dayAfter = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
 // days in one of Anki's interval labels ("10m", "3d", "1.5mo"…); 0 for anything due again today
 function labelDays(s) {
@@ -120,7 +129,7 @@ function addMistake(card) {
 function dropMistake(id) { if (mistakes.cards[id]) { delete mistakes.cards[id]; IDB.set('mistakes', mistakes); } }
 let cur = null, curEl = null, nextEl = null;
 let total = 0, doneCount = 0, combo = 0;
-let online = false, syncing = false, lastFetch = 0, retryAt = 0;
+let online = false, syncing = false, lastFetch = 0, retryAt = 0, fetchDay = null;
 let phoneCards = 0;   // cards in the decks on this phone (Settings → On this phone)
 const today = () => new Date().toLocaleDateString('en-CA');
 let stats = LS.get('stats', {});
@@ -157,6 +166,7 @@ const persist = () => {
 /* ---------- AnkiConnect ---------- */
 async function anki(action, params = {}, timeout = 8000) {
   if (onPhone()) return Local.call(action, params);   // decks on this phone answer the same requests
+  if (mirrorOn() && action !== 'deckNames') return Mirror.call(action, params);   // so does the copy of an Anki deck
   if (!cfg.url) throw new Error('No AnkiConnect URL set');
   const body = { action, version: 6, params };
   if (cfg.key) body.key = cfg.key;
@@ -167,6 +177,9 @@ async function anki(action, params = {}, timeout = 8000) {
     const j = await r.json();
     if (j.error) throw new Error(j.error);
     return j.result;
+  } catch (e) {
+    if (mirrorOn()) return Mirror.call(action, params);   // the deck list, with Anki out of reach: the copy's own
+    throw e;
   } finally { clearTimeout(tm); }
 }
 
@@ -387,7 +400,7 @@ async function inlineMedia(cards, track) {
   for (const c of cards) for (const h of [c.q, c.a]) { let m; while ((m = re.exec(h))) if (!/^(https?:|data:)/i.test(m[1])) names.add(m[1]); }
   if (!names.size) return;
   let map = {};
-  if (onPhone() || cfg.demo) map = await downloadMedia([...names], track);
+  if (onLocal() || cfg.demo) map = await downloadMedia([...names], track);
   else {
     if (!mediaMap) mediaMap = (await IDB.get('media')) || {};
     const t = ankiDay(), need = [];
@@ -410,7 +423,7 @@ async function inlineMedia(cards, track) {
 // After a sync: download again the pictures that came from the phone and swap in any that changed in Anki
 // (at most every 10 minutes; the cards are already up, so this never holds anything up).
 async function checkMedia() {
-  if (onPhone() || cfg.demo || !mediaMap || !mediaReused.size || Date.now() - mediaCheckedAt < 10 * 60e3) return;
+  if (onLocal() || cfg.demo || !mediaMap || !mediaReused.size || Date.now() - mediaCheckedAt < 10 * 60e3) return;
   mediaCheckedAt = Date.now();
   const list = [...mediaReused]; mediaReused = new Set();
   const got = await downloadMedia(list), swap = new Map();
@@ -568,7 +581,7 @@ async function fetchDeckNow() {
   // with nothing saved, the cards come up first and their explanations follow a few seconds later.
   if (!exAll) exAll = await IDB.get('ex');
   extrasDue = true;
-  const rc = onPhone() ? null : await loadRows();
+  const rc = onLocal() ? null : await loadRows();
   // Everything that doesn't wait on another answer goes in the first request: the deck list, Anki's own daily
   // limits, what's due, the week ahead, each deck's learning steps and the searches that pick new cards.
   const namesP = ak('deckNames');
@@ -585,6 +598,7 @@ async function fetchDeckNow() {
   const dueP = ak('findCards', { query: `${scope} is:due -is:suspended -is:buried` });
   const learnP = ak('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` });   // learning cards due later today
   // the coming week: the reviews Anki has due on each day
+  const AHEAD = mirrorOn() ? 0 : aheadN();   // with the whole deck on the phone, every later day comes from it
   const daysP = Promise.all(Array.from({ length: AHEAD }, (_, i) => ak('findCards', { query: `${live} prop:due=${i + 1}` }, 15000)));
   daysP.catch(() => {});
   const tagsP = ak('getTags', {}, 5000).then((t) => { LS.set('tagList', t); return t; }, () => null);
@@ -628,18 +642,18 @@ async function fetchDeckNow() {
 async function deckSteps(info) {
   const steps = {};
   await Promise.all([...new Set(info.map((c) => c.deckName))].map(async (d) => {
-    try { const k = await ak('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays]; } catch {}
+    try { const k = await ak('getDeckConfig', { deck: d }); steps[d] = [k.new.delays, k.lapse.delays, k.new.ints]; } catch {}
   }));
   return steps;
 }
 // where a card is in Anki's learning steps, from its cardsInfo row
 function phaseOf(c, steps) {
-  const [learnSteps, lapseSteps] = steps[c.deckName] || [[1, 10], [10]];
+  const [learnSteps, lapseSteps, ints] = steps[c.deckName] || [[1, 10], [10]];
   const phase = c.type === 0 ? 'new' : c.type === 1 ? 'learn' : c.type === 3 ? 'relearn' : 'review';
   const list = phase === 'relearn' ? lapseSteps : learnSteps;
   const left = (c.left || 0) % 1000;
   return {
-    phase, steps: learnSteps, lapse: lapseSteps,
+    phase, steps: learnSteps, lapse: lapseSteps, ints: ints || [1, 4],
     step: phase === 'learn' || phase === 'relearn' ? Math.max(0, list.length - left) : 0,
     // intraday learning cards (queue 1) carry an epoch-seconds due time
     notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
@@ -831,12 +845,12 @@ async function flush(all) {
   const answers = batch.filter((a) => !a.suspend), sus = batch.filter((a) => a.suspend);
   if (answers.length) {
     const s0 = Date.now();
-    await anki('answerCards', { answers: answers.map(({ cardId, ease, t }) => (onPhone() ? { cardId, ease, t } : { cardId, ease })) }, 20000);
+    await anki('answerCards', { answers: answers.map(({ cardId, ease, t, ms }) => (onLocal() ? { cardId, ease, t, ms } : { cardId, ease })) }, 20000);
     done(answers);
-    if (!onPhone()) noteLate(answers, s0, Date.now());
+    if (!onLocal()) noteLate(answers, s0, Date.now());
   }
   if (sus.length) { await anki('suspend', { cards: sus.map((a) => a.cardId) }, 20000); done(sus); }
-  if (cfg.ankiweb && !queue.length) anki('sync', {}, 60000).catch(() => {});
+  if (cfg.ankiweb && !queue.length && !mirrorOn()) anki('sync', {}, 60000).catch(() => {});
   updateUndo();
 }
 
@@ -886,10 +900,16 @@ async function sync(refetch = true, all = false) {
   try {
     await flush(all);
     await flushTags();
-    online = true; retryAt = 0;
+    if (cfg.mirror && !onPhone() && cfg.url) {
+      // the whole deck on the phone: send what happened here, then bring the copy up to date. With Anki out of
+      // reach, study goes on from the copy.
+      const ok = await syncMirror(refetch);
+      if (!ok && !mirrorReady) throw new Error('offline');
+      online = ok; if (ok) retryAt = 0; else retryAt = Date.now() + 30000;
+    } else { online = true; retryAt = 0; }
     if (refetch) {
       const got = await fetchDeck(), fresh = got.today;
-      lastFetch = Date.now();
+      lastFetch = Date.now(); fetchDay = ankiDay();
       Search.build();   // refresh the offline search index in the background (at most every 12 hours)
       const pending = new Set(queue.map((a) => a.cardId));
       ahead = got.ahead.filter((c) => !pending.has(c.id)); saveAhead();   // Anki's own schedule replaces any offline repeats
@@ -921,9 +941,68 @@ async function sync(refetch = true, all = false) {
   } catch (e) {
     online = false; retryAt = Date.now() + 30000;
     console.warn('sync failed', e);
-  } finally { syncing = false; Load.end(); setStatus(); updateUndo(); }
+  } finally { syncing = false; Load.end(); await mirrorCount(); setStatus(); updateUndo(); }
   if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
     .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures());
+}
+
+// One sync of the whole deck kept on the phone (mirror.js). True if Anki took everything and the copy is up to date.
+let mirrorPulledAt = 0;
+async function syncMirror(full) {
+  // a quick sync (answers waiting) only sends; the copy itself is brought up to date on the normal syncs
+  try {
+    Load.use(MIRROR_PLAN);
+    const r = await Mirror.sync({ url: cfg.url, key: cfg.key, scope: cfg.deck || '', track: (k, d, n) => Load.at(k, d, n),
+      media: full || !mirrorPulledAt, extras: full && Date.now() - mirrorPulledAt > 6 * 3600e3, pullCards: full || !mirrorReady });
+    if (r.pulled) mirrorPulledAt = Date.now();
+    mirrorReady = true;
+    const info = Mirror.info();
+    if (info && info.roll != null && cfg.rollHour !== info.roll) { cfg.rollHour = info.roll; saveCfg(); }
+    if (cfg.ankiweb && r.sent) Mirror.ankiweb().catch(() => {});
+    mirrorMsg(null);
+    return true;
+  } catch (e) {
+    console.warn('whole-deck sync failed', e);
+    if (e && e.message === 'unsupported') {   // an AnkiConnect that can't take the answers back: study ahead instead
+      cfg.mirror = false; saveCfg(); mirrorReady = false;
+      toast("This AnkiConnect can't keep the whole deck in step. Using the days ahead instead.");
+      renderMirrorUI();
+    }
+    mirrorMsg(e);
+    return false;
+  }
+}
+async function mirrorCount() { mirrorWaiting = cfg.mirror && !onPhone() ? await Mirror.pending() : 0; }
+// Settings: the whole-deck switch, and the days-ahead choice it replaces while it's on
+const MIR_INTRO = 'Every card comes to the phone once, then only what changes. Study for as long as you like with Anki closed: each card is scheduled here exactly as Anki would, and it all goes back to Anki at the next sync.';
+function renderMirrorUI() {
+  $('#sMirror').checked = !!cfg.mirror;
+  $('#sAheadRow').hidden = $('#sAheadMsg').hidden = !!cfg.mirror;
+  mirrorMsg();
+}
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+}
+let mirrorErr = null, mirrorMsgN = 0;
+async function mirrorMsg(e) {
+  const el = $('#sMirMsg'), n = ++mirrorMsgN;
+  if (e !== undefined) mirrorErr = e;
+  e = mirrorErr;
+  if (!cfg.mirror) { el.textContent = MIR_INTRO; el.className = 'muted fine'; return; }
+  if (e && !mirrorReady) {
+    el.textContent = e.message === 'unsupported' ? "This AnkiConnect can't take answers back, so the whole deck can't be kept here."
+      : "Couldn't reach Anki to download the deck. Open Anki on your computer and try again.";
+    el.className = 'fine err'; return;
+  }
+  const info = Mirror.info();
+  let cards = 0; try { cards = (await Mirror.store.load()).cards.size; } catch {}
+  if (n !== mirrorMsgN) return;   // a newer message is on its way
+  const parts = [cards ? `${cards.toLocaleString()} card${cards === 1 ? '' : 's'} on this phone` : 'Downloading the deck…'];
+  if (info && info.syncedAt) parts.push(`last synced with Anki ${ago(info.syncedAt)}`);
+  if (mirrorWaiting) parts.push(`${mirrorWaiting} change${mirrorWaiting === 1 ? '' : 's'} waiting to go to Anki`);
+  el.textContent = parts.join(' · ') + '.';
+  el.className = 'muted fine';
 }
 
 /* ---------- loading bar ---------- */
@@ -933,8 +1012,12 @@ async function sync(refetch = true, all = false) {
 // It shows on the stage when there's no card to study yet, and in Settings / Practice when they started it.
 // It only appears if loading takes longer than a moment, so a quick sync never flickers.
 const FETCH_PLAN = {
-  find: [0, .08, "Asking Anki for today's cards"], ahead: [.08, .14, 'Looking at the week ahead'],
+  find: [0, .08, "Asking Anki for today's cards"], ahead: [.08, .14, 'Looking at the days ahead'],
   cards: [.14, .6, 'Downloading cards'], tags: [.6, .68, 'Reading topics and tags'], media: [.68, 1, 'Downloading pictures'],
+};
+const MIRROR_PLAN = {
+  send: [0, .05, 'Sending your answers to Anki'], find: [.05, .12, 'Asking Anki what changed'],
+  cards: [.12, .8, 'Downloading the whole deck'], media: [.8, 1, 'Downloading pictures'],
 };
 const PRACTICE_PLAN = {
   find: [0, .14, 'Finding cards to practise'], cards: [.14, .55, 'Downloading cards'],
@@ -995,7 +1078,7 @@ const Load = {
 
 function setStatus() {
   const el = $('#status'), t = el.querySelector('.n'), st = el.querySelector('.st');
-  const waiting = queue.length + tagQueue.length;
+  const waiting = queue.length + tagQueue.length + mirrorWaiting;
   el.className = 'pill ' + (syncing ? 'busy' : waiting ? 'pending' : online || cfg.demo ? 'ok' : '') + (practice ? ' practice' : '');
   const left = view().length;
   // the count of cards left always comes first; sync state is secondary (the dot colour shows it too)
@@ -2246,7 +2329,7 @@ async function refreshLectureCounts(t) {
 // "Whole lecture" works with no connection to Anki. Answers to them wait in the queue like any others.
 let lcBusy = false;
 async function cacheLectures() {
-  if (cfg.demo || onPhone() || !hasSource() || lcBusy || Date.now() - LS.get('lcacheAt', 0) < 12 * 3600e3) return;
+  if (cfg.demo || onLocal() || !hasSource() || lcBusy || Date.now() - LS.get('lcacheAt', 0) < 12 * 3600e3) return;
   lcBusy = true;
   try {
     const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
@@ -2264,7 +2347,7 @@ async function studyLecture(k, btn) {
   let added = [];
   const have = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId)]);
   try {
-    if (!online && !onPhone()) throw new Error('offline');
+    if (!online && !onLocal()) throw new Error('offline');
     const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
     const ids = (await anki('findCards', { query: `${scope}tag:${q('Lecture::' + k)} -is:suspended -is:buried` }, 10000)).filter((id) => !have.has(id));
     if (ids.length) {
@@ -2589,7 +2672,12 @@ function answer(ease, dir, px, py) {
   const h = { uid: ++uidSeq, card: { ...card }, ease, dir, combo, doneCount, stats: { ...st }, reinserted: null, aheadOut: [], aheadIn: null };
   // practice never reaches Anki, and neither do offline repeats: Anki only gets a card's first answer, since it
   // stamps every answer with the moment it arrives, and two at once would wreck that card's schedule
-  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now() });
+  const tookMs = Math.min(60000, Date.now() - shownAt);
+  // (with the whole deck on the phone there are no offline repeats: every answer is scheduled for real)
+  // (answers still held back for undo haven't reached the copy yet, so they're played first)
+  const held = mirrorOn() && !practice ? queue.filter((a) => a.cardId === card.id && !a.suspend).map(({ ease, t, ms }) => ({ ease, t, ms })) : [];
+  const mirrorNext = mirrorOn() && !practice ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
+  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs });
   const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
   closeExplain(true); Interact.hideNote();
 
@@ -2602,9 +2690,12 @@ function answer(ease, dir, px, py) {
   } else {
     // Follow Anki's learning steps locally (with their real delays) so the day works offline
     // and cards come back exactly when Anki would show them, not sooner or more often.
-    const ns = nextStep(card, ease);
+    let ns = nextStep(card, ease);
+    // the copy of the whole deck knows exactly when (and whether) it comes back today
+    if (mirrorNext !== undefined) ns = mirrorNext == null ? null : { ...(ns || {}), wait: mirrorNext / 60e3 };
     if (ns) {
       const again = { ...card, ...ns, isNew: false, learn: true, next: null, notBefore: Date.now() + ns.wait * 60e3 };
+      if (mirrorNext != null) again.next = Mirror.labelsAfter(card.id, [...held, { ease, t: Date.now(), ms: tookMs }], again.notBefore);
       deck.splice(posAfter(3), 0, again); h.reinserted = again;
     } else doneCount++;
     if (card.extra && card.isNew && !card.repeat) {
@@ -2614,18 +2705,19 @@ function answer(ease, dir, px, py) {
       while (i >= 0 && !(deck[i].isNew && !deck[i].extra && !deck[i].learn && deck[i].lec !== card.lec)) i--;   // never one from the lecture you're studying
       if (i >= 0) { h.gaveWay = { card: deck[i], at: i }; deck.splice(i, 1); total--; }
     }
+    // Anki reschedules this card from this answer, so drop any copy downloaded for later on, and (in case
+    // you're still offline then) bring it back on the day Anki would, as an offline repeat. Repeats keep
+    // coming back the same way, so a few weeks offline still works the cards you've seen.
     if (!card.repeat) {
-      // Anki reschedules this card from this answer, so drop any copy downloaded for later this week, and
-      // (in case you're still offline then) bring it back on the day Anki said, as an offline repeat
       h.aheadOut = ahead.filter((c) => c.id === card.id);
       if (h.aheadOut.length) ahead = ahead.filter((c) => c.id !== card.id);
-      const d = !ns && card.next ? labelDays(card.next[ease - 1]) : 0;
-      if (d >= 1 && d <= AHEAD) {
-        h.aheadIn = { ...card, repeat: true, isNew: false, learn: false, phase: 'review', step: 0, next: null, notBefore: 0, day: dayAfter(ankiDay(), d) };
-        ahead.push(h.aheadIn);
-      }
-      if (h.aheadIn || h.aheadOut.length) saveAhead();
     }
+    const d = ns ? 0 : offlineGap(card, ease);
+    if (d >= 1 && d <= aheadN() && !mirrorOn()) {
+      h.aheadIn = { ...card, repeat: true, isNew: false, learn: false, phase: 'review', step: 0, next: null, notBefore: 0, gap: d, day: dayAfter(ankiDay(), d) };
+      ahead.push(h.aheadIn);
+    }
+    if (h.aheadIn || h.aheadOut.length) saveAhead();
   }
 
   if (ease === 1 && !(practice && practice.mode === 'mistakes')) h.mistake = addMistake(card);
@@ -2675,6 +2767,19 @@ function answer(ease, dir, px, py) {
   if (card.ex && ease <= autoAt && !alreadyRead) setTimeout(() => { if ($('#ex').hidden && $('#sheet').hidden) openExplain(card, true); }, exWait);
 
   scheduleFlush(); setStatus(); updateUndo();
+}
+// Days until an offline repeat of a card that just left today's queue. A card's first answer uses the interval
+// Anki showed on its button. After that (a card that graduated from its learning steps today, or a repeat)
+// there's no word from Anki, so it follows Anki's rules roughly: graduating intervals from the deck's
+// options, 1 day after relearning, and the gap since it was last seen grown by about what Anki gives
+// (Hard ×1.2, Good ×2.5, Easy ×3.5). Anki itself only gets the first answer; it reschedules on the next sync.
+function offlineGap(card, ease) {
+  if (!card.repeat && card.next && card.next[ease - 1]) { const d = labelDays(card.next[ease - 1]); if (d) return d; }
+  const ph = card.phase || (card.isNew ? 'new' : card.learn ? 'learn' : 'review');
+  if (ph === 'new' || ph === 'learn') { const ints = card.ints || [1, 4]; return Math.max(1, ease === 4 ? ints[1] || 4 : ints[0] || 1); }
+  if (ph === 'relearn') return 1;
+  const g = Math.max(1, card.gap || card.ivl || 1);
+  return Math.max(ease === 2 ? 1 : g + 1, Math.round(g * [0, 1, 1.2, 2.5, 3.5][ease]));
 }
 // Anki (v3) learning-step rules. Returns the card's next local state, or null if it leaves today's queue.
 function nextStep(card, ease) {
@@ -2927,6 +3032,9 @@ setInterval(updateUndo, 1000);
 setInterval(() => { if (!cur && view().length && $('#sheet').hidden) render(true); }, 30000);
 // past 4am with the app open: bring in the new day's downloaded cards
 setInterval(() => { if (releaseAhead() && !practice) { render(!cur); setStatus(); } }, 60000);
+// with the whole deck on the phone, the new day's cards come from the copy (no Anki needed)
+setInterval(() => { if (mirrorOn() && fetchDay && fetchDay !== ankiDay() && !syncing && !practice) sync(true); }, 60000);
+Mirror.onChange(() => { mirrorCount().then(() => { setStatus(); if (!$('#sheet').hidden) mirrorMsg(); }); });
 
 function undo() {
   const h = history[history.length - 1];
@@ -4264,6 +4372,8 @@ function openSheet(msg, cls) {
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
   $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
+  $('#sAhead').value = String(aheadN() + 1);
+  renderMirrorUI();
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
   readSpeedUI();
@@ -4348,6 +4458,28 @@ function readSpeedUI() {
 }
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 // re-pick today's new cards straight away (only possible while Anki is reachable)
+$('#sAhead').onchange = (e) => { cfg.aheadDays = +e.target.value; saveCfg(); cardsDirty = true; };
+$('#sMirror').onchange = async (e) => {
+  const box = e.target; SFX.pick(box.checked);
+  if (box.checked) {
+    if (!cfg.url) { box.checked = false; const m = $('#sMirMsg'); m.textContent = 'Connect to Anki first, then the whole deck can come to this phone.'; m.className = 'fine err'; return; }
+    cfg.mirror = true; mirrorErr = null; saveCfg(); renderMirrorUI();
+    Load.asked = true; return sync(true, true);
+  }
+  // off: everything answered here goes to Anki first, so nothing is lost
+  box.disabled = true;
+  try {
+    if (await Mirror.ready()) await Mirror.sync({ url: cfg.url, key: cfg.key, scope: cfg.deck || '', pullCards: false, media: false });
+  } catch (err) {
+    box.disabled = false; box.checked = true;
+    $('#sMirMsg').textContent = "Couldn't reach Anki to send what you studied here. It stays on the phone until Anki is open.";
+    $('#sMirMsg').className = 'fine err'; return;
+  }
+  await Mirror.wipe();
+  cfg.mirror = false; mirrorReady = false; mirrorWaiting = 0; saveCfg();
+  box.disabled = false; renderMirrorUI();
+  Load.asked = true; sync(true, true);
+};
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
 // theme: applied at once; the <head> script re-applies it before the first paint on the next launch
@@ -4642,6 +4774,7 @@ const DEMO = [
     if (after && after.sheet) openSheet('Now using the decks on this phone.', 'ok');
     return sync(true, true);
   }
+  if (cfg.mirror) { mirrorReady = await Mirror.ready(); await mirrorCount(); setStatus(); }
   if (after && after.sheet && cfg.url) openSheet('Now using Anki on your computer.', 'ok');
   if (!cfg.url) {
     if (!MOBILE) { // first run on desktop: try localhost silently
