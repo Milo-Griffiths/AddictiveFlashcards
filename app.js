@@ -1205,7 +1205,7 @@ function makeCard(c, isNext) {
   el.className = 'card' + (isNext ? ' next' : '');
   const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
   el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
-  const worn = Ambient.wearOf(c); if (worn) el.dataset.wear = worn;   // the more you've reviewed it, the more worn it looks
+  const worn = Ambient.wearOf(c); if (worn) { el.dataset.wear = worn; Ambient.folds(el, c.id); }   // the more you've reviewed it, the more worn it looks
   el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
