@@ -31,20 +31,12 @@ test('night shift, wear and tear, Status card names', { skip: !chromium && 'Play
   const ctx = await browser.newContext({ viewport: { width: 320, height: 568 }, serviceWorkers: 'block' });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  // a phone that has already counted 650 answers, on Paper
-  await page.addInitScript(() => {
-    if (localStorage.getItem('seeded')) return;
-    localStorage.setItem('seeded', '1');
-    localStorage.setItem('fc.cfg', JSON.stringify({ theme: 'paper' }));
-    localStorage.setItem('fc.appTime', JSON.stringify({ '2026-12-01': [1, 400], '2026-12-02': [1, 250] }));
-  });
   await page.goto(url);
   await page.waitForFunction(() => typeof Ambient !== 'undefined' && typeof startDemo === 'function');
 
-  await t.test('the theme in use is credited with the answers already given', async () => {
-    assert.equal(await page.evaluate(() => Ambient.uses('paper')), 650);
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.wear), '2');
-    assert.equal(await page.evaluate(() => Ambient.uses('cork')), 0);
+  await t.test('each card wears with its own review count', async () => {
+    assert.deepEqual(await page.evaluate(() => [0, 4, 5, 11, 12, 24, 25, 300].map((reps) => Ambient.wearOf({ reps }))), [0, 0, 1, 1, 2, 2, 3, 3]);
+    assert.equal(await page.evaluate(() => { cfg.wear = false; const w = Ambient.wearOf({ reps: 99 }); cfg.wear = true; return w; }), 0);
   });
 
   await t.test('night shift runs from 10 pm to 5 am', async () => {
@@ -70,10 +62,9 @@ test('night shift, wear and tear, Status card names', { skip: !chromium && 'Play
     await page.evaluate(() => Ambient.force({}));
   });
 
-  await t.test('answers in the demo deck leave the wear alone', async () => {
-    const before = await page.evaluate(() => Ambient.uses());
-    await page.evaluate(() => answer(3)); await page.waitForTimeout(500);
-    assert.equal(await page.evaluate(() => Ambient.uses()), before);
+  await t.test('a much-reviewed card carries its wear level', async () => {
+    const lv = await page.evaluate(() => { applyTheme('cork'); Object.assign(cur, { reps: 30 }); render(); return curEl.dataset.wear; });
+    assert.equal(lv, '3');
   });
 
   await t.test('Status names cards by how they have gone', async () => {
@@ -91,7 +82,7 @@ test('night shift, wear and tear, Status card names', { skip: !chromium && 'Play
     await page.evaluate(() => { openSheet(); openGroup('gLook'); });
     await page.locator('#sWear').scrollIntoViewIfNeeded();
     await page.click('#sWear'); await page.click('#sNight');
-    assert.deepEqual(await page.evaluate(() => [cfg.wear, cfg.nightShift, 'wear' in document.documentElement.dataset, 'night' in document.documentElement.dataset]), [false, false, false, false]);
+    assert.deepEqual(await page.evaluate(() => [cfg.wear, cfg.nightShift, 'wear' in curEl.dataset, 'night' in document.documentElement.dataset]), [false, false, false, false]);
   });
   assert.deepEqual(errors, []);
 });
