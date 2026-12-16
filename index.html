@@ -137,6 +137,15 @@
         <label>Which deck
           <select id="sDeck"><option value="">All decks</option></select>
         </label>
+        <div id="sDeckMulti" class="dmulti" role="group" aria-label="Decks to study" hidden></div>
+        <label id="sTopicsRow">Topics come from
+          <select id="sTopicsFrom">
+            <option value="auto">Automatic</option>
+            <option value="tags">Topic:: tags on the cards</option>
+            <option value="decks">Each deck is a topic</option>
+          </select>
+        </label>
+        <p id="sTopicsMsg" class="muted fine"></p>
         <div id="sShareBox" class="srcbox" hidden>
           <button id="sShare" class="ghost" type="button">Share this deck</button>
           <p id="shMsg" class="muted fine">Sends the cards, explanations and pictures as one file. Your progress stays here.</p>
