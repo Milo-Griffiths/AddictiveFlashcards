@@ -1188,10 +1188,126 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   }
   shrink();
   if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
+  Ruled.draw(el);
   // a diagram that hasn't loaded yet has no height, so measure again once it has
   // (also when a loaded image swaps its src later, as themeSvgImg does for diagrams)
   for (const img of body.querySelectorAll('img')) if (!img.fitL) { img.fitL = true; img.addEventListener('load', () => fit(el)); }
 }
+
+// Paper: the card's ruled lines sit under the words, like writing on real lined paper. Each line of text
+// (any size: the small question above the answer, code, a fraction alone on its line) gets a rule just under
+// its baseline, and the space around the text is ruled at the pitch of the nearest line, so the card still
+// looks like a sheet of lined paper. Other themes keep their own backgrounds.
+const Ruled = (() => {
+  const SKIP = '.frac, .lim, .fx, sup, sub, .wr, .lbl', ATOMS = '.frac, .lim';
+  const TOP = 66;   // under the red margin line
+  const descents = new Map(), anim = new WeakMap();
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => descents.clear());
+  // how far the font reaches below its baseline, as a share of its size (measured once per font)
+  function descent(host, cs) {
+    const key = cs.fontFamily + '|' + cs.fontStyle + '|' + cs.fontWeight;
+    if (!descents.has(key)) {
+      const box = document.createElement('div'), s = document.createElement('span'), m = document.createElement('i');
+      box.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap';
+      s.style.cssText = `font:${cs.fontStyle} ${cs.fontWeight} 100px/normal ${cs.fontFamily}`;
+      m.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+      s.append('Hxg', m); box.appendChild(s); host.appendChild(box);
+      const r = s.getClientRects()[0], base = m.getBoundingClientRect().top;
+      box.remove();
+      descents.set(key, r && r.height ? (r.bottom - base) / 100 : 0.25);
+    }
+    return descents.get(key) * parseFloat(cs.fontSize);
+  }
+  function lines(body, top, k) {
+    const items = [], range = document.createRange();
+    const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let t; (t = walk.nextNode());) {
+      if (!t.data.trim()) continue;
+      const el = t.parentElement;
+      if (!el || el.closest(SKIP)) continue;
+      range.selectNodeContents(t);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0);
+      if (!rects.length) continue;
+      const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize), d = descent(el, cs);
+      const lh = cs.lineHeight === 'normal' ? fs * 1.2 : parseFloat(cs.lineHeight);
+      for (const r of rects) items.push({ y: (r.bottom - d - top) * k, fs: fs * k, lh: Math.max(lh, fs) * k, top: (r.top - top) * k });
+    }
+    items.sort((a, b) => a.y - b.y);
+    const out = [];
+    for (const it of items) {
+      const l = out[out.length - 1];
+      if (l && it.y - l.y < Math.min(l.fs, it.fs) * .45) {   // same line: the biggest text on it sets the baseline
+        if (it.fs > l.fs) { l.y = it.y; l.fs = it.fs; }
+        l.lh = Math.max(l.lh, it.lh); l.top = Math.min(l.top, it.top);
+      } else out.push({ ...it });
+    }
+    for (const l of out) l.rule = l.y + Math.max(1, l.fs * .07);
+    // a stacked fraction or a sum's limits: its line's rule goes under the whole stack, not through it,
+    // and a stack alone on its line gets a rule of its own
+    for (const a of body.querySelectorAll(ATOMS)) {
+      if (a.parentElement.closest(ATOMS)) continue;
+      const r = a.getBoundingClientRect();
+      if (!r.height) continue;
+      const y0 = (r.top - top) * k, y1 = (r.bottom - top) * k;
+      const l = out.find((l) => l.y > y0 && l.top < y1);
+      if (l) { l.rule = Math.max(l.rule, y1 + 1); l.top = Math.min(l.top, y0); l.lh = Math.max(l.lh, (y1 - y0) * .75); }
+      else {
+        const fs = parseFloat(getComputedStyle(a.parentElement).fontSize) * k;
+        out.push({ y: y1, fs, lh: Math.max(fs * 1.35, (y1 - y0) * .75), top: y0, rule: y1 + 1 });
+      }
+    }
+    return out.sort((a, b) => a.rule - b.rule);
+  }
+  function layout(el) {
+    const body = el.querySelector('.body');
+    let lay = el.querySelector(':scope > .rules');
+    if (!lay) {
+      lay = document.createElement('div'); lay.className = 'rules'; lay.setAttribute('aria-hidden', 'true');
+      lay.innerHTML = '<div></div>'; el.prepend(lay);
+      body.addEventListener('scroll', () => { lay.firstChild.style.transform = `translateY(${-body.scrollTop}px)`; }, { passive: true });
+    }
+    el.classList.add('ruled');
+    const L = lay.getBoundingClientRect();
+    if (!L.height) return;
+    const k = lay.offsetHeight / L.height;   // the card may be scaled mid-animation: measure in its own pixels
+    const st = body.scrollTop, H = lay.offsetHeight;
+    const ls = lines(body, L.top, k).map((l) => ({ ...l, rule: l.rule + st, top: l.top + st }));
+    const ys = [];
+    if (ls.length) {
+      const f = ls[0];
+      for (let y = f.rule - f.lh; y > 14; y -= f.lh) if (y < f.top - 2) ys.unshift(y);
+      ls.forEach((l, i) => {
+        ys.push(l.rule);
+        const n = ls[i + 1];
+        if (!n) return;
+        // rule the space between two lines at about their spacing, never through the next line's words
+        const gap = n.rule - l.rule, p = (l.lh + n.lh) / 2;
+        let steps = Math.round(gap / p) - 1;
+        while (steps > 0 && l.rule + gap * steps / (steps + 1) > n.top - 2) steps--;
+        for (let j = 1; j <= steps; j++) ys.push(l.rule + gap * j / (steps + 1));
+      });
+      const z = ls[ls.length - 1], end = Math.max(H, body.scrollHeight) + 40;
+      for (let y = z.rule + z.lh; y < end; y += z.lh) ys.push(y);
+    } else for (let y = 32; y < H; y += 32) ys.push(y);
+    const inner = lay.firstChild;
+    inner.style.transform = `translateY(${-st}px)`;
+    inner.innerHTML = ys.map((y) => `<i style="top:${(y - .5).toFixed(1)}px"></i>`).join('');
+  }
+  function clear(el) {
+    el.classList.remove('ruled');
+    const lay = el.querySelector(':scope > .rules'); if (lay) lay.remove();
+  }
+  // the question shrinks and the answer rises in when a card flips: follow the text until it settles
+  function draw(el) {
+    if (!el) return;
+    if (document.documentElement.dataset.theme !== 'paper') return clear(el);
+    cancelAnimationFrame(anim.get(el));
+    const until = performance.now() + 450;
+    const step = () => { if (!el.isConnected) return; layout(el); if (performance.now() < until) anim.set(el, requestAnimationFrame(step)); };
+    step();
+  }
+  return { draw, TOP };
+})();
 
 // `arrive`: a card was just graded, so spring the next one forward
 function render(force, arrive) {

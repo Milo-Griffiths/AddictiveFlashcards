@@ -65,6 +65,18 @@ html[data-theme=paper] .card {
   background-position: 0 0, 0 0, 0 0, 0 1px, 0 0;
   box-shadow: var(--paper-sh);
 }
+/* the current card's rules are drawn by Ruled in app.js, one under each line of its text */
+html[data-theme=paper] .card.ruled {
+  background:
+    var(--grain),
+    linear-gradient(transparent 63px, var(--margin) 63px, var(--margin) 65px, transparent 65px),
+    var(--card);
+}
+html[data-theme=paper] .card .rules { position: absolute; left: 0; right: 0; top: 66px; bottom: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+html[data-theme=paper] .card .rules > div { position: absolute; inset: 0; }
+html[data-theme=paper] .card .rules i { position: absolute; left: 0; right: 0; height: 1px; background: var(--rule); }
+.card .rules { display: none; }
+html[data-theme=paper] .card .rules { display: block; }
 /* streak heat: a pencil ring round the card that gets heavier, then changes colour */
 html[data-theme=paper] body.warm .card:not(.next) { box-shadow: 0 0 0 1.5px rgba(194,65,45,.28), var(--paper-sh); }
 html[data-theme=paper] body.hot .card:not(.next) { box-shadow: 0 0 0 2.5px rgba(194,65,45,.6), var(--paper-sh); }
