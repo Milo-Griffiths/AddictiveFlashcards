@@ -52,7 +52,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
   LS.get('cfg', {})
 );
 if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -143,7 +143,80 @@ const toneOf = new WeakMap();   // the note colour each card was shown on, so it
 let appTime = LS.get('appTime', {}), shownAt = Date.now();   // all-time bests (best combo) and goals already celebrated
 if (stats.day !== today()) stats = { day: today(), reviewed: 0, best: 0, correct: 0 };
 const TOPICS = { Architecture: 'Architecture', Haskell: 'Haskell', C: 'C', SoftwareTools: 'Software Tools', Maths: 'Maths', Psychology: 'Psychology', Geography: 'Geography' };
-const topicName = (t) => TOPICS[t] || t;
+const topicName = (t) => TOPICS[t] || String(t).split('::').pop();
+// Milo's topics in course order, the rest after them as they came; with decks as topics, A to Z
+const topicOrder = (a, b) => (byDecks() ? a.localeCompare(b) : (Object.keys(TOPICS).indexOf(a) + 1 || 99) - (Object.keys(TOPICS).indexOf(b) + 1 || 99));
+
+/* ---------- which decks, and where topics come from ---------- */
+// The decks you study (Settings → Your cards → Which deck): [] = all of them, else the one deck or the several
+// picked. A deck inside another picked deck is left out: its cards are already in.
+function scopeDecks() {
+  const l = cfg.decks && cfg.decks.length ? cfg.decks : cfg.deck ? [cfg.deck] : [];
+  return l.filter((d) => !l.some((p) => d !== p && d.startsWith(p + '::')));
+}
+// a deck name in an Anki search: quoted, and its own * and _ taken literally (in a search they're wildcards)
+const dq = (d) => '"' + String(d).replace(/[\\"*_]/g, '\\$&') + '"';
+const scopeQ = () => { const l = scopeDecks(); return l.length === 1 ? `deck:${dq(l[0])}` : l.length ? '(' + l.map((d) => 'deck:' + dq(d)).join(' OR ') + ')' : ''; };
+const scopeSp = () => (scopeQ() ? scopeQ() + ' ' : '');
+const inScope = (d) => { const l = scopeDecks(); return !l.length || l.some((p) => d === p || d.startsWith(p + '::')); };
+// Milo's cards are one Anki deck split into topics by tags, Topic::<topic>, and lectures by
+// Lecture::<topic>::<NN>_<title>. Other people keep each subject as a deck of its own. Then each deck is a topic
+// and its subdecks are its lectures, everywhere topics are used (picker, stats, learn-by dates, weakest first,
+// whole lecture, practice, mixing). That happens on its own when the collection has no Topic:: tags, or by
+// choice (Settings → Your cards → Topics). A topic is then keyed by its full deck name and a lecture by its
+// subdeck's ("Biology::Cells"), the same shape as a lecture tag, so the rest of the app treats them alike.
+// Which decks are topics: the ones just under what you study (with all decks, the top-level decks; with several
+// picked, those), going down a level while there's only one, and leaving out decks with no cards. Worked out
+// at each sync (findTopicDecks) and kept, so it holds offline; null = topics come from tags.
+const TOPIC_TAG = /^Topic::[^:]+$/;
+const TOPICS_HINT = '<p class="muted">Topics appear once your cards have Topic:: tags, or once you study more than one deck.</p>';
+let deckTopics = LS.get('deckTopics', null);
+const byDecks = () => Array.isArray(deckTopics);
+const topicQ = (t) => (byDecks() ? `deck:${dq(t)}` : `tag:${q('Topic::' + t)}`);
+const lecQ = (k) => (byDecks() ? `deck:${dq(k)}` : `tag:${q('Lecture::' + k)}`);
+const subdecks = (names, p) => names.filter((d) => d.startsWith(p + '::') && !d.slice(p.length + 2).includes('::'));
+// every topic, from Anki's tag list (or the deck topics)
+const topicKeys = (tags) => (byDecks() ? [...deckTopics] : (tags || []).filter((x) => TOPIC_TAG.test(x)).map((x) => x.slice(7)));
+// every lecture, or one topic's, from Anki's tag list (or the subdecks of the deck topics)
+function lectureKeys(tags, t) {
+  if (byDecks()) { const names = LS.get('decks', []) || []; return deckTopics.filter((x) => !t || x === t).flatMap((x) => subdecks(names, x)); }
+  return (tags || []).filter((x) => (t ? x.startsWith(`Lecture::${t}::`) : /^Lecture::[^:]+::.+$/.test(x))).map((x) => x.slice(9));
+}
+// the topic a lecture belongs to (a deck topic's name can have :: in it too)
+const lecTopic = (k) => (byDecks() ? k.slice(0, k.lastIndexOf('::')) : String(k).split('::')[0]);
+// a card's topic and lecture from the deck it's in
+function deckTopicOf(d) {
+  let best = null;
+  for (const t of deckTopics || []) if ((d === t || d.startsWith(t + '::')) && (!best || t.length > best.length)) best = t;
+  return best;
+}
+const deckLecOf = (d, t) => (t && d.length > t.length ? t + '::' + d.slice(t.length + 2).split('::')[0] : null);
+async function findTopicDecks(names, tags) {
+  const mode = cfg.topicsFrom || 'auto';
+  if (mode === 'tags' || (mode === 'auto' && (tags || []).some((x) => TOPIC_TAG.test(x)))) return null;
+  const picked = scopeDecks(), several = picked.length > 1;
+  let list = several ? picked : picked.length ? subdecks(names, picked[0]) : names.filter((d) => !d.includes('::'));
+  for (let i = 0; i < 8; i++) {
+    const n = await Promise.all(list.map((d) => findIds(`deck:${dq(d)}`).then((r) => r.length)));
+    list = list.filter((_, j) => n[j]);
+    if (several || list.length !== 1) break;
+    const kids = subdecks(names, list[0]);
+    if (!kids.length) break;
+    list = kids;
+  }
+  return list.length > 1 || (mode === 'decks' && list.length) ? list.sort((a, b) => a.localeCompare(b)) : null;
+}
+// A new answer to which decks are topics: cards, counts and lists saved under the old topics are worked out again.
+function setDeckTopics(list) {
+  if (JSON.stringify(list) === JSON.stringify(deckTopics)) return false;
+  deckTopics = list; LS.set('deckTopics', list);
+  for (const k of ['ptopics', 'pcounts', 'plecs', 'rlecs', 'lbOrder']) try { localStorage.removeItem('fc.' + nsKey(k)); } catch {}
+  LS.set('lcacheAt', 0); LS.set('searchAt', 0);
+  if (cfg.topic && !(list || []).includes(cfg.topic)) { cfg.topic = ''; cfg.lecture = ''; }
+  cfg.pTopics = cfg.pTopics.filter((t) => (list || []).includes(t)); cfg.pLectures = [];
+  saveCfg();
+  return true;
+}
 // Lectures come from note tags Lecture::<Topic>::<NN>_<Title>, e.g. Lecture::C::11_Pointers; a card keeps
 // the part after "Lecture::" (C::11_Pointers) as `lec`.
 const lecNum = (k) => { const m = /::(\d+)_/.exec(k || ''); return m ? +m[1] : 999; };
@@ -489,8 +562,8 @@ async function goalNew(scope, base, days = 1) {
   if (!goals.length) return [];
   try {
     const res = await Promise.all(goals.map(([t]) => Promise.all([
-      findIds(`${base} tag:${q('Topic::' + t)}`),
-      findIds(`${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1`),
+      findIds(`${base} ${topicQ(t)}`),
+      findIds(`${scope} -is:suspended ${topicQ(t)} introduced:1`),
     ])));
     const groups = [], order = {};
     for (const [i, [t, date]] of goals.entries()) {
@@ -510,10 +583,10 @@ async function goalNew(scope, base, days = 1) {
 // cards counting as 0. So a lecture you've barely started comes before one you mostly know, and lectures you
 // haven't touched at all go in course order. Cards keep their added order within a lecture; cards with no
 // Lecture:: tag go last. Returns the reordered ids and the lectures in that order (only ones with new cards).
-const weakQueries = (live, base, t) => { const lq = `${live} tag:${q(t)}`; return [lq, `${base} tag:${q(t)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]; };
+const weakQueries = (live, base, k) => { const lq = `${live} ${lecQ(k)}`; return [lq, `${base} ${lecQ(k)}`, `${lq} -is:new prop:r>=0.5`, `${lq} -is:new prop:r>=0.7`, `${lq} -is:new prop:r>=0.9`]; };
 async function weakestFirst(scope, base, topic, fresh) {
   if (fresh.length < 2) return { ids: fresh, lecs: [] };
-  const tags = (await ak('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${topic}::`));
+  const tags = lectureKeys(await ak('getTags', {}, 5000), topic);   // lecture keys (subdecks when decks are topics)
   if (!tags.length) return { ids: fresh, lecs: [] };
   const live = `${scope} -is:suspended`;
   const res = await Promise.all(tags.flatMap((t) => weakQueries(live, base, t)).map(findIds));
@@ -525,7 +598,7 @@ async function weakestFirst(scope, base, topic, fresh) {
     ids.forEach((id) => taken.add(id));
     const studied = all - nw;   // each band counts at a typical recall for it; studied cards under 50% count 0.3
     const recall = 0.95 * r9 + 0.8 * (r7 - r9) + 0.6 * (r5 - r7) + 0.3 * Math.max(0, studied - r5);
-    lecs.push({ k: t.slice(9), m: recall / all, ids });
+    lecs.push({ k: t, m: recall / all, ids });
   });
   lecs.sort((a, b) => a.m - b.m || byLec(a.k, b.k));
   const ids = [...lecs.flatMap((l) => l.ids), ...fresh.filter((id) => !taken.has(id))];
@@ -536,9 +609,9 @@ async function pickNewRest(base, cap, skip) {
   const all = (await ak('findCards', { query: base })).filter((id) => !skip.has(id));
   if (!cfg.mixNew || all.length <= cap) return all.slice(0, cap);
   try {
-    const topics = (await ak('getTags', {}, 5000)).filter((t) => /^Topic::[^:]+$/.test(t));
+    const topics = topicKeys(await ak('getTags', {}, 5000));
     if (topics.length < 2) return all.slice(0, cap);
-    const res = await Promise.all(topics.map((t) => ak('findCards', { query: `${base} tag:${q(t)}` }, 15000).catch(() => null)));
+    const res = await Promise.all(topics.map((t) => ak('findCards', { query: `${base} ${topicQ(t)}` }, 15000).catch(() => null)));
     const seen = new Set(), groups = [];
     for (const ids of res) {
       if (!Array.isArray(ids)) continue;
@@ -568,15 +641,14 @@ function warmNew(scope, base, tags) {
   const live = `${scope} -is:suspended`, quiet = (p) => p.catch(() => {});
   quiet(ak('findCards', { query: base }));
   for (const [t] of activeGoals()) {
-    findIds(`${base} tag:${q('Topic::' + t)}`); findIds(`${scope} -is:suspended tag:${q('Topic::' + t)} introduced:1`);
-    if (cfg.weakFirst) for (const l of tags) if (l.startsWith(`Lecture::${t}::`)) weakQueries(live, base, l).forEach(findIds);
+    findIds(`${base} ${topicQ(t)}`); findIds(`${scope} -is:suspended ${topicQ(t)} introduced:1`);
+    if (cfg.weakFirst) for (const k of lectureKeys(tags, t)) weakQueries(live, base, k).forEach(findIds);
   }
-  if (cfg.mixNew) for (const t of tags) if (/^Topic::[^:]+$/.test(t)) quiet(ak('findCards', { query: `${base} tag:${q(t)}` }, 15000));
+  if (cfg.mixNew) for (const t of topicKeys(tags)) quiet(ak('findCards', { query: `${base} ${topicQ(t)}` }, 15000));
 }
 async function fetchDeckNow() {
-  const scope = cfg.deck ? `deck:${q(cfg.deck)}` : '', live = `${scope} -is:suspended -is:buried`;
-  const rootsOf = (decks) => (cfg.deck ? [cfg.deck] : decks.filter((d) => !d.includes('::')));
-  const inScope = (d) => !cfg.deck || d === cfg.deck || d.startsWith(cfg.deck + '::');
+  const scope = scopeQ(), live = `${scope} -is:suspended -is:buried`, picked = scopeDecks();
+  const rootsOf = (decks) => (picked.length ? picked : decks.filter((d) => !d.includes('::')));
   const lastDecks = LS.get('decks', null), lastTags = LS.get('tagList', []);
   // The explanation and key-word files are big and rarely change, so cards are built from the copies on
   // this phone and the files are fetched afresh after the cards are up (refreshExtras). The very first time,
@@ -588,7 +660,7 @@ async function fetchDeckNow() {
   // limits, what's due, the week ahead, each deck's learning steps and the searches that pick new cards.
   const namesP = ak('deckNames');
   const statsP = (async () => { // respect Anki's own daily limits when available
-    const guess = cfg.deck ? [cfg.deck] : lastDecks && rootsOf(lastDecks);
+    const guess = picked.length ? picked : lastDecks && rootsOf(lastDecks);
     let st = guess ? await ak('getDeckStats', { decks: guess }).catch(() => null) : null;
     const roots = rootsOf(await namesP);
     if (!st || roots.join('\n') !== guess.join('\n')) st = await ak('getDeckStats', { decks: roots });
@@ -611,6 +683,8 @@ async function fetchDeckNow() {
   const [decks, st, intro, due, learn, mods] = await Promise.all([namesP, statsP, introP, dueP, learnP, modsP]);
   LS.set('decks', decks);
   tagsP.catch(() => {});
+  // which decks are topics (if any) before the new cards are picked: mixing and learn-by dates go by topic
+  try { const tags = await tagsP; if (tags) setDeckTopics(await findTopicDecks(decks, tags)); } catch {}
   let revCap = cfg.revLimit, newCap = cfg.newLimit;
   if (st) {
     revCap = Math.min(revCap, st.reduce((s, d) => s + d.review_count + d.learn_count, 0));
@@ -794,7 +868,8 @@ async function buildCards(info, ex, extra = () => ({}), track) {
     lapses: c.lapses || 0, ivl: c.interval > 0 ? c.interval : 0, relearn: c.type === 3,   // how hard it has been (Status names each card by it)
     reps: c.reps || 0,   // how often you've reviewed it (each card wears with it: ambient.js)
     phase: 'review', notBefore: 0,
-    topic: topicOf[c.note] || null, ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [], lec: lecOf[c.note] || null,
+    ...(byDecks() ? { topic: deckTopicOf(c.deckName), lec: deckLecOf(c.deckName, deckTopicOf(c.deckName)) } : { topic: topicOf[c.note] || null, lec: lecOf[c.note] || null }),
+    ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [],
     q: clean(c.question), a: splitAnswer(c.question, c.answer),
     next: (c.nextReviews || []).map((s) => s.replace(/[⁨⁩]/g, '')),
     ...extra(c),
@@ -930,8 +1005,9 @@ async function sync(refetch = true, all = false) {
         // (today's review cap counts cards in Anki's order, not ours), so ask about it before letting it go.
         let keep = cur && fresh.find((c) => c.id === cur.id);
         if (cur && !keep && !pending.has(cur.id)) {
-          try { keep = (await anki('findCards', { query: `cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
+          try { keep = (await anki('findCards', { query: `${scopeSp()}cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
         }
+        if (keep && keep !== true) Object.assign(cur, { topic: keep.topic, lec: keep.lec });   // topics may have changed (decks as topics)
         const kept = extras(deck).filter((c) => c !== cur);
         if (cur && (cur.extra === ankiDay() || cur.stay === ankiDay()) && !pending.has(cur.id)) keep = true;
         deck = [...fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id)), ...kept];
@@ -954,7 +1030,7 @@ async function syncMirror(full) {
   // a quick sync (answers waiting) only sends; the copy itself is brought up to date on the normal syncs
   try {
     Load.use(MIRROR_PLAN);
-    const r = await Mirror.sync({ url: cfg.url, key: cfg.key, scope: cfg.deck || '', track: (k, d, n) => Load.at(k, d, n),
+    const r = await Mirror.sync({ url: cfg.url, key: cfg.key, scope: scopeDecks().join('\n'), track: (k, d, n) => Load.at(k, d, n),
       media: full || !mirrorPulledAt, extras: full && Date.now() - mirrorPulledAt > 6 * 3600e3, pullCards: full || !mirrorReady });
     if (r.pulled) mirrorPulledAt = Date.now();
     mirrorReady = true;
@@ -1129,7 +1205,7 @@ function makeCard(c, isNext) {
   el.className = 'card' + (isNext ? ' next' : '');
   const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
   el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
-  const worn = Ambient.wearOf(c); if (worn) el.dataset.wear = worn;   // the more you've reviewed it, the more worn it looks
+  const worn = Ambient.wearOf(c); if (worn) { el.dataset.wear = worn; Ambient.folds(el, c.id); }   // the more you've reviewed it, the more worn it looks
   el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
@@ -2577,8 +2653,7 @@ function openTopics() {
   for (const c of deck) if (c.topic) counts[c.topic] = (counts[c.topic] || 0) + 1;
   // topics with nothing due today are listed too (from Anki's tags), so you can still study one of their lectures
   for (const t of LS.get('ptopics', [])) if (!counts[t]) counts[t] = 0;
-  const list = [['', 'All topics', deck.length], ...Object.keys(TOPICS).filter((t) => t in counts).map((t) => [t, TOPICS[t], counts[t]])];
-  for (const t of Object.keys(counts)) if (!TOPICS[t]) list.push([t, t, counts[t]]);
+  const list = [['', 'All topics', deck.length], ...Object.keys(counts).sort(topicOrder).map((t) => [t, topicName(t), counts[t]])];
   const box = $('#topicList'); box.innerHTML = '';
   for (const [t, name, n] of list) {
     const b = document.createElement('button');
@@ -2588,7 +2663,7 @@ function openTopics() {
     b.onclick = () => setTopic(t);
     box.appendChild(b);
   }
-  if (list.length === 1) box.insertAdjacentHTML('beforeend', '<p class="muted">Topics appear once your cards have Topic:: tags.</p>');
+  if (list.length === 1) box.insertAdjacentHTML('beforeend', TOPICS_HINT);
   lecPick = null;
   drawReviewLectures();
   refreshLectureCounts(cfg.topic);
@@ -2644,9 +2719,9 @@ function drawReviewLectures() {
 async function refreshLectureCounts(t) {
   if (!t || cfg.demo || !hasSource()) return;
   try {
-    const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
-    const lecs = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith(`Lecture::${t}::`)).map((x) => x.slice(9));
-    const res = (await anki('multi', { actions: lecs.flatMap((k) => [`${scope}tag:${q('Lecture::' + k)} -is:suspended`, `${scope}tag:${q('Lecture::' + k)} -is:suspended is:new`]
+    const scope = scopeSp();
+    const lecs = lectureKeys(await anki('getTags', {}, 5000), t);
+    const res = (await anki('multi', { actions: lecs.flatMap((k) => [`${scope}${lecQ(k)} -is:suspended`, `${scope}${lecQ(k)} -is:suspended is:new`]
       .map((query) => ({ action: 'findCards', params: { query } }))) }, 15000)).map(resIds);
     const all = LS.get('rlecs', {});
     for (const k of Object.keys(all)) if (k.startsWith(t + '::')) delete all[k];
@@ -2666,8 +2741,10 @@ async function cacheLectures() {
   if (cfg.demo || onLocal() || !hasSource() || lcBusy || Date.now() - LS.get('lcacheAt', 0) < 12 * 3600e3) return;
   lcBusy = true;
   try {
-    const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
-    const info = await cardsInfo(await anki('findCards', { query: `${scope}tag:Lecture::* -is:suspended` }, 20000));
+    const lecs = byDecks() ? lectureKeys(null) : null;   // with decks as topics, every subdeck of a topic deck
+    if (lecs && !lecs.length) { await IDB.set('lcache', {}); LS.set('lcacheAt', Date.now()); return; }
+    const which = lecs ? '(' + lecs.map(lecQ).join(' OR ') + ')' : 'tag:Lecture::*';
+    const info = await cardsInfo(await anki('findCards', { query: `${scopeSp()}${which} -is:suspended` }, 20000));
     const steps = await deckSteps(info), out = {};
     for (const c of await buildCards(info, exAll || (await IDB.get('ex')) || {}, (r) => phaseOf(r, steps))) out[c.id] = c;
     await IDB.set('lcache', out); LS.set('lcacheAt', Date.now());
@@ -2675,15 +2752,14 @@ async function cacheLectures() {
 }
 // or the day ends, through syncs too.
 async function studyLecture(k, btn) {
-  const t = k.split('::')[0];
+  const t = lecTopic(k);
   if (cfg.demo || !hasSource()) { lecPick = null; setLecture(k); return; }
   btn.disabled = true; const label = btn.textContent; btn.textContent = 'Loading cards…';
   let added = [];
   const have = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId)]);
   try {
     if (!online && !onLocal()) throw new Error('offline');
-    const scope = cfg.deck ? `deck:${q(cfg.deck)} ` : '';
-    const ids = (await anki('findCards', { query: `${scope}tag:${q('Lecture::' + k)} -is:suspended -is:buried` }, 10000)).filter((id) => !have.has(id));
+    const ids = (await anki('findCards', { query: `${scopeSp()}${lecQ(k)} -is:suspended -is:buried` }, 10000)).filter((id) => !have.has(id));
     if (ids.length) {
       const info = await cardsInfo(ids);
       // learning cards first, then reviews in the order Anki has them due, then new ones in course order
@@ -2786,9 +2862,9 @@ const withNew = () => cfg.pNew && !ranked();
 const FADE_MAX = 0.95, FADE_BANDS = [0.5, 0.6, 0.7, 0.8, 0.9, FADE_MAX];
 // lectures only narrow practice when exactly one topic is picked (they're shown under it)
 const pLecs = (topics) => (topics.length === 1 ? cfg.pLectures.filter((k) => k.startsWith(topics[0] + '::')) : []);
-const practiceQuery = (topics, lecs = pLecs(topics)) => (cfg.deck ? `deck:${q(cfg.deck)} ` : '')
-  + (lecs.length ? '(' + lecs.map((k) => 'tag:' + q('Lecture::' + k)).join(' OR ') + ') '
-    : topics.length ? '(' + topics.map((t) => 'tag:' + q('Topic::' + t)).join(' OR ') + ') ' : '')
+const practiceQuery = (topics, lecs = pLecs(topics)) => scopeSp()
+  + (lecs.length ? '(' + lecs.map(lecQ).join(' OR ') + ') '
+    : topics.length ? '(' + topics.map(topicQ).join(' OR ') + ') ' : '')
   + '-is:suspended' + (withNew() ? '' : ' -is:new') + (fadeMode() ? ` prop:r<${FADE_MAX}` : '');
 
 // How badly you've been doing on a card, 0..1, from Anki's review log. Recent answers count most
@@ -2809,7 +2885,7 @@ function hardness(log) {
 function openPracticePick() {
   const known = LS.get('ptopics', null);
   const local = [...new Set(deck.map((c) => c.topic).filter(Boolean))];
-  drawPracticeTopics(known || [...new Set([...Object.keys(TOPICS).filter((t) => local.includes(t)), ...local])], LS.get('pcounts', {}));
+  drawPracticeTopics(known || local.sort(topicOrder), LS.get('pcounts', {}));
   for (const b of $('#pSize').children) b.classList.toggle('on', +b.dataset.n === cfg.pSize);
   $('#pNew').checked = cfg.pNew; $('#pMsg').textContent = '';
   const nm = todaysMistakes().length;
@@ -2851,7 +2927,7 @@ function drawPracticeTopics(list, counts) {
     };
     box.appendChild(b);
   }
-  if (!box.children.length) box.innerHTML = '<p class="muted">Topics appear once your cards have Topic:: tags.</p>';
+  if (!box.children.length) box.innerHTML = TOPICS_HINT;
   drawPracticeLectures();
   updateStartLabel();
 }
@@ -2879,14 +2955,14 @@ function drawPracticeLectures() {
 async function refreshPracticeCounts() {
   if (cfg.demo || !hasSource()) return;
   try {
-    const topics = (await anki('getTags', {}, 5000)).filter((t) => /^Topic::[^:]+$/.test(t)).map((t) => t.slice(7));
+    const tags = await anki('getTags', {}, 5000), topics = topicKeys(tags);
     const res = await anki('multi', { actions: topics.map((t) => ({ action: 'findCards', params: { query: practiceQuery([t], []) } })) }, 10000);
     const counts = {};
     topics.forEach((t, i) => { const r = res[i]; const ids = r && (r.result !== undefined ? r.result : r); counts[t] = Array.isArray(ids) ? ids.length : 0; });
-    topics.sort((a, b) => (Object.keys(TOPICS).indexOf(a) + 1 || 99) - (Object.keys(TOPICS).indexOf(b) + 1 || 99));
+    topics.sort(topicOrder);
     LS.set('ptopics', topics); LS.set('pcounts', counts);
     // and each lecture's count, for the lecture chips
-    const lecs = (await anki('getTags', {}, 5000)).filter((x) => x.startsWith('Lecture::')).map((x) => x.slice(9));
+    const lecs = lectureKeys(tags);
     if (lecs.length) {
       const lr = await anki('multi', { actions: lecs.map((k) => ({ action: 'findCards', params: { query: practiceQuery([], [k]) } })) }, 15000);
       const lc = {}; lecs.forEach((k, i) => { lc[k] = resIds(lr[i]).length; });
@@ -4693,14 +4769,56 @@ const FX = (() => {
 
 /* ---------- settings ---------- */
 let shared = null;   // the deck file packed by Share this deck: {deck, file} (see shareUI)
+// Which deck: all of them, one, or several (cfg.decks: an array while "Several decks" is chosen, ticked in the
+// list under it; none ticked studies them all)
+const SEVERAL = '\u0001several';
+const several = () => Array.isArray(cfg.decks);
 function fillDecks(names) {
-  const sel = $('#sDeck');
-  const list = [...new Set([...(names || []), ...(cfg.deck ? [cfg.deck] : [])])].sort();
-  sel.innerHTML = '<option value="">All decks</option>' + list.map(() => '<option></option>').join('');
+  const sel = $('#sDeck'), picked = several() ? cfg.decks : [];
+  const list = [...new Set([...(names || []), ...(cfg.deck ? [cfg.deck] : []), ...picked])].sort((a, b) => a.localeCompare(b));
+  const multi = list.length > 1 || several();
+  sel.innerHTML = '<option value="">All decks</option>' + list.map(() => '<option></option>').join('') + (multi ? '<option></option>' : '');
   list.forEach((n, i) => { sel.options[i + 1].value = n; sel.options[i + 1].textContent = n.replace(/::/g, ' › '); });
-  sel.value = cfg.deck;
+  if (multi) { const o = sel.options[list.length + 1]; o.value = SEVERAL; o.textContent = scopeDecks().length > 1 ? `${scopeDecks().length} decks` : 'Several decks…'; }
+  sel.value = several() ? SEVERAL : cfg.deck;
+  drawDeckMulti(list);
+  topicsUI();
   shareUI();
 }
+function drawDeckMulti(list) {
+  const box = $('#sDeckMulti');
+  box.hidden = !several();
+  if (box.hidden) { box.innerHTML = ''; return; }
+  const picked = cfg.decks, under = (d) => picked.some((p) => d !== p && d.startsWith(p + '::'));
+  box.innerHTML = list.map((d, i) => `<label class="tog${d.includes('::') ? ' sub' : ''}"><input type="checkbox" data-i="${i}"><span></span></label>`).join('')
+    + `<p class="dnote">${picked.length > 1 ? (byDecks() ? 'Each deck you tick is a topic.' : 'Studying the decks you tick.') : 'Tick two or more decks. With none ticked you study them all.'}</p>`;
+  box._list = list;
+  box.querySelectorAll('input').forEach((inp) => {
+    const d = list[+inp.dataset.i];
+    inp.nextElementSibling.textContent = d.replace(/::/g, ' › ');
+    inp.checked = picked.includes(d) || under(d); inp.disabled = under(d);   // inside a ticked deck: already in
+  });
+}
+$('#sDeckMulti').onchange = (e) => {
+  const inp = e.target.closest('input'); if (!inp || !several()) return;
+  const d = $('#sDeckMulti')._list[+inp.dataset.i];
+  cfg.decks = inp.checked ? [...cfg.decks.filter((x) => !x.startsWith(d + '::')), d] : cfg.decks.filter((x) => x !== d);
+  saveCfg(); cardsDirty = true; SFX.pick(inp.checked);
+  fillDecks(LS.get('decks', []));
+};
+// Topics come from: Topic:: tags, each deck, or whichever fits (decks when no card has a Topic:: tag)
+function topicsUI() {
+  $('#sTopicsFrom').value = ['tags', 'decks'].includes(cfg.topicsFrom) ? cfg.topicsFrom : 'auto';
+  const hide = !!cfg.demo || !hasSource();
+  $('#sTopicsRow').hidden = $('#sTopicsMsg').hidden = hide;
+  if (hide) return;
+  const names = (deckTopics || []).map(topicName), more = names.length > 4 ? ` and ${names.length - 4} more` : '';
+  $('#sTopicsMsg').textContent = cardsDirty ? 'Changes when Settings closes.'
+    : byDecks() ? `Each deck is a topic: ${names.slice(0, 4).join(', ')}${more}. Its subdecks are its lectures.`
+    : (LS.get('tagList', []) || []).some((x) => TOPIC_TAG.test(x)) ? 'From the Topic::name tags on your cards, and lectures from Lecture:: tags.'
+    : 'No topics yet: study more than one deck, or tag your cards Topic::name.';
+}
+$('#sTopicsFrom').onchange = (e) => { cfg.topicsFrom = e.target.value; saveCfg(); cardsDirty = true; topicsUI(); SFX.pick(); };
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
@@ -4739,10 +4857,10 @@ function closeSheet() {
 // the one line under each group's name, saying how it's set
 const THEME_NAMES = { lcd: 'LCD' };
 function sumUI() {
-  const on = (b) => (b ? 'on' : 'off'), deckName = cfg.deck ? cfg.deck.split('::').pop() : 'all decks';
+  const sd = scopeDecks(), on = (b) => (b ? 'on' : 'off'), deckName = sd.length > 1 ? `${sd.length} decks` : sd.length ? sd[0].split('::').pop() : 'all decks';
   const phoneN = document.querySelectorAll('#sDecks .pdeck').length;
   $('#sumCards').textContent = cfg.demo ? 'Demo deck (your own cards are safe)'
-    : onPhone() ? (phoneN ? `On this phone · ${cfg.deck ? deckName : phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
+    : onPhone() ? (phoneN ? `On this phone · ${sd.length ? deckName : phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
     : cfg.url ? `Anki on your computer · ${deckName}` : 'Not set up yet';
   $('#sumDaily').textContent = `${cfg.newLimit} new · up to ${cfg.revLimit} reviews`;
   $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
@@ -4804,7 +4922,7 @@ $('#sMirror').onchange = async (e) => {
   // off: everything answered here goes to Anki first, so nothing is lost
   box.disabled = true;
   try {
-    if (await Mirror.ready()) await Mirror.sync({ url: cfg.url, key: cfg.key, scope: cfg.deck || '', pullCards: false, media: false });
+    if (await Mirror.ready()) await Mirror.sync({ url: cfg.url, key: cfg.key, scope: scopeDecks().join('\n'), pullCards: false, media: false });
   } catch (err) {
     box.disabled = false; box.checked = true;
     $('#sMirMsg').textContent = "Couldn't reach Anki to send what you studied here. It stays on the phone until Anki is open.";
@@ -4847,11 +4965,16 @@ $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg()
 // deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
 const numIn = (el, min, max, dflt) => { const v = Math.round(+el.value); return Number.isFinite(v) && el.value !== '' ? Math.min(max, Math.max(min, v)) : dflt; };
 function cardsChanged() {
-  const next = { deck: $('#sDeck').value, newLimit: numIn($('#sNew'), 0, 9999, cfg.newLimit), revLimit: numIn($('#sRev'), 1, 99999, cfg.revLimit) };
+  const next = { deck: $('#sDeck').value === SEVERAL ? '' : $('#sDeck').value, newLimit: numIn($('#sNew'), 0, 9999, cfg.newLimit), revLimit: numIn($('#sRev'), 1, 99999, cfg.revLimit) };
   if (next.deck === cfg.deck && next.newLimit === cfg.newLimit && next.revLimit === cfg.revLimit) return;
   Object.assign(cfg, next); saveCfg(); cardsDirty = true; shareUI();
 }
-$('#sDeck').onchange = () => { cardsChanged(); SFX.pick(); };
+$('#sDeck').onchange = () => {
+  const v = $('#sDeck').value;
+  if (v === SEVERAL && !several()) { cfg.decks = cfg.deck ? [cfg.deck] : []; cfg.deck = ''; saveCfg(); cardsDirty = true; }
+  else if (v !== SEVERAL && several()) { cfg.decks = null; saveCfg(); cardsDirty = true; }
+  cardsChanged(); fillDecks(LS.get('decks', [])); SFX.pick();
+};
 for (const id of ['#sNew', '#sRev']) { $(id).oninput = cardsChanged; $(id).onchange = () => { cardsChanged(); const el = $(id); el.value = id === '#sNew' ? cfg.newLimit : cfg.revLimit; }; }
 // the Anki address and password save as you type; Connect checks them and loads the cards straight away
 $('#sUrl').oninput = $('#sKey').oninput = () => { cfg.url = $('#sUrl').value.trim(); cfg.key = $('#sKey').value.trim(); saveCfg(); cardsDirty = true; };
@@ -4883,8 +5006,8 @@ $('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());
 /* ---------- where the cards come from: Anki on a computer, or decks on this phone ---------- */
 // Switching reloads the app, so nothing from one leaks into the other. Each keeps its own deck choice,
 // topic and learn-by dates (cfg.bySrc), and its own cards, answers and stats (see nsKey).
-const SRC_CFG = ['deck', 'topic', 'lecture', 'learnBy', 'pTopics', 'pLectures'];
-const SRC_BLANK = { deck: '', topic: '', lecture: '', learnBy: {}, pTopics: [], pLectures: [] };
+const SRC_CFG = ['deck', 'decks', 'topicsFrom', 'topic', 'lecture', 'learnBy', 'pTopics', 'pLectures'];
+const SRC_BLANK = { deck: '', decks: null, topicsFrom: 'auto', topic: '', lecture: '', learnBy: {}, pTopics: [], pLectures: [] };
 function syncSourceUI() {
   const phone = onPhone();
   for (const b of $('#sSrc').children) { const on = b.dataset.src === cfg.source; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
@@ -4942,6 +5065,7 @@ $('#sDecks').onclick = async (e) => {
   b.disabled = true;
   await Local.removeDeck(d.name);
   if (cfg.deck && (cfg.deck === d.name || cfg.deck.startsWith(d.name + '::'))) { cfg.deck = ''; saveCfg(); }
+  if (several()) { cfg.decks = cfg.decks.filter((x) => x !== d.name && !x.startsWith(d.name + '::')); saveCfg(); }
   await drawPhoneDecks();
   const names = await anki('deckNames').catch(() => []); LS.set('decks', names); fillDecks(names);
   const m = $('#sMsg'); m.className = ''; m.textContent = `Removed ${d.name}.`;
@@ -4985,8 +5109,9 @@ $('#sFile').onchange = async (e) => {
 // opens the share sheet, which iOS only allows straight from a tap. Changing the deck starts again.
 const SHARE_NOTE = 'Sends the cards, explanations and pictures as one file. Your progress stays here.';
 function shareMsg(t = SHARE_NOTE, cls = '') { const m = $('#shMsg'); m.textContent = t; m.className = 'muted fine' + (cls ? ' ' + cls : ''); }
+const shareDeck = () => ($('#sDeck').value === SEVERAL ? '' : $('#sDeck').value);   // several decks: all of them
 function shareUI() {
-  const box = $('#sShareBox'), b = $('#sShare'), d = $('#sDeck').value;
+  const box = $('#sShareBox'), b = $('#sShare'), d = shareDeck();
   box.hidden = !!cfg.demo || !hasSource() || (onPhone() && !phoneCards);
   if (b.disabled) return;   // still packing
   if (shared && shared.deck !== d) { shared = null; shareMsg(); }
@@ -4996,7 +5121,7 @@ function shareUI() {
 $('#sDeck').addEventListener('change', shareUI);
 const fileSize = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
 $('#sShare').onclick = async () => {
-  const b = $('#sShare'), d = $('#sDeck').value, n = (x) => x.toLocaleString('en-GB');
+  const b = $('#sShare'), d = shareDeck(), n = (x) => x.toLocaleString('en-GB');
   if (shared && shared.deck === d) {
     try {
       const r = await Share.send(shared.file, d);

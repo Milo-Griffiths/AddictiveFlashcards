@@ -247,6 +247,14 @@ body.demo #statsBtn { display: none; }
 .pdeck .ghost { flex: none; padding: 8px 12px; font-size: 13px; min-height: 36px; }
 .pdeck .ghost.sure { color: var(--again); border-color: var(--again); }
 #sImport:disabled { opacity: .55; }
+/* Which deck → Several decks: tick the ones to study */
+.dmulti { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 4px 12px; max-height: 264px; overflow: auto; margin-top: -6px; }
+#sheet .dmulti .tog { min-height: 44px; font-size: 15px; border-top: 1px solid var(--line); }
+#sheet .dmulti .tog:first-child { border-top: 0; }
+#sheet .dmulti .tog span { min-width: 0; overflow-wrap: anywhere; }
+#sheet .dmulti .tog.sub span { color: var(--dim); }
+#sheet .dmulti .tog input { flex: none; }
+.dmulti .dnote { margin: 6px 0 8px; font-size: 13px; color: var(--dim); }
 
 #hap { position: fixed; left: -100px; top: -100px; opacity: 0; pointer-events: none; }
 /* invisible native switches over buttons (iPhone only), so a real tap plays the system haptic.
@@ -1044,7 +1052,11 @@ svg [data-on] { transition: stroke .18s, fill .18s; }
 .gl-m { text-decoration: underline solid; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-decoration-thickness: max(1.5px, .06em); text-underline-offset: .2em; }
 .frac .gl-m { text-decoration: none; }
 .lim .gl-m { text-decoration: none; }
-.gl.gl-on, [data-note].gl-on { background: rgba(var(--accent-rgb),.18); box-shadow: 0 0 0 2px rgba(var(--accent-rgb),.18); }
+/* a tapped note's highlight is a band one line tall minus a gap (--gl-band), not the font's whole box: in tall fonts that box is taller than the line,
+   so a note wrapping over two lines had its two highlights overlap. The band is worked out where the text block sets its line-height (lh) */
+@property --gl-band { syntax: '<length>'; inherits: true; initial-value: 20px; }
+.card .body, .card .body > :is(.q, .a), #exBody, #exCard, #gloss { --gl-band: max(.9em, calc(1lh - 6px)); }
+.gl.gl-on, [data-note].gl-on { background: linear-gradient(rgba(var(--accent-rgb),.18), rgba(var(--accent-rgb),.18)) center / 100% var(--gl-band) no-repeat; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 #gloss {
   position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 20px)); padding: 10px 13px;
   background: var(--card2); border: 1px solid var(--line); border-radius: 14px; color: var(--text);

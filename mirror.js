@@ -194,9 +194,12 @@ const Mirror = (() => {
   async function pull(scope, track = () => {}, full = false) {
     const col = await L.load();
     const deckMap = await legacy('deckNamesAndIds', {}, 20000);
-    const inScope = (name) => !scope || name === scope || name.startsWith(scope + '::');
+    // scope: the deck studied, or several separated by new lines ('' = every deck)
+    const scopes = scope ? scope.split('\n') : [];
+    const inScope = (name) => !scopes.length || scopes.some((s) => name === s || name.startsWith(s + '::'));
     const deckNames = Object.keys(deckMap).filter(inScope);
-    const q = scope ? `deck:"${scope.replace(/"/g, '\\"')}"` : 'deck:*';
+    const dq = (s) => `deck:"${s.replace(/[\\"*_]/g, '\\$&')}"`;
+    const q = scopes.length === 1 ? dq(scopes[0]) : scopes.length ? '(' + scopes.map(dq).join(' OR ') + ')' : 'deck:*';
     track('find', 0, 1);
     const [idsR, modelsR, fsrsR, statR] = await multi([
       ['findCards', { query: `${q} -deck:filtered` }],
