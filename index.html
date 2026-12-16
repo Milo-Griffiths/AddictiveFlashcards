@@ -119,14 +119,16 @@
             <input id="sKey" type="password" placeholder="Leave empty if you didn't">
           </label>
           <button id="sSave" class="primary" type="button">Connect</button>
-          <label>Study without Anki for up to
+          <label class="tog" id="sMirRow"><input id="sMirror" type="checkbox"> Keep the whole deck on this phone</label>
+          <p id="sMirMsg" class="muted fine">Every card comes to the phone once, then only what changes. Study for as long as you like with Anki closed: each card is scheduled here exactly as Anki would, and it all goes back to Anki at the next sync.</p>
+          <label id="sAheadRow">Study without Anki for up to
             <select id="sAhead">
               <option value="7">1 week</option>
               <option value="14">2 weeks</option>
               <option value="28">4 weeks</option>
             </select>
           </label>
-          <p class="muted fine">Each sync downloads this far ahead, so you can keep going with Anki closed. Answers go to Anki at the next sync.</p>
+          <p class="muted fine" id="sAheadMsg">Each sync downloads this far ahead, so you can keep going with Anki closed. Answers go to Anki at the next sync.</p>
         </div>
         <label>Which deck
           <select id="sDeck"><option value="">All decks</option></select>
@@ -342,6 +344,8 @@
 <label id="hap" aria-hidden="true"><input type="checkbox" switch></label>
 <script src="interact.js"></script>
 <script src="local.js"></script>
+<script src="sched.js"></script>
+<script src="mirror.js"></script>
 <script src="apkg.js"></script>
 <script src="ambient.js"></script>
 <script src="app.js"></script>

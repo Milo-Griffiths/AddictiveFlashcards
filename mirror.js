@@ -62,11 +62,11 @@ const Mirror = (() => {
     return { fsrs: !!meta.fsrs, shortTermWithSteps: !!meta.stws, dr: d.dr || null, today,
       nextDayAt: Math.floor(S.dayStart(today + 1) / 1000), now: Math.floor(at / 1000), revlog: col.revlog.get(c.id) || [] };
   }
-  function answer(c, ease, at, ms, col) {
-    const d = col.decks[c.did];
-    if (!d || !d.preset || !meta) return false;
-    const conf = d.preset, before = c.queue;
-    const o = Sched.outcomes(toSched(c), conf, optsFor(c, d, at, col))[ease - 1], k = o.card;
+  // One answer applied to card c (changed in place), with the history it had: the outcome and its log row
+  function step(c, ease, at, ms, d, revlog) {
+    const conf = d.preset, today = S.dayNo(at);
+    const o = Sched.outcomes(toSched(c), conf, { fsrs: !!meta.fsrs, shortTermWithSteps: !!meta.stws, dr: d.dr || null, today,
+      nextDayAt: Math.floor(S.dayStart(today + 1) / 1000), now: Math.floor(at / 1000), revlog })[ease - 1], k = o.card;
     Object.assign(c, {
       type: k.type, queue: k.queue, due: k.queue === 1 ? k.due * 1000 : k.due, ivl: k.ivl, factor: k.factor, left: k.left,
       reps: k.reps, lapses: k.lapses, mem: k.mem, s: k.mem ? k.mem.stability : 0, d: k.mem ? k.mem.difficulty : 0,
@@ -76,6 +76,13 @@ const Mirror = (() => {
     const cap = (conf.maxTaken || 60) * 1000;
     // (Anki's own rows carry usn -1 too until AnkiWeb has them, so the phone's unsent answers are marked `mine`)
     const log = { id: at, cid: c.id, usn: -1, mine: 1, ease, ivl: o.log.ivl, lastIvl: o.log.lastIvl, factor: o.log.factor, time: Math.max(0, Math.min(Math.round(ms || 0), cap)), type: o.log.type };
+    return { o, log };
+  }
+  function answer(c, ease, at, ms, col) {
+    const d = col.decks[c.did];
+    if (!d || !d.preset || !meta) return false;
+    const conf = d.preset, before = c.queue;
+    const { o, log } = step(c, ease, at, ms, d, col.revlog.get(c.id) || []);
     (col.revlog.get(c.id) || col.revlog.set(c.id, []).get(c.id)).push(log);
     if (o.leeched) {                                          // Anki tags a leech (and suspends it if the deck says so)
       const n = col.notes.get(c.nid);
@@ -456,7 +463,7 @@ const Mirror = (() => {
   /* ---------- the whole sync ---------- */
   // Sends, then downloads. Throws if Anki can't be reached or can't keep a copy in step (then nothing changed).
   function sync(opts = {}) { return busy || (busy = run(opts).finally(() => { busy = null; })); }
-  async function run({ url, key, scope = '', track = () => {}, full = false, media = true, extras = true }) {
+  async function run({ url, key, scope = '', track = () => {}, full = false, media = true, extras = true, pullCards = true }) {
     await init();
     conn = { url, key: key || '' };
     if (!meta || meta.url !== url || meta.scope !== scope || full) {
@@ -468,11 +475,13 @@ const Mirror = (() => {
       meta = { ...(meta || {}), mode: kind.mode, fsrs: kind.fsrs, url, scope, roll: (meta && meta.roll) ?? 4, offset: fresh ? null : meta.offset, offsetDay: fresh ? null : meta.offsetDay, moving: fresh ? null : meta.moving };
       await saveMeta();
     }
+    track('send', 0, 1);
     const sent = await push();
+    if (!pullCards && meta.syncedAt) return { sent, pulled: false };
     const got = await pull(scope, track, full);
     if (media) await pullMedia(track, extras);
     meta.syncedAt = Date.now(); await saveMeta();
-    return { ...got, sent };
+    return { ...got, sent, pulled: true };
   }
   async function wipe() {
     await S.write((s) => { for (const st of ['cards', 'notes', 'revlog', 'media']) s(st).clear(); s('meta').clear(); }, ['cards', 'notes', 'revlog', 'media', 'meta']);
@@ -488,7 +497,33 @@ const Mirror = (() => {
   }
   const ready = async () => { await init(); return !!(meta && meta.syncedAt); };
 
-  return { call: L.call, sync, init, ready, pending, wipe, onChange: (f) => { changed = f; }, info: () => meta, store: S,
+  // After answering: when this card comes back today (ms from `at`), or null if not today. Same rules as the
+  // answer itself, so a card in its learning steps comes back exactly when Anki would show it.
+  // A scratch copy of a card with answers played on it ([{ease, t, ms}], oldest first): the app holds each answer
+  // back for a few seconds so it can be undone, so the copy may not have the latest ones yet.
+  function replay(cardId, answers) {
+    const col = S.col(), c0 = col && col.cards.get(cardId), d = c0 && col.decks[c0.did];
+    if (!c0 || !d || !d.preset || !meta || c0.queue === -1) return undefined;
+    const c = JSON.parse(JSON.stringify(c0)), revlog = [...(col.revlog.get(cardId) || [])];
+    for (const a of answers) revlog.push(step(c, a.ease, a.t, a.ms, d, revlog).log);
+    return { c, d, revlog };
+  }
+  function next(cardId, ease, at, before = []) {
+    const r = replay(cardId, [...before, { ease, t: at, ms: 0 }]);
+    return !r ? undefined : r.c.queue === 1 ? r.c.due - at : null;
+  }
+  // the buttons' labels for a card when it comes back at `at`, after those answers
+  function labelsAfter(cardId, answers, at) {
+    const r = replay(cardId, answers);
+    if (!r) return null;
+    const today = S.dayNo(at);
+    return Sched.outcomes(toSched(r.c), r.d.preset, { fsrs: !!meta.fsrs, shortTermWithSteps: !!meta.stws, dr: r.d.dr || null, today,
+      nextDayAt: Math.floor(S.dayStart(today + 1) / 1000), now: Math.floor(at / 1000), revlog: r.revlog })
+      .map((o) => S.label(o.secs >= DAY ? { queue: 2, ivl: Math.round(o.secs / DAY) } : { queue: 1, wait: o.secs * 1000 }));
+  }
+  const ankiweb = () => legacy('sync', {}, 120000);
+
+  return { call: L.call, sync, init, ready, pending, wipe, next, labelsAfter, ankiweb, onChange: (f) => { changed = f; }, info: () => meta, store: S,
     // for tests
     _: { L, detect, pull, push, ankiToday, toSched } };
 })();

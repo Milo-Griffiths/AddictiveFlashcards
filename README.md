@@ -184,6 +184,17 @@ Syncing is quick: the requests go to Anki together (a sync is a couple of round 
 
 The dot next to the cards-left count (top left) shows the state: **green** synced, **blinking blue** syncing, **amber** answers waiting (shown as e.g. **↑3**; on a narrow screen this note is hidden, but the count always shows), **grey** offline. Tap it to force a sync.
 
+## The whole deck on the phone (no time limit)
+
+Settings → Your cards → **Keep the whole deck on this phone** downloads every card of the chosen deck once (then only what changed at each sync) and schedules each answer on the phone exactly as Anki would: the same FSRS or SM-2 maths, your deck's own options (steps, limits, desired retention, FSRS parameters, leeches, burying siblings) and Anki's interval fuzz. You can study for as long as you like with Anki closed, and new days bring in their own due and new cards. While it's on, the days-ahead choice above isn't needed and is hidden.
+
+At the next sync with Anki open, every answer goes back with its real time and the time you took, and each card gets the schedule the phone gave it, so Anki ends up as if you had studied there. Tags, suspends, leech tags and edits go too. It needs a recent AnkiConnect (the one on AnkiWeb). With one too old to take the answers back, the app says so and goes back to the days ahead. Things to know:
+
+- **Reviewed in Anki or AnkiDroid too?** If a card was studied in Anki since the last sync as well as on the phone, Anki's schedule wins and the phone's answer is still added to the card's history. Anki can then give that card one interval a little longer than it would have, once.
+- **Cards in their learning steps** (with today's AnkiConnect) are sent once they leave their steps, usually the same or next day. Until then they show as waiting (↑) in the status pill.
+- **FSRS:** the phone keeps each card's exact memory state. Anki rebuilds it from the review history at the sync (a few thousandths off at most), and nothing in Anki is reset or asks for a full AnkiWeb sync.
+- Turning it off sends anything still waiting first, then removes the copy from the phone.
+
 ## Topics and practice mode
 
 - **Topics** come from note tags of the form `Topic::Name` (e.g. `Topic::Biology`). Tap the **All topics ▾** button at the top to review one topic at a time (it then shows that topic's name). Notes without a topic tag still appear under *All topics*.
