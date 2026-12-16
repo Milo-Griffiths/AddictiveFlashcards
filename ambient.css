@@ -1,0 +1,288 @@
+/* ==========================================================================
+   Night shift and wear and tear (ambient.js sets <html data-night> and
+   <html data-wear="1|2|3">), plus Status's card names.
+
+   Every effect lives on layers *under* the words: #amb behind the stage
+   (::before night, ::after wear) and, in each card, .wr (wear) and .nt
+   (night), both z-index -1 inside the card's stacking context. Text colours
+   only change where the new ones are at least as readable (Terminal's green
+   phosphor, LCD's backlight). Header bars are never touched, so the iOS
+   status bar keeps its colour.
+   ========================================================================== */
+#amb { position: fixed; inset: 0; pointer-events: none; }
+#amb::before, #amb::after { content: ""; position: absolute; inset: 0; opacity: 0; }
+html[data-night] #amb::before { opacity: 1; }
+html[data-wear] #amb::after { opacity: 1; }
+.card .wr, .card .nt { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; display: none; }
+html[data-wear] .card .wr { display: block; }
+html[data-night] .card .nt { display: block; }
+
+/* --------------------------------------------------------------------------
+   NIGHT SHIFT
+   -------------------------------------------------------------------------- */
+/* Classic: a clear night. Navy sky with a few stars round the card, cool moonlight across it */
+html:not([data-theme])[data-night] #amb::before {
+  background:
+    radial-gradient(1.2px 1.2px at 22px 40px, rgba(255,255,255,.7), transparent),
+    radial-gradient(1px 1px at 120px 18px, rgba(255,255,255,.5), transparent),
+    radial-gradient(1.4px 1.4px at 170px 110px, rgba(255,240,200,.7), transparent),
+    radial-gradient(1px 1px at 64px 150px, rgba(255,255,255,.45), transparent),
+    radial-gradient(1px 1px at 8px 190px, rgba(255,255,255,.55), transparent);
+  background-size: 200px 210px;
+}
+html:not([data-theme])[data-night] body { background: radial-gradient(ellipse 140% 70% at 50% 0%, #121a33, transparent 70%), var(--bg); }
+html:not([data-theme])[data-night] .card .nt { background: linear-gradient(170deg, rgba(140,170,255,.07), transparent 45%); }
+html:not([data-theme])[data-night] .card:not(.next) { border-color: #2c3350; }
+
+/* Paper: the desk lamp is on. Warm light from the top left, the corners fall into shadow */
+html[data-theme=paper][data-night] #amb::before { background: radial-gradient(ellipse 90% 70% at 18% 8%, rgba(255,196,110,.28), transparent 70%), radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(70,45,15,.16)); }
+html[data-theme=paper][data-night] .card .nt { background: radial-gradient(ellipse 110% 80% at 15% 0%, rgba(255,186,90,.16), transparent 65%), radial-gradient(ellipse 90% 90% at 50% 45%, transparent 70%, rgba(80,50,15,.07)); }
+
+/* Print: the night edition. The page's shadow goes to midnight-blue ink, halftone dusk gathers at the bottom */
+html[data-theme=print][data-night] #amb::before {
+  background: radial-gradient(circle at 2px 2px, rgba(27,42,107,.35) 1.1px, transparent 1.6px) 0 0 / 6px 6px;
+  -webkit-mask-image: linear-gradient(transparent 50%, #000); mask-image: linear-gradient(transparent 50%, #000);
+}
+html[data-theme=print][data-night] .card:not(.next) { box-shadow: 6px 6px 0 #1b2a6b; }
+html[data-theme=print][data-night] .card .nt {
+  background: radial-gradient(circle at 2px 2px, rgba(27,42,107,.16) 1px, transparent 1.5px) 0 0 / 6px 6px;
+  -webkit-mask-image: linear-gradient(transparent 78%, #000); mask-image: linear-gradient(transparent 78%, #000);
+}
+
+/* Terminal: the night operator's monitor. Amber phosphor swaps for green (as bright as before, or brighter) */
+html[data-theme=terminal][data-night] {
+  --card: #0c110d; --card2: #16211a; --line: #2a4630; --text: #d6f5d2; --dim: #7fa585;
+  --accent: #6dff8e; --accent-rgb: 109,255,142; --strong: var(--accent); --track: #1c2b20; --accent-soft: #a9e8b4;
+}
+html[data-theme=terminal][data-night] body { background: repeating-linear-gradient(rgba(109,255,142,.03) 0 1px, transparent 1px 3px), var(--bg); }
+html[data-theme=terminal][data-night] .card .a { color: #eaffea; text-shadow: 0 0 10px rgba(109,255,142,.14); }
+html[data-theme=terminal][data-night] #bar b { box-shadow: 0 0 6px rgba(109,255,142,.6); }
+html[data-theme=terminal][data-night] #combo { text-shadow: 0 0 8px rgba(109,255,142,.5); }
+html[data-theme=terminal][data-night] .primary { color: #021a08; }
+html[data-theme=terminal][data-night] .card .nt { background: radial-gradient(ellipse at 50% 50%, rgba(109,255,142,.035), transparent 70%); }
+
+/* Graphite: quieter still. Moonlight catches the card's top edge, a cool haze sits behind it */
+html[data-theme=graphite][data-night] #amb::before { background: radial-gradient(ellipse 90% 55% at 50% 40%, rgba(110,135,200,.12), transparent 70%); }
+html[data-theme=graphite][data-night] .card:not(.next) { box-shadow: inset 0 1px 0 rgba(180,200,255,.16), 0 0 0 1px rgba(255,255,255,.03), 0 20px 40px -20px rgba(0,0,0,.7); }
+html[data-theme=graphite][data-night] .card .nt { background: linear-gradient(180deg, rgba(150,175,240,.05), transparent 35%); }
+
+/* Chalk: the classroom after hours. Moonlight through the window falls across the board in four panes */
+html[data-theme=chalk][data-night] body { background: var(--dust), var(--smudge), #192a22; }
+html[data-theme=chalk][data-night] #amb::before {
+  background:
+    linear-gradient(rgba(200,220,255,.06), rgba(200,220,255,.06)) 0 0 / 44% 30% no-repeat,
+    linear-gradient(rgba(200,220,255,.06), rgba(200,220,255,.06)) 100% 0 / 44% 30% no-repeat,
+    linear-gradient(rgba(200,220,255,.06), rgba(200,220,255,.06)) 0 100% / 44% 30% no-repeat,
+    linear-gradient(rgba(200,220,255,.06), rgba(200,220,255,.06)) 100% 100% / 44% 30% no-repeat;
+  inset: 12% -10% 30% 30%; transform: skewX(-18deg); filter: blur(6px);
+}
+
+/* Blueprint: the draughtsman's lamp, a warm pool of light on the sheet */
+html[data-theme=blueprint][data-night] #amb::before { background: radial-gradient(ellipse 80% 55% at 30% 22%, rgba(255,205,130,.14), transparent 70%), radial-gradient(ellipse at 50% 45%, transparent 60%, rgba(5,15,40,.3)); }
+html[data-theme=blueprint][data-night] .card .nt { background: radial-gradient(ellipse 100% 70% at 25% 10%, rgba(255,205,130,.09), transparent 65%); }
+
+/* Riso: the late print run. The fluoro pink glows, as it does under the shop's UV lamp */
+html[data-theme=riso][data-night] #amb::before { background: radial-gradient(ellipse 120% 50% at 50% 105%, rgba(255,72,176,.16), transparent 70%), radial-gradient(ellipse at 50% 45%, transparent 60%, rgba(10,40,90,.1)); }
+html[data-theme=riso][data-night] .card:not(.next) { box-shadow: 9px 9px 0 -2px rgba(255,72,176,.9), 9px 9px 22px 0 rgba(255,72,176,.45); }
+
+/* Letterpress: by candlelight. A low warm glow from below, the edges of the stock in shadow */
+html[data-theme=letterpress][data-night] #amb::before { background: radial-gradient(ellipse 100% 70% at 50% 100%, rgba(255,170,70,.2), transparent 70%), radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(60,35,15,.16)); }
+html[data-theme=letterpress][data-night] .card .nt { background: radial-gradient(ellipse 120% 70% at 50% 105%, rgba(255,170,70,.13), transparent 65%), radial-gradient(ellipse 90% 90% at 50% 45%, transparent 72%, rgba(70,40,15,.06)); }
+
+/* Status: the system's night cycle. The hologram drifts towards violet */
+html[data-theme=status][data-night] body {
+  background:
+    radial-gradient(ellipse 120% 60% at 50% 45%, rgba(110,60,220,.24), transparent 70%),
+    linear-gradient(rgba(150,120,255,.05) 1px, transparent 1px) 0 0 / 100% 4px,
+    var(--bg);
+}
+html[data-theme=status][data-night] .card .nt { background: linear-gradient(180deg, rgba(120,70,230,.16), transparent 60%); }
+html[data-theme=status][data-night] .card:not(.next) { box-shadow: 0 0 0 1px rgba(94,194,255,.2), 0 0 24px rgba(130,120,255,.55), 0 0 70px -10px rgba(120,80,255,.6), inset 0 0 60px rgba(130,110,255,.16); }
+
+/* LCD: the backlight comes on. The screen glows turquoise (darker text on it reads better than by day) */
+html[data-theme=lcd][data-night] .card { --card: #6ed3b4; --card2: #7cdcbf; --field: #84e0c5; }
+html[data-theme=lcd][data-night] .card:not(.next) { box-shadow: 0 0 0 4px #1e3412, 0 0 0 12px #5d6158, 0 0 0 14px #1d1f1c, 0 0 40px 14px rgba(110,211,180,.22), inset 0 0 30px rgba(20,70,60,.3); }
+html[data-theme=lcd][data-night] .card .body { text-shadow: none; }
+
+/* Cork: one lamp over the board. A warm spotlight on the note, the board round it falls into shadow */
+html[data-theme=cork][data-night] #amb::before { background: radial-gradient(ellipse 70% 45% at 50% 40%, rgba(255,214,140,.2), transparent 75%), radial-gradient(ellipse 75% 60% at 50% 45%, transparent 45%, rgba(30,14,2,.5)); }
+html[data-theme=cork][data-night] .card .nt { background: radial-gradient(ellipse 120% 70% at 50% 0%, rgba(255,240,190,.28), transparent 70%), radial-gradient(ellipse 100% 100% at 50% 40%, transparent 70%, rgba(90,50,0,.08)); }
+html[data-theme=cork][data-night] .card:not(.next) { box-shadow: 0 2px 2px rgba(0,0,0,.25), 0 22px 28px -12px rgba(20,8,0,.7), 6px 16px 22px -10px rgba(20,8,0,.5); }
+
+/* --------------------------------------------------------------------------
+   WEAR AND TEAR: level 1 from 150 answers on a theme, 2 from 500, 3 from 1500
+   -------------------------------------------------------------------------- */
+/* Classic: fine scuffs on the glass, then a worn gold edge */
+html:not([data-theme])[data-wear] .card .wr {
+  background:
+    linear-gradient(28deg, transparent 49.8%, rgba(255,255,255,.05) 50%, transparent 50.4%) 8% 85% / 120px 60px no-repeat,
+    linear-gradient(-14deg, transparent 49.7%, rgba(255,255,255,.04) 50%, transparent 50.3%) 92% 12% / 150px 40px no-repeat;
+}
+html:not([data-theme]):is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background:
+    linear-gradient(28deg, transparent 49.8%, rgba(255,255,255,.05) 50%, transparent 50.4%) 8% 85% / 120px 60px no-repeat,
+    linear-gradient(-14deg, transparent 49.7%, rgba(255,255,255,.04) 50%, transparent 50.3%) 92% 12% / 150px 40px no-repeat,
+    linear-gradient(61deg, transparent 49.7%, rgba(255,255,255,.04) 50%, transparent 50.3%) 85% 70% / 60px 90px no-repeat,
+    radial-gradient(ellipse 60% 40% at 100% 100%, rgba(255,255,255,.035), transparent);
+}
+html:not([data-theme])[data-wear="3"] .card:not(.next) { border-color: rgba(255,201,77,.22); }
+
+/* Paper: a coffee ring, then another, then a dog-eared corner */
+html[data-theme=paper] {
+  --ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Ccircle cx='80' cy='80' r='60' fill='%23a0682a' fill-opacity='.035'/%3E%3Cg fill='none' stroke='%23874f1c'%3E%3Ccircle cx='80' cy='80' r='61' stroke-width='4' stroke-opacity='.09'/%3E%3Ccircle cx='80' cy='80' r='63' stroke-width='1.4' stroke-opacity='.17' stroke-dasharray='190 14 70 10 50 30'/%3E%3C/g%3E%3C/svg%3E");
+}
+html[data-theme=paper][data-wear] .card .wr { background: var(--ring) -58px calc(100% - 4px) / 150px no-repeat; }
+html[data-theme=paper]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background: var(--ring) -58px calc(100% - 4px) / 150px no-repeat, var(--ring) calc(100% + 70px) 30% / 130px no-repeat,
+    radial-gradient(ellipse 100% 100% at 50% 50%, transparent 70%, rgba(170,130,60,.08));
+}
+html[data-theme=paper][data-wear="3"] .card .wr::after {   /* the top right corner, folded over */
+  content: ""; position: absolute; top: 0; right: 0; width: 26px; height: 26px;
+  background: linear-gradient(225deg, var(--bg) 50%, #e9e0cc 50%, #fbf8f0 85%); box-shadow: -2px 2px 3px rgba(60,45,20,.18);
+}
+
+/* Print: folded for the post, then yellowing, then folded again */
+html[data-theme=print][data-wear] .card .wr { background: linear-gradient(transparent calc(50% - 2px), rgba(0,0,0,.05) calc(50% - 1px), rgba(255,255,255,.7) 50%, transparent calc(50% + 3px)); }
+html[data-theme=print]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background: linear-gradient(transparent calc(50% - 2px), rgba(0,0,0,.05) calc(50% - 1px), rgba(255,255,255,.7) 50%, transparent calc(50% + 3px)),
+    radial-gradient(ellipse 100% 100% at 50% 50%, rgba(235,205,130,.06) 40%, rgba(215,175,90,.16));
+}
+html[data-theme=print][data-wear="3"] .card .wr {
+  background: linear-gradient(transparent calc(50% - 2px), rgba(0,0,0,.05) calc(50% - 1px), rgba(255,255,255,.7) 50%, transparent calc(50% + 3px)),
+    linear-gradient(90deg, transparent calc(50% - 2px), rgba(0,0,0,.045) calc(50% - 1px), rgba(255,255,255,.6) 50%, transparent calc(50% + 3px)),
+    radial-gradient(ellipse 100% 100% at 50% 50%, rgba(235,205,130,.08) 40%, rgba(215,175,90,.2));
+}
+
+/* Terminal: burn-in. The prompt and the window frame leave ghosts on the tube */
+html[data-theme=terminal] {
+  --burn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='60'%3E%3Ctext x='4' y='20' font-family='monospace' font-size='14' fill='%23ffb000' fill-opacity='.07'%3Eflow@cards:~%24 review --today%3C/text%3E%3C/svg%3E");
+}
+html[data-theme=terminal][data-wear] .card .wr { background: var(--burn) 18px 14px / 300px 60px no-repeat; }
+html[data-theme=terminal]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background: var(--burn) 18px 14px / 300px 60px no-repeat, linear-gradient(rgba(255,176,0,.04), rgba(255,176,0,.04)) 10px 10px / calc(100% - 20px) 1px no-repeat,
+    linear-gradient(rgba(255,176,0,.04), rgba(255,176,0,.04)) 10px calc(100% - 10px) / calc(100% - 20px) 1px no-repeat;
+}
+html[data-theme=terminal][data-wear="3"] .card .wr::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, transparent 60%, rgba(255,176,0,.04)); }
+html[data-theme=terminal][data-night] { --burn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='60'%3E%3Ctext x='4' y='20' font-family='monospace' font-size='14' fill='%236dff8e' fill-opacity='.06'%3Eflow@cards:~%24 review --today%3C/text%3E%3C/svg%3E"); }
+
+/* Graphite: smudges where the side of a hand rests, then more, then a soft worn edge */
+html[data-theme=graphite][data-wear] .card .wr { background: radial-gradient(ellipse 40% 18% at 12% 92%, rgba(255,255,255,.045), transparent); }
+html[data-theme=graphite]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background: radial-gradient(ellipse 40% 18% at 12% 92%, rgba(255,255,255,.05), transparent), radial-gradient(ellipse 30% 12% at 88% 18%, rgba(255,255,255,.035), transparent),
+    radial-gradient(ellipse 25% 8% at 70% 96%, rgba(255,255,255,.03), transparent);
+}
+html[data-theme=graphite][data-wear="3"] .card:not(.next) { box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 20px 40px -20px rgba(0,0,0,.7); }
+
+/* Chalk: the board keeps the ghosts of old lessons. Eraser sweeps, then dust along the ledge */
+html[data-theme=chalk][data-wear] #amb::after { background: radial-gradient(ellipse 45% 9% at 28% 22%, rgba(255,255,255,.055), transparent); transform: rotate(-8deg); }
+html[data-theme=chalk]:is([data-wear="2"], [data-wear="3"]) #amb::after {
+  background: radial-gradient(ellipse 45% 9% at 28% 22%, rgba(255,255,255,.06), transparent), radial-gradient(ellipse 40% 8% at 74% 72%, rgba(255,255,255,.05), transparent),
+    radial-gradient(ellipse 30% 6% at 60% 46%, rgba(255,255,255,.03), transparent);
+}
+html[data-theme=chalk][data-wear="3"] .card .wr { background: linear-gradient(transparent calc(100% - 18px), rgba(255,255,255,.06)); }
+
+/* Blueprint: folded into quarters, the edges fade, then masking tape at the corners */
+html[data-theme=blueprint][data-wear] .card .wr {
+  background: linear-gradient(transparent calc(50% - 1px), rgba(0,10,40,.18) calc(50% - 1px), rgba(255,255,255,.07) 50%, transparent calc(50% + 1px)),
+    linear-gradient(90deg, transparent calc(50% - 1px), rgba(0,10,40,.18) calc(50% - 1px), rgba(255,255,255,.07) 50%, transparent calc(50% + 1px));
+}
+html[data-theme=blueprint]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background: linear-gradient(transparent calc(50% - 1px), rgba(0,10,40,.18) calc(50% - 1px), rgba(255,255,255,.07) 50%, transparent calc(50% + 1px)),
+    linear-gradient(90deg, transparent calc(50% - 1px), rgba(0,10,40,.18) calc(50% - 1px), rgba(255,255,255,.07) 50%, transparent calc(50% + 1px)),
+    radial-gradient(ellipse 100% 100% at 50% 50%, transparent 65%, rgba(200,225,255,.07));
+}
+html[data-theme=blueprint][data-wear="3"] .card .wr::before, html[data-theme=blueprint][data-wear="3"] .card .wr::after {
+  content: ""; position: absolute; top: -4px; width: 54px; height: 18px; background: rgba(244,236,206,.82); box-shadow: 0 1px 2px rgba(0,0,0,.25);
+}
+html[data-theme=blueprint][data-wear="3"] .card .wr::before { left: -12px; rotate: -35deg; top: 4px; }
+html[data-theme=blueprint][data-wear="3"] .card .wr::after { right: -12px; rotate: 35deg; top: 4px; }
+
+/* Riso: ink builds up. A roller streak, then a blue thumbprint, then the stock yellows */
+html[data-theme=riso][data-wear] .card .wr { background: linear-gradient(90deg, transparent calc(100% - 26px), rgba(255,72,176,.07) calc(100% - 18px), transparent calc(100% - 6px)); }
+html[data-theme=riso]:is([data-wear="2"], [data-wear="3"]) .card .wr { background: linear-gradient(90deg, transparent calc(100% - 26px), rgba(255,72,176,.08) calc(100% - 18px), transparent calc(100% - 6px)); }
+html[data-theme=riso]:is([data-wear="2"], [data-wear="3"]) .card .wr::after {   /* a thumbprint in blue ink, bottom left */
+  content: ""; position: absolute; left: 14px; bottom: 44px; width: 34px; height: 42px; rotate: -18deg;
+  background: repeating-radial-gradient(ellipse at 50% 55%, rgba(0,120,191,.13) 0 1.1px, transparent 1.1px 3.2px);
+  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent);
+}
+html[data-theme=riso][data-wear="3"] .card .wr::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 55%, rgba(210,170,80,.14)); }
+
+/* Letterpress: the ink softens. The pressed rule fades, foxing spots creep in, the corners round off */
+html[data-theme=letterpress][data-wear] .card::before { border-color: rgba(140,47,57,.27); }
+html[data-theme=letterpress]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background:
+    radial-gradient(circle 2px at 7% 12%, rgba(150,100,40,.22), transparent), radial-gradient(circle 3px at 93% 8%, rgba(150,100,40,.16), transparent),
+    radial-gradient(circle 1.5px at 96% 88%, rgba(150,100,40,.25), transparent), radial-gradient(circle 2.5px at 4% 94%, rgba(150,100,40,.18), transparent),
+    radial-gradient(circle 1.5px at 12% 97%, rgba(150,100,40,.2), transparent);
+}
+html[data-theme=letterpress][data-wear="3"] .card { border-radius: 12px; }
+html[data-theme=letterpress][data-wear="3"] .card::before { border-color: rgba(140,47,57,.2); border-radius: 8px; }
+html[data-theme=letterpress][data-wear="3"] .card .wr::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 68%, rgba(170,130,70,.12)); }
+
+/* Status: a system doesn't wear, it levels up. Rank ticks on the frame, then an inner frame, then it shines */
+html[data-theme=status][data-wear] .card .wr {
+  background:
+    linear-gradient(rgba(191,233,255,.6), rgba(191,233,255,.6)) 50% 4px / 40px 2px no-repeat,
+    linear-gradient(rgba(191,233,255,.6), rgba(191,233,255,.6)) 50% calc(100% - 4px) / 40px 2px no-repeat;
+}
+html[data-theme=status]:is([data-wear="2"], [data-wear="3"]) .card .wr::after { content: ""; position: absolute; inset: 11px; border: 1px solid rgba(94,194,255,.2); border-radius: 2px; }
+html[data-theme=status][data-wear="3"] .card .wr::after { border-color: rgba(176,140,255,.38); box-shadow: 0 0 10px rgba(176,140,255,.22), inset 0 0 10px rgba(176,140,255,.1); }
+
+/* LCD: scratches on the plastic, then dust, then a stuck pixel in the corner */
+html[data-theme=lcd][data-wear] .card .wr {
+  background:
+    linear-gradient(32deg, transparent 49.6%, rgba(255,255,255,.14) 50%, transparent 50.5%) 78% 18% / 90px 40px no-repeat,
+    linear-gradient(-20deg, transparent 49.6%, rgba(255,255,255,.1) 50%, transparent 50.5%) 15% 88% / 120px 30px no-repeat;
+}
+html[data-theme=lcd]:is([data-wear="2"], [data-wear="3"]) .card .wr {
+  background:
+    linear-gradient(32deg, transparent 49.6%, rgba(255,255,255,.14) 50%, transparent 50.5%) 78% 18% / 90px 40px no-repeat,
+    linear-gradient(-20deg, transparent 49.6%, rgba(255,255,255,.1) 50%, transparent 50.5%) 15% 88% / 120px 30px no-repeat,
+    linear-gradient(70deg, transparent 49.6%, rgba(255,255,255,.08) 50%, transparent 50.5%) 92% 70% / 30px 80px no-repeat,
+    radial-gradient(circle 1px at 30% 8%, rgba(30,52,18,.3), transparent), radial-gradient(circle 1px at 88% 40%, rgba(30,52,18,.25), transparent),
+    radial-gradient(circle 1.4px at 6% 60%, rgba(30,52,18,.25), transparent);
+}
+html[data-theme=lcd][data-wear="3"] .card .wr::after { content: ""; position: absolute; left: 10px; top: 10px; width: 4px; height: 4px; background: rgba(30,52,18,.55); box-shadow: 4px 0 0 rgba(30,52,18,.3); }
+
+/* Cork: pin holes pile up in the board, then the pale patches where old notes hung */
+html[data-theme=cork] {
+  --holes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='190'%3E%3Cg fill='%232a1608' fill-opacity='.45'%3E%3Ccircle cx='20' cy='24' r='1.6'/%3E%3Ccircle cx='132' cy='60' r='1.3'/%3E%3Ccircle cx='70' cy='150' r='1.5'/%3E%3C/g%3E%3C/svg%3E");
+  --holes2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='150'%3E%3Cg fill='%232a1608' fill-opacity='.4'%3E%3Ccircle cx='100' cy='18' r='1.4'/%3E%3Ccircle cx='106' cy='21' r='1.2'/%3E%3Ccircle cx='30' cy='96' r='1.5'/%3E%3Ccircle cx='8' cy='130' r='1.2'/%3E%3C/g%3E%3C/svg%3E");
+}
+html[data-theme=cork][data-wear] #amb::after { background: var(--holes) 0 0 / 170px 190px; }
+html[data-theme=cork]:is([data-wear="2"], [data-wear="3"]) #amb::after {
+  background: linear-gradient(rgba(255,235,200,.13), rgba(255,235,200,.13)) 4px calc(var(--safe-t) + 70px) / 90px 70px no-repeat,
+    var(--holes) 0 0 / 170px 190px, var(--holes2) 40px 20px / 130px 150px;
+}
+html[data-theme=cork][data-wear="3"] #amb {   /* a scrap of an old note, still pinned, peeking out behind the card */
+  background: radial-gradient(circle 2.4px at 22px 13px, #8a1f12 70%, transparent 75%) 0 calc(var(--safe-t) + 66px) / 100% 30px no-repeat,
+    linear-gradient(176deg, #fbe7a0 0 70%, transparent 71%) 6px calc(var(--safe-t) + 64px) / 52px 26px no-repeat;
+}
+html[data-theme=cork][data-wear="3"] #amb::after {
+  background: linear-gradient(rgba(255,235,200,.13), rgba(255,235,200,.13)) 4px calc(var(--safe-t) + 70px) / 90px 70px no-repeat,
+    linear-gradient(rgba(255,235,200,.11), rgba(255,235,200,.11)) calc(100% - 6px) calc(100% - 4px) / 110px 80px no-repeat,
+    var(--holes) 0 0 / 170px 190px, var(--holes2) 40px 20px / 130px 150px, var(--holes2) 95px 80px / 130px 150px;
+}
+
+/* --------------------------------------------------------------------------
+   STATUS: each card is named for what it's been like for you (app.js QUESTS)
+   -------------------------------------------------------------------------- */
+html[data-theme=status] .card { --qc: 94,194,255; }
+html[data-theme=status] .card[data-qf]::before { content: attr(data-qf); }
+html[data-theme=status] .card.revealed[data-qb]::before { content: attr(data-qb); }
+html[data-theme=status] .card[data-quest=boss] { --qc: 255,94,126; }
+html[data-theme=status] .card[data-quest=elite] { --qc: 176,140,255; }
+html[data-theme=status] .card[data-quest=rematch] { --qc: 255,160,94; }
+html[data-theme=status] .card:is([data-quest=fresh], [data-quest=train]) { --qc: 108,242,194; }
+html[data-theme=status] .card[data-quest=master] { --qc: 235,245,255; }
+html[data-theme=status] .card:not([data-quest=quest], [data-quest=easy])::before {
+  border-color: rgba(var(--qc),.75); background: rgba(var(--qc),.16); box-shadow: 0 0 14px rgba(var(--qc),.5);
+  text-shadow: 0 0 6px rgba(var(--qc),.8), 0 0 16px rgba(var(--qc),.4);
+}
+/* bosses and elites get the whole window in their colour */
+html[data-theme=status] .card:not(.next):is([data-quest=boss], [data-quest=elite]) {
+  border-color: rgba(var(--qc),.85);
+  box-shadow: 0 0 0 1px rgba(var(--qc),.25), 0 0 24px rgba(var(--qc),.5), 0 0 70px -10px rgba(var(--qc),.5), inset 0 0 60px rgba(var(--qc),.14);
+}
+html[data-theme=status] .card[data-quest=boss]::before { letter-spacing: .36em; padding: 4px 24px; }
+html[data-theme=status] .card[data-quest=easy]::before { border-style: dashed; }

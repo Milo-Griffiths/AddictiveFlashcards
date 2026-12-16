@@ -17,11 +17,11 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 /* ---------- storage ---------- */
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
-const DEMO_LS = new Set(['stats', 'records', 'appTime']);
+const DEMO_LS = new Set(['stats', 'records', 'appTime', 'wear']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
-const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind']);
+const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind', 'wear']);
 const nsKey = (k) => (SHARED.has(k) || cfg.source !== 'phone' ? k : 'phone.' + k);
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('fc.' + nsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -49,7 +49,7 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, nightShift: true, wear: true, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
@@ -775,6 +775,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
   }
   const cards = info.map((c) => ({
     id: c.cardId, note: c.note, deck: c.deckName, isNew: c.type === 0, learn: c.type === 1 || c.type === 3,
+    lapses: c.lapses || 0, ivl: c.interval > 0 ? c.interval : 0, relearn: c.type === 3,   // how hard it has been (Status names each card by it)
     phase: 'review', notBefore: 0,
     topic: topicOf[c.note] || null, ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [], lec: lecOf[c.note] || null,
     q: clean(c.question), a: splitAnswer(c.question, c.answer),
@@ -1018,10 +1019,31 @@ function fitHeader() {
 }
 
 /* ---------- rendering ---------- */
+// Status (a game's system window) names every card after what it's been like for you, the way Cork gives every
+// note its own colour: a card you keep missing is a boss, one you've known for months is a side quest or a slime.
+// Within a kind the name is fixed per card (by its id), so a card keeps its name from day to day.
+const QUESTS = {
+  boss: [['!! BOSS !!', 'BOSS INTEL'], ['!! RAID BOSS', 'BOSS INTEL']],
+  elite: [['! ELITE', 'ELITE INTEL'], ['! MINI-BOSS', 'MINI-BOSS INTEL']],
+  rematch: [['! REMATCH', 'REMATCH INFO'], ['! RETRY', 'RETRY INFO']],
+  fresh: [['+ NEW QUEST', 'QUEST INFO'], ['+ NEW AREA', 'AREA MAPPED'], ['? UNKNOWN', 'DISCOVERED']],
+  train: [['TRAINING', 'LESSON'], ['TUTORIAL', 'LESSON']],
+  quest: [['!  QUEST', 'QUEST INFO'], ['!  MISSION', 'MISSION INFO'], ['!  BOUNTY', 'BOUNTY INFO'], ['! DAILY QUEST', 'QUEST INFO']],
+  easy: [['SIDE QUEST', 'QUEST INFO'], ['ERRAND', 'ERRAND INFO'], ['FETCH QUEST', 'QUEST INFO'], ['SLIME', 'SLIME INFO']],
+  master: [['VICTORY LAP', 'VICTORY LAP'], ['LEGENDARY', 'LEGEND INFO']],
+};
+function questOf(c) {
+  const missed = !!(mistakes.day === ankiDay() && mistakes.cards[c.id]) || (practice && practice.mode === 'mistakes');
+  const lapses = c.lapses || 0, ivl = c.ivl || 0;
+  return lapses >= 6 ? 'boss' : lapses >= 3 ? 'elite' : missed || c.relearn ? 'rematch' : c.isNew ? 'fresh' : c.learn ? 'train'
+    : ivl >= 120 && lapses <= 1 ? 'master' : ivl >= 21 && !lapses ? 'easy' : 'quest';
+}
 function makeCard(c, isNext) {
   const el = document.createElement('article');
   el.className = 'card' + (isNext ? ' next' : '');
-  el.innerHTML = `<div class="lbl"></div>
+  const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
+  el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
+  el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="nt" aria-hidden="true"></div><div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
     <div class="foot"><span class="tag"></span><span class="iv"></span><button class="edt" type="button" aria-label="Edit this card" hidden>
@@ -2605,6 +2627,7 @@ function answer(ease, dir, px, py) {
   }
 
   if (ease === 1 && !(practice && practice.mode === 'mistakes')) h.mistake = addMistake(card);
+  Ambient.count(1); h.worn = true;   // the theme in use ages a little with every answer
   st.reviewed++; if (ease > 1) st.correct++;
   const broke = ease <= 2 && combo >= 3 ? combo : 0;   // Again and Hard both end the streak
   combo = ease > 2 ? combo + 1 : 0;
@@ -2915,6 +2938,7 @@ function undo() {
     const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime);
   }
   if (h.mistake) dropMistake(h.card.id);
+  if (h.worn) Ambient.count(-1);
   if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
   if (h.aheadIn) ahead = ahead.filter((c) => c !== h.aheadIn);
@@ -4238,7 +4262,7 @@ function fillDecks(names) {
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sNight').checked = cfg.nightShift !== false; $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
@@ -4280,6 +4304,8 @@ function sumUI() {
   $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
   const t = cfg.theme && THEMES[cfg.theme] ? cfg.theme : 'classic';
   $('#sumLook').textContent = THEME_NAMES[t] || t[0].toUpperCase() + t.slice(1);
+  $('#sWearNote').textContent = cfg.wear !== false ? Ambient.describe() : '';
+  $('#sWearNote').hidden = cfg.wear === false;
   $('#sumFeel').textContent = `Sound ${on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
   if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
 }
@@ -4341,10 +4367,13 @@ function applyTheme(t) {
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
+  Ambient.apply();   // night shift and wear are per theme (ambient.js)
   if (document.body && !$('#sheet').hidden) sumUI();
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
+$('#sNight').onchange = (e) => { cfg.nightShift = e.target.checked; saveCfg(); Ambient.apply(); SFX.pick(e.target.checked); };
+$('#sWear').onchange = (e) => { cfg.wear = e.target.checked; saveCfg(); Ambient.apply(); SFX.pick(e.target.checked); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 // deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
