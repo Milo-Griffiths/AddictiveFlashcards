@@ -4650,7 +4650,8 @@ $('#sMirror').onchange = async (e) => {
 $('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
 // theme: applied at once; the <head> script re-applies it before the first paint on the next launch
-const THEMES = { classic: '#0a0a0d', paper: '#ece5d6', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315', chalk: '#5a3d26', blueprint: '#163a6b', riso: '#f3efe4', letterpress: '#e7e0d2', status: '#04070f', lcd: '#2c2f2a', cork: '#6e4a2a' };
+// the colour each header looks (its paper texture averaged out), which is also --bar in themes.css (#sbar)
+const THEMES = { classic: '#0a0a0d', paper: '#e6dfcf', print: '#f1eee7', terminal: '#0d0c0a', graphite: '#121315', chalk: '#5a3d26', blueprint: '#163a6b', riso: '#e7e3dc', letterpress: '#e5decf', status: '#04060f', lcd: '#2c2f2a', cork: '#6e4a2a' };
 function applyTheme(t) {
   if (!THEMES[t]) t = 'classic';
   const root = document.documentElement;
@@ -4661,6 +4662,9 @@ function applyTheme(t) {
     const m = document.createElement('meta'); m.name = 'theme-color'; m.content = THEMES[t];
     if (old) old.remove(); document.head.appendChild(m);
   }
+  // iOS colours the status bar from #sbar, but only looks again when the fixed layers change: put it back in afresh
+  const bar = document.getElementById('sbar');
+  if (bar && document.body) document.body.insertBefore(bar, document.body.firstChild);
   SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
