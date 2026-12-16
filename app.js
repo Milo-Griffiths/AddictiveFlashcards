@@ -1200,7 +1200,7 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
 // line holding a stacked fraction or a sum's limits is made exactly two (or more) rules tall, the way you'd
 // write it by hand. Other themes keep their own backgrounds.
 const Ruled = (() => {
-  const STACKS = '.frac, .lim', anim = new WeakMap(), bases = new Map();
+  const STACKS = '.frac, .lim', bases = new Map();
   if (document.fonts) document.fonts.addEventListener('loadingdone', () => bases.clear());
   const isBlock = (e) => !getComputedStyle(e).display.startsWith('inline');
   // where the baseline sits in a plain line of `el`'s text, from the top of the line
@@ -1246,7 +1246,7 @@ const Ruled = (() => {
   }
   // every line of text in reading order: its baseline, and the text node it starts with
   function lines(body, top, k) {
-    const out = [], range = document.createRange(), walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    const out = [], range = document.createRange(), walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), asc = new Map();
     for (let t; (t = walk.nextNode());) {
       if (!t.data.trim()) continue;
       const el = t.parentElement;
@@ -1255,7 +1255,8 @@ const Ruled = (() => {
       for (const r of range.getClientRects()) {
         if (r.width < .5) continue;
         // the baseline: a zero-size marker would move the text, so take it from the font's ascent in this line
-        const cs = getComputedStyle(el), y = (r.top - top) * k + ascentOf(el, cs);
+        if (!asc.has(el)) asc.set(el, ascentOf(el, getComputedStyle(el)));
+        const y = (r.top - top) * k + asc.get(el);
         const l = out[out.length - 1];
         if (l && Math.abs(l.y - y) < 4) continue;
         out.push({ y, node: t });
@@ -1304,20 +1305,36 @@ const Ruled = (() => {
     }
     el.classList.add('ruled');
     reset(body);
+    // measure the card as it will be once the flip has settled (the question shrinking, the answer rising in),
+    // so it's laid out once, straight away, and nothing moves when the animation ends
+    const running = el.getAnimations({ subtree: true }).map((a) => [a, a.currentTime]);
+    for (const [a] of running) { const end = a.effect && a.effect.getComputedTiming().endTime; if (isFinite(end)) a.currentTime = end; }
+    try { place(el, body, lay); } finally { for (const [a, t] of running) a.currentTime = t; }
+  }
+  function place(el, body, lay) {
     const L = lay.getBoundingClientRect();
     if (!L.height) return;
     const k = lay.offsetHeight / L.height;   // the card may be scaled mid-animation: measure in its own pixels
     const P = parseFloat(getComputedStyle(body).lineHeight) || 32;
     stacks(body, P, k);
-    // line by line, put each block's first line on the next rule down (a margin change can collapse, so recheck)
-    // (the text is centred on the card, so a nudge moves the first line too: measure from it afresh each time)
-    let ls = lines(body, L.top, k);
-    for (let i = 1, guard = 0; i < ls.length && guard < 200; guard++) {
-      const off = ((ls[i].y - ls[0].y) % P + P) % P, d = off < .75 ? 0 : P - off;
-      if (d && P - d > .75 && push(body, ls[i].node, d, ls[i - 1].node)) { ls = lines(body, L.top, k); continue; }
-      i++;
+    // line by line, put each block's first line on the next rule down. A nudge moves every line after it by the
+    // same amount, so carry that on without measuring again; measure once at the end in case a margin collapsed
+    let ls;
+    for (let pass = 0; pass < 3; pass++) {
+      ls = lines(body, L.top, k);
+      let moved = false;
+      for (let i = 1; i < ls.length; i++) {
+        const off = ((ls[i].y - ls[0].y) % P + P) % P, d = off < .35 || off > P - .35 ? 0 : P - off;
+        if (d && push(body, ls[i].node, d, ls[i - 1].node)) { moved = true; for (let j = i; j < ls.length; j++) ls[j].y += d; }
+      }
+      if (!moved) break;
     }
-    const origin = ls.length ? ls[0].y : P;
+    // the first line's baseline exactly, from a zero-size marker (the font's ascent can be a pixel out)
+    let origin = P;
+    if (ls.length) {
+      const m = probe(); ls[0].node.parentNode.insertBefore(m, ls[0].node);
+      origin = (m.getBoundingClientRect().bottom - L.top) * k; m.remove();
+    }
     const st = body.scrollTop, H = Math.max(lay.offsetHeight, body.scrollHeight) + P;
     const o = origin + st + 1, ys = [];
     for (let y = o - Math.floor(o / P) * P; y < H; y += P) if (y > 4) ys.push(y);
@@ -1330,13 +1347,10 @@ const Ruled = (() => {
     const lay = el.querySelector(':scope > .rules'); if (lay) lay.remove();
     const body = el.querySelector('.body'); if (body) reset(body);
   }
-  // the question shrinks and the answer rises in when a card flips: lay it out again once that has settled
   function draw(el) {
     if (!el) return;
     if (document.documentElement.dataset.theme !== 'paper') return clear(el);
-    clearTimeout(anim.get(el));
     layout(el);
-    anim.set(el, setTimeout(() => { if (el.isConnected) layout(el); }, 420));
   }
   return { draw };
 })();
