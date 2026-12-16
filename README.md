@@ -172,17 +172,28 @@ A static site can't send notifications, so a small free server in `worker/` send
 
 If you host Flow somewhere other than `milo-griffiths.github.io`, set `ALLOWED_ORIGINS` in the Worker's settings to your site. `MAX_PHONES` (default 20) caps how many phones it sends to.
 
-## A week offline
+## Up to four weeks offline
 
 Open the app once while Anki is reachable, and it downloads the whole day's cards, including learning cards due later. After that you can review with the computer closed. Cards you get wrong, and new or learning cards, come back after their real Anki step delay (from your deck options, e.g. 1 min then 10 min). If nothing else is left, they can come up to 20 minutes early, like Anki's "learn ahead". Answers wait on the device and are sent the next time Anki can be reached. Anki schedules them as of that moment, so intervals can be off by about a day.
 
-Each sync also downloads **the next 6 days**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with learn-by pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study for a week without reaching the computer. The "All caught up" screen says how many cards are ready for tomorrow.
+Each sync also downloads **the days ahead**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with learn-by pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study without reaching the computer. How far ahead is set in Settings → Your cards → *Study without Anki for up to*: 1 week (the default), 2 weeks or 4 weeks. Longer windows make the first sync a little slower and keep more on the phone. The "All caught up" screen says how many cards are ready for tomorrow.
 
 Syncing is quick: the requests go to Anki together (a sync is a couple of round trips, not dozens), pictures are kept on the phone and only new ones are downloaded, and cards already downloaded that day are only downloaded again if Anki says the card, its note or its note type changed. Pictures that came from the phone are checked against Anki in the background after a sync, so a picture changed in Anki still shows up.
 
-**Offline repeats.** If you answer a card offline and Anki said it would come back within the week (e.g. Good → 3 days), the app shows it again on that day, marked *offline repeat*. Only a card's first answer is sent to Anki. AnkiConnect stamps every answer with the moment it arrives, so sending two answers for one card at once would wreck its schedule. Repeat answers count in your streak and stats but stay on the device. The next successful sync replaces everything downloaded ahead with Anki's real schedule. After a week away, a few cards may come back slightly early, because Anki didn't see their repeat.
+**Offline repeats.** If you answer a card offline and Anki said it would come back within the window (e.g. Good → 3 days), the app shows it again on that day, marked *offline repeat*. New and learning cards that graduate offline come back after the deck's graduating interval (1 day for Good, 4 for Easy by default), cards you relearn come back the next day, and repeats keep coming back with the gap since you last saw them grown roughly the way Anki would (Hard ×1.2, Good ×2.5, Easy ×3.5), so weeks away still keep cards you've seen in rotation. Only a card's first answer is sent to Anki. AnkiConnect stamps every answer with the moment it arrives, so sending two answers for one card at once would wreck its schedule. Repeat answers count in your streak and stats but stay on the device. The next successful sync replaces everything downloaded ahead with Anki's real schedule. The longer you go between syncs, the further Anki's schedule drifts: it only sees each card's first answer, dated the day it arrives, so after a few weeks away some cards come back early or late until a review or two puts them right.
 
 The dot next to the cards-left count (top left) shows the state: **green** synced, **blinking blue** syncing, **amber** answers waiting (shown as e.g. **↑3**; on a narrow screen this note is hidden, but the count always shows), **grey** offline. Tap it to force a sync.
+
+## The whole deck on the phone (no time limit)
+
+Settings → Your cards → **Keep the whole deck on this phone** downloads every card of the chosen deck once (then only what changed at each sync) and schedules each answer on the phone exactly as Anki would: the same FSRS or SM-2 maths, your deck's own options (steps, limits, desired retention, FSRS parameters, leeches, burying siblings) and Anki's interval fuzz. You can study for as long as you like with Anki closed, and new days bring in their own due and new cards. While it's on, the days-ahead choice above isn't needed and is hidden.
+
+At the next sync with Anki open, every answer goes back with its real time and the time you took, and each card gets the schedule the phone gave it, so Anki ends up as if you had studied there. Tags, suspends, leech tags and edits go too. It needs a recent AnkiConnect (the one on AnkiWeb). With one too old to take the answers back, the app says so and goes back to the days ahead. Things to know:
+
+- **Reviewed in Anki or AnkiDroid too?** If a card was studied in Anki since the last sync as well as on the phone, Anki's schedule wins and the phone's answer is still added to the card's history. Anki can then give that card one interval a little longer than it would have, once.
+- **Cards in their learning steps** (with today's AnkiConnect) are sent once they leave their steps, usually the same or next day. Until then they show as waiting (↑) in the status pill.
+- **FSRS:** the phone keeps each card's exact memory state. Anki rebuilds it from the review history at the sync (a few thousandths off at most), and nothing in Anki is reset or asks for a full AnkiWeb sync.
+- Turning it off sends anything still waiting first, then removes the copy from the phone.
 
 ## Topics and practice mode
 

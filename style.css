@@ -1116,3 +1116,5 @@ html[data-theme=cork] .card.unpin::before { visibility: hidden; }
 /* a long chip label no longer widens the sheet past a 320px screen (its edge was cut off) */
 #topics .panel, #practicePick, #practiceNow { grid-template-columns: minmax(0, 1fr); }
 #pTopics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#sMirMsg.err { color: var(--again); font-size: 12px; }
+#sMirRow { margin-top: 14px; }

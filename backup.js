@@ -5,12 +5,15 @@
    iOS deletes all of a Home Screen app's saved data when the app is removed, and nothing a web app does can
    stop that. So Settings → Back up your progress packs everything into one file the person keeps in Files or
    iCloud Drive: localStorage (settings, stats, streak records), the app's IndexedDB (cached cards, unsent
-   answers, explanations, reminder snapshot) and, for decks on the phone, the whole phone collection (cards
-   with their schedules, notes, answer history, pictures). Restore puts it all back exactly as it was and
+   answers, explanations, reminder snapshot), the whole phone collection (cards with their schedules, notes,
+   answer history, pictures) and the copy of an Anki deck kept on the phone (mirror.js), with any answers
+   not yet written back to Anki. Restore puts it all back exactly as it was and
    reloads. Works the same with Anki on a computer, where it mostly keeps unsent answers, stats and settings. */
 const Backup = (() => {
   const FORMAT = 'flow-cards-backup', VERSION = 1;
   const PHONE_STORES = ['cards', 'notes', 'revlog', 'media', 'meta'];   // local.js; cards/notes/revlog are keyed by id
+  // the makeLocal() stores (local.js): decks imported on the phone, and the copy of an Anki deck (mirror.js)
+  const COLS = { phone: () => Local.store.open(), mirror: () => (typeof Mirror !== 'undefined' ? Mirror.store.open() : null) };
   const KEYED = new Set(['cards', 'notes', 'revlog']);
 
   /* ---------- turning stored values into JSON and back ---------- */
@@ -69,20 +72,24 @@ const Backup = (() => {
     let kv;
     try { const t = db.transaction('kv'), s = t.objectStore('kv'); const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]); kv = keys.map((k, i) => [k, vals[i]]); }
     finally { db.close(); }
-    const pdb = await Local.db(), t = pdb.transaction(PHONE_STORES), phone = {};
-    await Promise.all(PHONE_STORES.map(async (n) => {
-      const s = t.objectStore(n);
-      if (KEYED.has(n)) phone[n] = await req(s.getAll());
-      else { const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]); phone[n] = keys.map((k, i) => [k, vals[i]]); }
-    }));
-    return { ls, kv, phone };
+    const cols = {};
+    for (const [name, opener] of Object.entries(COLS)) {
+      const pdb = await opener(); if (!pdb) continue;
+      const t = pdb.transaction(PHONE_STORES), out = cols[name] = {};
+      await Promise.all(PHONE_STORES.map(async (n) => {
+        const s = t.objectStore(n);
+        if (KEYED.has(n)) out[n] = await req(s.getAll());
+        else { const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]); out[n] = keys.map((k, i) => [k, vals[i]]); }
+      }));
+    }
+    return { ls, kv, phone: cols.phone, mirror: cols.mirror };
   }
 
   const stamp = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  // everything into one file: {format, version, at, source, ls, kv, phone}
+  // everything into one file: {format, version, at, source, ls, kv, phone, mirror}
   async function build() {
     const at = Date.now(), data = await collect();
-    const body = { format: FORMAT, version: VERSION, at, source: cfg.source, ls: data.ls, kv: await packAll(data.kv), phone: await packAll(data.phone) };
+    const body = { format: FORMAT, version: VERSION, at, source: cfg.source, ls: data.ls, kv: await packAll(data.kv), phone: await packAll(data.phone), mirror: data.mirror ? await packAll(data.mirror) : null };
     const file = new File([JSON.stringify(body)], `Flow Cards backup ${stamp(new Date(at))}.json`, { type: 'application/json' });
     return { file, ...describe(body) };
   }
@@ -92,7 +99,8 @@ const Backup = (() => {
     const decks = new Set((p.cards || []).map((c) => c.did)).size;
     let ankiCfg = {}; try { ankiCfg = JSON.parse((b.ls || {})['fc.cfg'] || '{}'); } catch {}
     const unsent = ((b.kv || []).find(([k]) => k === 'queue') || [0, []])[1];
-    return { at: b.at, source: ankiCfg.source || b.source, cards, answers, decks, anki: !!ankiCfg.url, unsent: Array.isArray(unsent) ? unsent.length : 0 };
+    const mirrored = ((b.mirror || {}).cards || []).length;
+    return { at: b.at, source: ankiCfg.source || b.source, cards, answers, decks, anki: !!ankiCfg.url, mirrored, unsent: Array.isArray(unsent) ? unsent.length : 0 };
   }
 
   async function read(file) {
@@ -115,12 +123,15 @@ const Backup = (() => {
       if (!subscribed && ls['fc.cfg']) { try { const c = JSON.parse(ls['fc.cfg']); if (c.rOn) { c.rOn = false; c.rServer = ''; ls['fc.cfg'] = JSON.stringify(c); } } catch {} }
       ls['fc.backupAt'] = JSON.stringify(b.at);
 
-      const pdb = await Local.db(), pt = pdb.transaction(PHONE_STORES, 'readwrite');
-      for (const n of PHONE_STORES) {
-        const s = pt.objectStore(n); s.clear();
-        for (const x of (b.phone && b.phone[n]) || []) if (KEYED.has(n)) s.put(x); else s.put(x[1], x[0]);
+      for (const [name, opener] of Object.entries(COLS)) {
+        const pdb = await opener(); if (!pdb) continue;
+        const pt = pdb.transaction(PHONE_STORES, 'readwrite'), from = b[name] || {};
+        for (const n of PHONE_STORES) {
+          const s = pt.objectStore(n); s.clear();
+          for (const x of from[n] || []) if (KEYED.has(n)) s.put(x); else s.put(x[1], x[0]);
+        }
+        await done(pt);
       }
-      await done(pt);
       const db = await appDb();
       try {
         const t = db.transaction('kv', 'readwrite'), s = t.objectStore('kv'); s.clear();
@@ -156,7 +167,7 @@ function bkMsg(t = BK_NOTE, cls = '') { const m = $('#bkMsg'); m.textContent = t
 function bkWhat(d) {
   const n = (x) => x.toLocaleString('en-GB'), bits = [];
   if (d.cards) bits.push(`${n(d.decks)} deck${d.decks === 1 ? '' : 's'} with ${n(d.cards)} card${d.cards === 1 ? '' : 's'} and ${n(d.answers)} answer${d.answers === 1 ? '' : 's'}`);
-  if (d.anki) bits.push('your Anki settings');
+  if (d.anki) bits.push(d.mirrored ? `your Anki settings and its ${n(d.mirrored)} cards kept on the phone` : 'your Anki settings');
   if (d.unsent) bits.push(`${n(d.unsent)} answer${d.unsent === 1 ? '' : 's'} not yet sent to Anki`);
   return bits.length ? bits.join(', ') : 'your settings and stats';
 }

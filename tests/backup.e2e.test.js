@@ -26,7 +26,7 @@ function serve() {
 // everything the app keeps, in a comparable shape (pictures as bytes)
 const dump = (page) => page.evaluate(async () => {
   const ls = {}; for (const k of Object.keys(localStorage).sort()) if (k.startsWith('fc.') && k !== 'fc.backupAt') ls[k] = localStorage.getItem(k);
-  const db = await Local.db(), t = db.transaction(['cards', 'notes', 'revlog', 'media', 'meta']);
+  const db = await Local.store.open(), t = db.transaction(['cards', 'notes', 'revlog', 'media', 'meta']);
   const get = (s, m) => new Promise((r) => { const q = t.objectStore(s)[m](); q.onsuccess = () => r(q.result); });
   const [cards, notes, revlog, meta, blobs] = await Promise.all([get('cards', 'getAll'), get('notes', 'getAll'), get('revlog', 'getAll'), get('meta', 'getAllKeys'), get('media', 'getAll')]);
   const media = [];

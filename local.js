@@ -5,11 +5,16 @@
    The rest of the app doesn't know the difference: Local.call() answers the same AnkiConnect requests the app
    sends to Anki on a computer (findCards, cardsInfo, answerCards, …), so every feature works the same way. */
 
-const Local = (() => {
+// makeLocal({db, mirror}) makes another store like it: mirror.js keeps a copy of a whole Anki deck in one,
+// scheduled by sched.js with the deck's own Anki settings (opt.mirror holds those hooks).
+function makeLocal(opt = {}) {
+  const DB = opt.db || 'flowcards-phone', M = opt.mirror || null;
   /* ---------- days ---------- */
-  // Anki's day starts at 4am. A day is a whole number (days since 1970) so due dates compare as numbers.
-  const dayNo = (ms = Date.now()) => { const d = new Date(ms - 4 * 3600e3); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
-  const dayStart = (n) => { const d = new Date(n * 864e5); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 4).getTime(); };
+  // Anki's day starts at 4am (a copy of an Anki deck follows that collection's own hour). A day is a whole
+  // number (days since 1970) so due dates compare as numbers.
+  let ROLL = 4;
+  const dayNo = (ms = Date.now()) => { const d = new Date(ms - ROLL * 3600e3); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
+  const dayStart = (n) => { const d = new Date(n * 864e5); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), ROLL).getTime(); };
   const LEARN_AHEAD = 20 * 60e3;                                // like Anki: learning cards due within 20 min count as due
 
   /* ---------- FSRS-6 (Anki's default parameters) ---------- */
@@ -99,7 +104,7 @@ const Local = (() => {
   // meta 'models': {id: {id, name, type (1 = cloze), flds: [names], tmpls: [{name, qfmt, afmt}]}}   meta 'decks': {id: {id, name, conf}}
   let dbp = null, col = null, loading = null;
   const open = () => dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('flowcards-phone', 1);
+    const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => {
       const db = r.result;
       for (const s of ['cards', 'notes', 'revlog']) db.createObjectStore(s, { keyPath: 'id' });
@@ -132,6 +137,10 @@ const Local = (() => {
   }
 
   /* ---------- search (the part of Anki's search language the app uses) ---------- */
+  // Anki buries a card for the rest of the day (queue -2 / -3); a copy of an Anki deck also buries a card's
+  // siblings for the day after one is answered (c.bury = that day), as Anki does when its deck says to.
+  const buried = (c, today) => c.queue === -2 || c.queue === -3 || c.bury === today;
+  const isDue = (c, x) => !buried(c, x.today) && ((c.queue === 2 && c.due <= x.today) || (c.queue === 3 && c.due <= x.today) || (c.queue === 1 && c.due <= x.now + LEARN_AHEAD));
   const glob = (p) => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'is');
   const strip = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
   function tokens(s) {
@@ -190,15 +199,16 @@ const Local = (() => {
     if (key === 'is') {
       const k = v.toLowerCase();
       if (k === 'new') return (c) => c.type === 0;
-      if (k === 'learn') return (c) => c.queue === 1;
+      if (k === 'learn') return (c) => c.queue === 1 || c.queue === 3;
       if (k === 'review') return (c) => c.type === 2 || c.type === 3;
       if (k === 'suspended') return (c) => c.queue === -1;
-      if (k === 'buried') return () => false;
-      if (k === 'due') return (c, n, x) => (c.queue === 2 && c.due <= x.today) || (c.queue === 1 && c.due <= x.now + LEARN_AHEAD);
+      if (k === 'buried') return (c, n, x) => buried(c, x.today);
+      if (k === 'due') return (c, n, x) => isDue(c, x);
       return () => false;
     }
     if (key === 'nid') { const ids = new Set(v.split(',').map(Number)); return (c) => ids.has(c.nid); }
     if (key === 'cid') { const ids = new Set(v.split(',').map(Number)); return (c) => ids.has(c.id); }
+    if (key === 'flag') { const k = +v; return (c) => ((c.flags || 0) & 7) === k; }
     if (key === 'introduced') { const n = Math.max(1, +v || 1); return (c, _, x) => !!c.first && c.first >= dayStart(x.today - n + 1); }
     if (key === 'rated') { const n = Math.max(1, +v || 1); return (c, _, x) => !!c.lr && c.lr >= dayStart(x.today - n + 1); }
     if (key === 'prop') {
@@ -208,7 +218,7 @@ const Local = (() => {
       const cmp = { '<': (a) => a < k, '>': (a) => a > k, '<=': (a) => a <= k, '>=': (a) => a >= k, '=': (a) => a === k, '!=': (a) => a !== k }[op];
       const pl = prop.toLowerCase();
       if (pl === 'ivl') return (c) => c.type === 2 && cmp(c.ivl || 0);
-      if (pl === 'due') return (c, _, x) => (c.queue === 2 ? cmp(c.due - x.today) : c.queue === 1 ? cmp(dayNo(c.due) - x.today) : false);
+      if (pl === 'due') return (c, _, x) => (c.queue === 2 || c.queue === 3 ? cmp(c.due - x.today) : c.queue === 1 ? cmp(dayNo(c.due) - x.today) : false);
       if (pl === 'reps') return (c) => cmp(c.reps || 0);
       if (pl === 'lapses') return (c) => cmp(c.lapses || 0);
       if (pl === 'r') return (c, _, x) => c.type !== 0 && c.s > 0 && cmp(+retr(elapsed(c, x.now), c.s).toFixed(4));
@@ -293,6 +303,7 @@ const Local = (() => {
     return run(root);
   }
   function render(c) {
+    if (c.q != null) return { question: c.q, answer: c.a };   // a copy of an Anki card: Anki drew it
     const n = col.notes.get(c.nid), m = n && col.models[n.mid];
     if (!m) return { question: '', answer: '' };
     const fields = {}; m.flds.forEach((f, i) => { fields[f] = n.flds[i] || ''; });
@@ -306,8 +317,9 @@ const Local = (() => {
 
   /* ---------- answering ---------- */
   let lastLog = 0;
-  function applyAnswer(c, ease, at) {
+  function applyAnswer(c, ease, at, ms) {
     if (!c || c.queue === -1) return false;
+    if (M) { const log = M.answer(c, ease, Math.max(at, lastLog + 1), ms, col); if (log) lastLog = log.id; return log; }
     const o = outcomes(c, at)[ease - 1];
     const logType = c.type === 0 || c.type === 1 ? 0 : c.type === 2 ? 1 : 2;
     const id = lastLog = Math.max(at, lastLog + 1);
@@ -354,18 +366,24 @@ const Local = (() => {
         if (!inScope(c)) continue;
         all++;
         if (c.first && c.first >= start) introduced++;
-        if (c.queue === -1) continue;
+        if (c.queue === -1 || buried(c, x.today)) continue;
         if (c.type === 0) fresh++;
-        else if (c.queue === 1 && c.due <= x.now + LEARN_AHEAD) learn++;
+        else if ((c.queue === 1 || c.queue === 3) && isDue(c, x)) learn++;
         else if (c.queue === 2 && c.due <= x.today) due++;
         const log = col.revlog.get(c.id);
         if (log) for (let i = log.length - 1; i >= 0 && log[i].id >= start; i--) if (log[i].type === 1) { reviewed++; break; }
       }
       const first = deckIdByName(decks && decks[0]) || { id: 1, name: (decks && decks[0]) || '' };
+      // a copy of an Anki deck keeps to that deck's own daily limits, as Anki would
+      const lim = M ? M.limits(first) : { newLimit: cfg.newLimit, revLimit: cfg.revLimit };
       return { [first.id]: { deck_id: first.id, name: first.name, total_in_deck: all, learn_count: learn,
-        new_count: Math.max(0, Math.min(fresh, cfg.newLimit - introduced)), review_count: Math.max(0, Math.min(due, cfg.revLimit - reviewed)) } };
+        new_count: Math.max(0, Math.min(fresh, lim.newLimit - introduced)), review_count: Math.max(0, Math.min(due, lim.revLimit - reviewed)) } };
     },
-    getDeckConfig: ({ deck }) => { const d = deckIdByName(deck), k = (d && d.conf) || DEFAULT_CONF; return { new: { delays: k.learn, perDay: k.newPerDay }, lapse: { delays: k.relearn }, rev: { perDay: k.revPerDay } }; },
+    getDeckConfig: ({ deck }) => {
+      const d = deckIdByName(deck);
+      if (M) return (d && d.preset) || false;                 // Anki's own preset for that deck
+      const k = (d && d.conf) || DEFAULT_CONF; return { new: { delays: k.learn, perDay: k.newPerDay }, lapse: { delays: k.relearn }, rev: { perDay: k.revPerDay } };
+    },
     cardsInfo: ({ cards }) => {
       const now = Date.now();
       return (cards || []).map((id) => {
@@ -374,10 +392,10 @@ const Local = (() => {
         const fields = {}; m.flds.forEach((f, i) => { fields[f] = { value: n.flds[i] || '', order: i }; });
         return {
           cardId: c.id, note: c.nid, deckName: d ? d.name : 'Default', modelName: m.name, ord: c.ord, fields, fieldOrder: c.ord,
-          question: srcSpaces(r.question), answer: srcSpaces(r.answer), css: '', type: c.type, queue: c.queue,
+          question: srcSpaces(r.question), answer: srcSpaces(r.answer), css: (M && m.css) || '', type: c.type, queue: c.queue,
           due: c.queue === 1 ? Math.floor(c.due / 1000) : c.due, interval: c.ivl || 0, reps: c.reps || 0, lapses: c.lapses || 0, left: c.left || 0,
-          factor: Math.round((c.d || 0) * 100), mod: Math.floor((c.lr || 0) / 1000),
-          nextReviews: c.queue === -1 ? [] : outcomes(c, now).map(label),
+          factor: M ? c.factor || 0 : Math.round((c.d || 0) * 100), mod: Math.floor((c.lr || 0) / 1000),
+          nextReviews: c.queue === -1 ? [] : M ? M.labels(c, now) : outcomes(c, now).map(label),
         };
       });
     },
@@ -397,23 +415,28 @@ const Local = (() => {
     answerCards: async ({ answers }) => {
       const changed = [], logs = [], res = [];
       for (const a of answers || []) {
-        const c = col.cards.get(+a.cardId), log = applyAnswer(c, Math.min(4, Math.max(1, +a.ease || 3)), +a.t || Date.now());
+        const c = col.cards.get(+a.cardId), log = applyAnswer(c, Math.min(4, Math.max(1, +a.ease || 3)), +a.t || Date.now(), +a.ms || 0);
         res.push(!!log);
         if (log) { changed.push(c); logs.push(log); }
       }
-      if (changed.length) await write((s) => { for (const c of changed) s('cards').put(c); for (const l of logs) s('revlog').put(l); }, ['cards', 'revlog']);
+      const sibs = M ? M.siblings() : [];                      // siblings it buried for the day
+      if (changed.length) await write((s) => { for (const c of [...changed, ...sibs]) s('cards').put(c); for (const l of logs) s('revlog').put(l); }, ['cards', 'revlog']);
+      if (M && M.saved) M.saved();
       return res;
     },
     suspend: async ({ cards }) => {
       const changed = (cards || []).map((id) => col.cards.get(+id)).filter((c) => c && c.queue !== -1);
-      for (const c of changed) c.queue = -1;
+      for (const c of changed) { c.queue = -1; if (M) c.susp = true; }
       if (changed.length) await write((s) => { for (const c of changed) s('cards').put(c); }, ['cards']);
+      if (M && changed.length && M.saved) M.saved();
       return changed.length > 0;
     },
     unsuspend: async ({ cards }) => {
       const changed = (cards || []).map((id) => col.cards.get(+id)).filter((c) => c && c.queue === -1);
-      for (const c of changed) c.queue = c.type === 0 ? 0 : c.type === 2 ? 2 : 1;
+      // a learning card waiting for a later day (an Anki copy: due is a day number) goes back to that queue
+      for (const c of changed) { c.queue = c.type === 0 ? 0 : c.type === 2 ? 2 : c.due > 1e11 ? 1 : M ? 3 : 1; if (M) c.susp = true; }
       if (changed.length) await write((s) => { for (const c of changed) s('cards').put(c); }, ['cards']);
+      if (M && changed.length && M.saved) M.saved();
       return changed.length > 0;
     },
     addTags: async ({ notes, tags }) => {
@@ -423,11 +446,13 @@ const Local = (() => {
         for (const t of add) if (!n.tags.some((x) => x.toLowerCase() === t.toLowerCase())) n.tags.push(t);
         changed.push(n);
       }
+      if (M) M.tagOp(changed.map((n) => n.id), add, true);
       if (changed.length) await write((s) => { for (const n of changed) s('notes').put(n); }, ['notes']);
       return null;
     },
     // Only the note's text changes: its cards keep their schedule and history.
     updateNoteFields: async ({ note }) => {
+      if (M) return M.edit(note);                              // an Anki copy: the edit goes to Anki, then comes back
       const n = note && col.notes.get(+note.id);
       if (!n) throw new Error('note was not found');
       const names = (col.models[n.mid] || { flds: [] }).flds, flds = n.flds.slice();
@@ -443,6 +468,7 @@ const Local = (() => {
     removeTags: async ({ notes, tags }) => {
       const drop = new Set(tagsOf(tags).map((t) => t.toLowerCase())), changed = [];
       for (const id of notes || []) { const n = col.notes.get(+id); if (!n) continue; n.tags = n.tags.filter((x) => !drop.has(x.toLowerCase())); changed.push(n); }
+      if (M) M.tagOp(changed.map((n) => n.id), tagsOf(tags), false);
       if (changed.length) await write((s) => { for (const n of changed) s('notes').put(n); }, ['notes']);
       return null;
     },
@@ -583,7 +609,10 @@ const Local = (() => {
   }
   const count = async () => { try { await load(); return col.cards.size; } catch { return 0; } };
 
-  return { call, merge, decks, removeDeck, count, load, db: open,
+  // for mirror.js: its own store's insides (it writes Anki's cards in and reads the answers out)
+  const store = { write, load, open, req, col: () => col, forget: () => { col = null; }, setRoll: (h) => { ROLL = h; }, dayNo, dayStart, label, find: (q) => find(q), isDue, buried, LEARN_AHEAD };
+  return { call, merge, decks, removeDeck, count, load, store,
     // for tests
     _: { outcomes, remember, retr, ivlOf, fuzz, label, render, renderTemplate, cloze, find: (q) => find(q), dayNo, dayStart, W, col: () => col } };
-})();
+}
+const Local = makeLocal();
