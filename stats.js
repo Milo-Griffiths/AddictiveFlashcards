@@ -16,18 +16,18 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const findAct = (query) => ({ action: 'findCards', params: { query } });
 
 async function gatherStats() {
-  const scope = cfg.deck ? `deck:${q(cfg.deck)}` : 'deck:*', live = `${scope} -is:suspended`;
+  const scope = scopeQ() || 'deck:*', live = `${scope} -is:suspended`;
   const tags = await anki('getTags', {}, 8000);
-  const topics = tags.filter((t) => /^Topic::[^:]+$/.test(t)).map((t) => t.slice(7));
-  const lecTags = tags.filter((t) => /^Lecture::[^:]+::.+$/.test(t)).map((t) => t.slice(9));
+  const topics = topicKeys(tags);              // Topic:: tags, or the decks when each deck is a topic (app.js)
+  const lecTags = lectureKeys(tags);
   const acts = [findAct(scope), findAct(`${live} is:due`)];
   for (let d = 1; d < 30; d++) acts.push(findAct(`${live} prop:due=${d}`));
   for (const t of topics) {
-    const tq = `${live} tag:${q('Topic::' + t)}`;
+    const tq = `${live} ${topicQ(t)}`;
     acts.push(findAct(tq), findAct(`${tq} is:new`), findAct(`${tq} prop:ivl>=21`), findAct(`${tq} introduced:1`));
   }
   const lecAt = acts.length;
-  for (const k of lecTags) { const lq = `${live} tag:${q('Lecture::' + k)}`; acts.push(findAct(lq), findAct(`${lq} is:new`), findAct(`${lq} prop:ivl>=21`)); }
+  for (const k of lecTags) { const lq = `${live} ${lecQ(k)}`; acts.push(findAct(lq), findAct(`${lq} is:new`), findAct(`${lq} prop:ivl>=21`)); }
   const res = (await anki('multi', { actions: acts }, 30000)).map(resIds);
   const forecast = [res[1].length, ...res.slice(2, 31).map((r) => r.length)];
   const topicOf = new Map(), T = [];
@@ -43,11 +43,11 @@ async function gatherStats() {
   lecTags.forEach((k, i) => {
     const [all, fresh, known] = res.slice(lecAt + i * 3, lecAt + i * 3 + 3);
     if (!all.length) return;
-    const row = { k, t: k.split('::')[0], total: all.length, unseen: fresh.length, known: known.length, rev: 0, ok: 0, hard: 0 };
+    const row = { k, t: lecTopic(k), total: all.length, unseen: fresh.length, known: known.length, rev: 0, ok: 0, hard: 0 };
     for (const id of all) lecOf.set(id, row);
     L.push(row);
   });
-  T.sort((a, b) => (Object.keys(TOPICS).indexOf(a.t) + 1 || 99) - (Object.keys(TOPICS).indexOf(b.t) + 1 || 99));
+  T.sort((a, b) => topicOrder(a.t, b.t));
 
   const logs = await anki('getReviewsOfCards', { cards: res[0].map(String) }, 60000);
   const t30 = Date.now() - 30 * 864e5, days = {}, buttons = [0, 0, 0, 0], misses = new Map();
@@ -351,7 +351,7 @@ function lbTotal() {
     ${lim ? `To stay at ${lim} a day, move ${many ? 'them' : 'it'} later: ${many ? 'together they' : 'it'} would be learned by ${fmtDay(addDays(new Date().toLocaleDateString('en-CA'), n))}.` : ''}</p>`;
 }
 function secTopics() {
-  if (!S.topics.length) return sec('Topics', '<p class="muted">Topics appear once your cards have Topic:: tags.</p>');
+  if (!S.topics.length) return sec('Topics', TOPICS_HINT);
   const rows = S.topics.map((r) => {
     const learning = r.total - r.unseen - r.known, d = (cfg.learnBy || {})[r.t];
     return `<div class="trow" data-topic="${esc(r.t)}">
@@ -530,7 +530,7 @@ stBody.addEventListener('toggle', (e) => {
 }, true);
 // A random practice round of one lecture's cards (the Practice tab then shows that lecture picked)
 async function practiseLecture(k) {
-  const t = k.split('::')[0];
+  const t = lecTopic(k);
   cfg.pTopics = [t]; cfg.pLectures = [k]; saveCfg();
   const mode = cfg.pMode; cfg.pMode = 'random';
   closeStats();

@@ -48,13 +48,19 @@ const Search = (() => {
     if (!force && index && Date.now() - LS.get('searchAt', 0) < 12 * 3600e3) return;
     building = true;
     try {
-      const ids = await anki('findNotes', { query: cfg.deck ? `deck:${q(cfg.deck)}` : 'deck:*' }, 15000);
+      const ids = await anki('findNotes', { query: scopeQ() || 'deck:*' }, 15000);
       const rows = [];
+      // with each deck a topic (app.js), a note's topic is its deck's: asked per topic deck in one go
+      const deckT = new Map();
+      if (byDecks() && deckTopics.length) {
+        const res = await anki('multi', { actions: deckTopics.map((t) => ({ action: 'findNotes', params: { query: topicQ(t) } })) }, 15000);
+        deckTopics.forEach((t, i) => { for (const n of resIds(res[i])) deckT.set(n, t); });
+      }
       for (let i = 0; i < ids.length; i += 250) {
         for (const n of await anki('notesInfo', { notes: ids.slice(i, i + 250) }, 30000)) {
           const f = n.fields || {}, names = Object.keys(f).sort((a, b) => f[a].order - f[b].order);
           const t = (n.tags || []).find((x) => x.startsWith('Topic::'));
-          rows.push({ n: n.noteId, c: (n.cards || [])[0], t: t ? t.slice(7) : null, qh: (f[names[0]] || {}).value || '', ah: (f[names[1]] || {}).value || '' });
+          rows.push({ n: n.noteId, c: (n.cards || [])[0], t: byDecks() ? deckT.get(n.noteId) || null : t ? t.slice(7) : null, qh: (f[names[0]] || {}).value || '', ah: (f[names[1]] || {}).value || '' });
         }
       }
       // store the raw rows (smaller); the text is worked out again when the app opens

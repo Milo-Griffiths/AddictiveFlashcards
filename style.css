@@ -247,6 +247,14 @@ body.demo #statsBtn { display: none; }
 .pdeck .ghost { flex: none; padding: 8px 12px; font-size: 13px; min-height: 36px; }
 .pdeck .ghost.sure { color: var(--again); border-color: var(--again); }
 #sImport:disabled { opacity: .55; }
+/* Which deck → Several decks: tick the ones to study */
+.dmulti { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 4px 12px; max-height: 264px; overflow: auto; margin-top: -6px; }
+#sheet .dmulti .tog { min-height: 44px; font-size: 15px; border-top: 1px solid var(--line); }
+#sheet .dmulti .tog:first-child { border-top: 0; }
+#sheet .dmulti .tog span { min-width: 0; overflow-wrap: anywhere; }
+#sheet .dmulti .tog.sub span { color: var(--dim); }
+#sheet .dmulti .tog input { flex: none; }
+.dmulti .dnote { margin: 6px 0 8px; font-size: 13px; color: var(--dim); }
 
 #hap { position: fixed; left: -100px; top: -100px; opacity: 0; pointer-events: none; }
 /* invisible native switches over buttons (iPhone only), so a real tap plays the system haptic.
