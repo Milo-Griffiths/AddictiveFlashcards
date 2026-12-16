@@ -890,11 +890,19 @@ html[data-theme=cork] { --dg-gold: #9a5212; --dg-green: #2a6b3c; --dg-red: #b832
 /* Cork: a code block is a lighter patch of whichever note it's on, not a fixed cream box */
 html[data-theme=cork] :is(.card pre.code, #exCard pre.code) { background: rgba(255,255,255,.45); border-color: rgba(42,36,24,.22); border-radius: 3px; }
 
-/* light headers: a dark band behind the white status bar text */
-html[data-theme=paper] { --bar-bg: #1d2740; }
-html[data-theme=print] { --bar-bg: #111; }
-html[data-theme=riso] { --bar-bg: #0a4a9e; }
-html[data-theme=letterpress] { --bar-bg: #2e2a2b; }
+/* the status bar strip (#sbar): the colour each header looks, with its texture averaged out (matches THEMES in
+   app.js and the <head> map), and that colour under the theme's --scrim for when a sheet is open */
+html[data-theme=paper] { --bar: #e6dfcf; --bar-dim: #b9b09d; }
+html[data-theme=print] { --bar: #f1eee7; --bar-dim: #a4a29d; }
+html[data-theme=terminal] { --bar: #0d0c0a; --bar-dim: #060504; }
+html[data-theme=graphite] { --bar: #121315; --bar-dim: #080909; }
+html[data-theme=chalk] { --bar: #5a3d26; --bar-dim: #281b11; }
+html[data-theme=blueprint] { --bar: #163a6b; --bar-dim: #0a1a30; }
+html[data-theme=riso] { --bar: #e7e3dc; --bar-dim: #bbc4cf; }
+html[data-theme=letterpress] { --bar: #e5decf; --bar-dim: #b2a99a; }
+html[data-theme=status] { --bar: #04060f; --bar-dim: #020307; }
+html[data-theme=lcd] { --bar: #2c2f2a; --bar-dim: #1f211d; }
+html[data-theme=cork] { --bar: #6e4a2a; --bar-dim: #312113; }
 
 /* ---------- Loading bar, per theme (#load on the stage, .ld.sm in Settings / Practice) ---------- */
 /* Paper: a ruled ink line on the page, typewritten status */
