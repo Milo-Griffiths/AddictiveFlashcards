@@ -1,14 +1,13 @@
 """A real Anki collection behind the real AnkiConnect add-on, for the mirror tests (tests/mirror.e2e.test.js).
 
 Runs the add-on's own request handlers (legacy at /, JSON-RPC v1 at /api/v1) over a pip-installed Anki
-collection, the way the add-on's own test suite does, without starting Anki's window. `--old` behaves like
-AnkiConnect before its 2026 rewrite: no /api/v1, and setSpecificValueOfCard / insertReviews write the card
-and the review log directly, as those versions did.
+collection, the way the add-on's own test suite does, without starting Anki's window. With --old, --addon is
+AnkiConnect from before its 2026 rewrite (tag 25.11.9.0): no /api/v1, legacy actions only.
 
 POST /__ctl {"py": "..."} runs Python with `col` (the collection) in scope and returns `out`. The clock is
 whatever libfaketime says (FAKETIME_TIMESTAMP_FILE, re-read on every call), so tests can move days.
 
-Usage: python harness.py --addon /path/to/anki-connect --port 8765 [--old]
+Usage: python harness.py --addon /path/to/anki-connect --port 8765 [--old]   (--addon: a checkout of FooSoft/anki-connect)
 """
 import argparse, json, os, sys, tempfile, traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -28,8 +27,12 @@ from anki.collection import Collection
 import aqt
 import concurrent.futures
 import aqt.operations
-from plugin import AnkiConnect, compat, util
-from plugin.services import Services
+if args.old:
+    from plugin import AnkiConnect
+    from plugin import util
+else:
+    from plugin import AnkiConnect, compat, util
+    from plugin.services import Services
 
 state = {}
 
@@ -38,14 +41,22 @@ def open_collection():
         state['col'].close()
     path = os.path.join(tempfile.mkdtemp(), 'collection.anki2')
     col = Collection(path)
+    config = {**util.DEFAULT_CONFIG, 'webCorsOriginList': ['*']}
+    progress = SimpleNamespace(start=lambda *a, **k: None, finish=lambda *a, **k: None)
+    mw = SimpleNamespace(col=col, pm=SimpleNamespace(name='test'), reviewer=None, state='deckBrowser', _background_op_count=0,
+                         addonManager=SimpleNamespace(getConfig=lambda module: config, writeConfig=lambda *a: None),
+                         requireReset=lambda *a, **k: None, reset=lambda *a, **k: None, progress=progress, isVisible=lambda: False)
+    aqt.mw = mw
+    if args.old:
+        # AnkiConnect before the 2026 rewrite (tag 25.11.9.0): one handler, straight onto the collection
+        state.update(col=col, owner=AnkiConnect())
+        return
     owner = AnkiConnect()
     runtime = owner.runtime
     runtime._collection, runtime._session, runtime.profile_name = col, 'test-session', 'test'
     runtime.active_reviewer_card = None
     service = Services(runtime, col, 'test-session')
     work, timers = [], []
-    mw = SimpleNamespace(col=col, pm=SimpleNamespace(name='test'), reviewer=None, state='deckBrowser', _background_op_count=0,
-                         addonManager=SimpleNamespace(getConfig=lambda module: {**util.DEFAULT_CONFIG, 'webCorsOriginList': ['*']}))
     def inc(): mw._background_op_count += 1
     def dec(): mw._background_op_count -= 1
     mw._increase_background_ops, mw._decrease_background_ops = inc, dec
@@ -57,8 +68,6 @@ def open_collection():
             on_done(f)
         work.append(run)
     mw.taskman = SimpleNamespace(run_in_background=background, run_on_main=work.append)
-    mw.reset = lambda: None
-    aqt.mw = mw
     aqt.operations.on_op_finished = lambda mw, change, initiator=None: None
     runtime.schedule = timers.append
     runtime.schedule_later = timers.append
@@ -77,45 +86,9 @@ def settle(deferred):
         raise deferred.error
     return deferred.value
 
-# AnkiConnect before the rewrite (e.g. the AnkiWeb release of 2024-2025): these two wrote straight to the card / revlog.
-def old_set_specific(p):
-    col = state['col']
-    keys, values = p.get('keys'), p.get('newValues')
-    if not isinstance(keys, list) or not isinstance(values, list) or len(keys) != len(values):
-        return False
-    for k in keys:
-        if k in ['did', 'id', 'ivl', 'lapses', 'left', 'mod', 'nid', 'odid', 'odue', 'ord', 'queue', 'reps', 'type', 'usn'] and not p.get('warning_check'):
-            return False
-    try:
-        card = col.get_card(int(p['card']))
-        for k, v in zip(keys, values):
-            setattr(card, k, v)
-        card.flush()
-        return [True]
-    except Exception as e:
-        return [[False, str(e)]]
-
-def old_insert_reviews(p):
-    rows = p.get('reviews') or []
-    if rows:
-        sql = 'insert into revlog(id,cid,usn,ease,ivl,lastIvl,factor,time,type) values ' + ','.join('(%s)' % ','.join(map(str, r)) for r in rows)
-        state['col'].db.execute(sql)
-    return None
-
-OLD = {'setSpecificValueOfCard': old_set_specific, 'insertReviews': old_insert_reviews}
-
 def legacy(req):
-    if args.old and isinstance(req, dict):
-        name = req.get('action')
-        if name in OLD:
-            try: return {'result': OLD[name](req.get('params') or {}), 'error': None}
-            except Exception as e: return {'result': None, 'error': str(e)}
-        if name == 'multi':
-            out = []
-            for a in (req.get('params') or {}).get('actions', []):
-                r = legacy({**a, 'version': a.get('version', req.get('version', 6))})
-                out.append(r)
-            return {'result': out, 'error': None}
+    if args.old:
+        return state['owner'].handler(req)
     return settle(state['owner'].handler_async(req))
 
 def rpc(req):
