@@ -21,11 +21,13 @@ const DEMO_LS = new Set(['stats', 'records', 'appTime']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
-const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind']);
+const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind', 'backupAt']);
+// set while a backup is being restored, so nothing the app still holds in memory is saved over it before the reload
+let restoring = false;
 const nsKey = (k) => (SHARED.has(k) || cfg.source !== 'phone' ? k : 'phone.' + k);
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('fc.' + nsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { if (cfg.demo && DEMO_LS.has(k)) return; try { localStorage.setItem('fc.' + nsKey(k), JSON.stringify(v)); } catch {} },
+  set(k, v) { if (restoring || (cfg.demo && DEMO_LS.has(k))) return; try { localStorage.setItem('fc.' + nsKey(k), JSON.stringify(v)); } catch {} },
 };
 const IDB = (() => {
   let dbp;
@@ -44,7 +46,7 @@ const IDB = (() => {
   };
   return {
     get: (k) => tx('readonly', (s) => s.get(nsKey(k))).catch(() => undefined),
-    set: (k, v) => (cfg.demo && DEMO_IDB.has(k) ? Promise.resolve() : tx('readwrite', (s) => s.put(v, nsKey(k))).catch(() => {})),
+    set: (k, v) => (restoring || (cfg.demo && DEMO_IDB.has(k)) ? Promise.resolve() : tx('readwrite', (s) => s.put(v, nsKey(k))).catch(() => {})),
   };
 })();
 
@@ -4417,6 +4419,7 @@ function sumUI() {
 
   $('#sumFeel').textContent = `Sound ${on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
   if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
+  if (typeof backupSum === 'function') $('#sumBackup').textContent = backupSum();
 }
 for (const ev of ['change', 'input']) $('#sheet .panel').addEventListener(ev, () => setTimeout(sumUI));
 $('#sheet .panel').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(sumUI); });
@@ -4588,6 +4591,7 @@ async function drawPhoneDecks() {
     : '<p class="muted pnone">No decks on this phone yet.</p>';
   box._list = list;
   $('#sImport').textContent = list.length ? 'Import another deck' : 'Import a deck file';
+  $('#sRestore').hidden = !!list.length;
   shareUI();
 }
 // Remove takes two taps, so a stray one can't delete a deck and its progress.
@@ -4690,7 +4694,7 @@ function startDemo() {
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
   toast('Demo deck · tap Exit demo to go back');
 }
-const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; shareUI(); };
+const syncDemoBtn = () => { $('#sDemo').textContent = cfg.demo ? 'Exit demo deck' : 'Try demo deck'; shareUI(); if (typeof backupUI === 'function') backupUI(); };
 // Back to your own deck: reload everything the demo kept in memory from what's saved on the phone.
 async function loadSaved() {
   deck = ((await IDB.get('deck')) || []).filter((c) => c.deck !== 'Demo');   // drop demo cards older versions saved
