@@ -1,5 +1,6 @@
 :root {
   --bg: #0a0a0d;
+  --bar: #0a0a0d; --bar-dim: #040406;   /* the status bar strip (#sbar), plain and under a sheet's dimming */
   --card: #15151b;
   --card2: #1c1c24;
   --line: #2a2a35;
@@ -1067,9 +1068,13 @@ svg .if { transition: opacity .18s; }
 .themes [data-theme=lcd] { --s-bg: #2c2f2a; --s-card: #9bb43a; --s-bd: 2px solid #1e3412; --s-r: 0; --s-ink: #1e3412; --s-acc: #1e3412; }
 .themes [data-theme=cork] { --s-bg: #b98a5a; --s-card: #fde98b; --s-bd: 0; --s-r: 1px; --s-ink: #2a2418; --s-acc: #d2452f; --s-sh: 0 2px 4px rgba(40,20,0,.4); }
 
-/* the strip under the iPhone status bar (black-translucent): the header's own colour, or --bar-bg where the
-   header is light, since iOS always draws the clock and battery in white there */
-#top::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--safe-t); background: var(--bar-bg, transparent); pointer-events: none; }
+/* the strip under the iPhone status bar, in the colour the header looks (--bar: its texture averaged out). iOS
+   paints its status bar in this colour, so it sits above every sheet (under the zoomed picture's dark backdrop) and
+   changes with the theme at once. It takes taps (only the status bar sits there) so a hit test at the top edge finds
+   it like a solid header; with a sheet open it takes the sheet's dimming (--bar-dim), like the header. */
+#sbar { position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); z-index: 44;
+  background-color: var(--bar); transition: background-color .2s; }
+html:has(#sheet:not([hidden]), #ex:not([hidden]), #topics:not([hidden]), #stats:not([hidden]), #report:not([hidden]), #edit:not([hidden])) #sbar { background-color: var(--bar-dim); }
 
 /* answer animations (answer.js): marks drawn on the leaving card */
 .amark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; overflow: visible;
