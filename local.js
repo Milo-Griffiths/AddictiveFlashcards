@@ -610,7 +610,7 @@ function makeLocal(opt = {}) {
   const count = async () => { try { await load(); return col.cards.size; } catch { return 0; } };
 
   // for mirror.js: its own store's insides (it writes Anki's cards in and reads the answers out)
-  const store = { write, load, open, req, col: () => col, forget: () => { col = null; }, setRoll: (h) => { ROLL = h; }, dayNo, dayStart, label, find: (q) => find(q), isDue, buried, LEARN_AHEAD };
+  const store = { write, load, open, req, col: () => col, forget: () => { col = null; }, setRoll: (h) => { ROLL = h; }, render: (c) => render(c), dayNo, dayStart, label, find: (q) => find(q), isDue, buried, LEARN_AHEAD };
   return { call, merge, decks, removeDeck, count, load, store,
     // for tests
     _: { outcomes, remember, retr, ivlOf, fuzz, label, render, renderTemplate, cloze, find: (q) => find(q), dayNo, dayStart, W, col: () => col } };
