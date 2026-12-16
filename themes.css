@@ -696,7 +696,8 @@ html[data-theme=chalk] .card b, html[data-theme=chalk] .card strong { color: var
 html[data-theme=chalk] h2 { font-size: 24px; letter-spacing: .01em; }
 html[data-theme=chalk] .card .body { font-size: 27px; }
 /* LCD: text that sits straight on the grey bezel (done screen, hints) is light */
-html[data-theme=lcd] #done, html[data-theme=lcd] #load, html[data-theme=lcd] #hint { color: #c9cdbf; }
+html[data-theme=lcd] #done, html[data-theme=lcd] #load { color: #c9cdbf; }
+html[data-theme=lcd] #hint { color: #2f4a1a; }   /* it sits on the screen, not the case */
 html[data-theme=lcd] #done .ghost { color: #c9cdbf; border-color: #6a6e64; }
 html[data-theme=lcd] #doneStats, html[data-theme=lcd] #done .link { color: #9aa092; }
 html[data-theme=lcd] #done .big, html[data-theme=lcd] #load .big { font-family: "Silkscreen", monospace; font-weight: 400; }
