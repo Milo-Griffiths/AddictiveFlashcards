@@ -447,8 +447,10 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 #exBody .kside { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 0 0 6px; }
 :is(#exBody, #sReadEx) .kf { font-size: 21px; line-height: 1.7; text-align: center; padding: 12px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 12px; color: var(--text); overflow-wrap: break-word; }
 :is(#exBody, #sReadEx) :is(.ks, .kw) { cursor: pointer; border-radius: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color .25s, color .25s, box-shadow .25s, opacity .25s; }
-:is(#exBody, #sReadEx) :is(.ks, .kw).on { background: rgba(var(--accent-rgb),.24); box-shadow: 0 0 0 3px rgba(var(--accent-rgb),.24); color: var(--strong); }
-:is(#exBody, #sReadEx) .ke { font-size: 19px; line-height: 1.55; margin: 14px 2px 0; }
+/* the glow reaches out sideways only: a vertical spread made the boxes of a wrapped sentence touch or overlap line to line (worst in fonts with tall
+   ascenders like Chalk's), and line-height leaves a clear gap between each line's own box */
+:is(#exBody, #sReadEx) :is(.ks, .kw).on { background: rgba(var(--accent-rgb),.24); box-shadow: 3px 0 0 rgba(var(--accent-rgb),.24), -3px 0 0 rgba(var(--accent-rgb),.24); color: var(--strong); }
+:is(#exBody, #sReadEx) .ke { font-size: 19px; line-height: 1.75; margin: 14px 2px 0; }
 :is(#exBody, #sReadEx) .kw { opacity: .4; }
 :is(#exBody, #sReadEx) .kw:is(.past, .on), #exBody .kar.end .kw, #sReadEx.end .kw { opacity: 1; }
 #exBody .kauto { color: var(--dim); font-size: 14px; line-height: 1.45; margin: 0 0 12px; }
@@ -465,7 +467,7 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
 #sReadRow .rends { display: flex; justify-content: space-between; font-size: 12px; margin-top: -6px; }
 #sReadEx { display: block; margin-top: 4px; pointer-events: none; }
 #sReadEx .kf { font-size: 19px; line-height: 1.5; padding: 8px 10px; }
-#sReadEx .ke { font-size: 15px; line-height: 1.5; margin: 8px 2px 0; color: var(--text); min-height: 3em; }
+#sReadEx .ke { font-size: 15px; line-height: 1.75; margin: 8px 2px 0; color: var(--text); min-height: 3em; }
 #sReadEx :is(.ks, .kw) { cursor: default; }
 
 /* explanation + topic sheets share the settings sheet look */
