@@ -1242,20 +1242,26 @@ const Ruled = (() => {
       } else out.push({ ...it });
     }
     for (const l of out) l.rule = l.y + Math.max(1, l.fs * .07);
-    // a stacked fraction or a sum's limits: its line's rule goes under the whole stack, not through it,
-    // and a stack alone on its line gets a rule of its own
+    // a stacked fraction or a sum's limits is written across two ruled lines, as on paper: the line's rule runs
+    // along the fraction bar (under the Σ), and the denominator (the lower limit) gets a rule of its own under it
+    const extra = [];
     for (const a of body.querySelectorAll(ATOMS)) {
       if (a.parentElement.closest(ATOMS)) continue;
       const r = a.getBoundingClientRect();
       if (!r.height) continue;
+      const mid = a.querySelector(a.matches('.frac') ? ':scope > .fn' : ':scope > .op');
       const y0 = (r.top - top) * k, y1 = (r.bottom - top) * k;
-      const l = out.find((l) => l.y > y0 && l.top < y1);
-      if (l) { l.rule = Math.max(l.rule, y1 + 1); l.top = Math.min(l.top, y0); l.lh = Math.max(l.lh, (y1 - y0) * .75); }
-      else {
-        const fs = parseFloat(getComputedStyle(a.parentElement).fontSize) * k;
-        out.push({ y: y1, fs, lh: Math.max(fs * 1.35, (y1 - y0) * .75), top: y0, rule: y1 + 1 });
+      const split = mid ? (mid.getBoundingClientRect().bottom - top) * k + (a.matches('.frac') ? 0 : 1) : y1 + 1;
+      const fs = parseFloat(getComputedStyle(a.parentElement).fontSize) * k;
+      let l = out.find((l) => l.y > y0 && l.top < y1);
+      if (!l) { l = { y: split, fs, lh: fs * 1.35, top: y0, rule: split }; out.push(l); }
+      l.rule = l.ruleSet ? Math.max(l.rule, split) : split; l.ruleSet = true; l.top = Math.min(l.top, y0);
+      if (y1 - split > 4) {
+        const e = extra.find((e) => e.of === l);
+        if (e) e.rule = Math.max(e.rule, y1 + 1); else extra.push({ of: l, y: y1, fs: l.fs, lh: l.lh, top: split + 2, rule: y1 + 1 });
       }
     }
+    out.push(...extra);
     return out.sort((a, b) => a.rule - b.rule);
   }
   function layout(el) {
@@ -1274,17 +1280,18 @@ const Ruled = (() => {
     const ls = lines(body, L.top, k).map((l) => ({ ...l, rule: l.rule + st, top: l.top + st }));
     const ys = [];
     if (ls.length) {
+      // the space between two lines is ruled evenly at about their spacing, down to just above the next line's
+      // tallest part (a fraction or a sum's limits), so there's no blank band anywhere and no rule through the words
       const f = ls[0];
-      for (let y = f.rule - f.lh; y > 14; y -= f.lh) if (y < f.top - 2) ys.unshift(y);
+      for (let y = Math.min(f.rule - f.lh, f.top - 3); y > 14; y -= f.lh) ys.unshift(y);
       ls.forEach((l, i) => {
         ys.push(l.rule);
         const n = ls[i + 1];
         if (!n) return;
-        // rule the space between two lines at about their spacing, never through the next line's words
-        const gap = n.rule - l.rule, p = (l.lh + n.lh) / 2;
-        let steps = Math.round(gap / p) - 1;
-        while (steps > 0 && l.rule + gap * steps / (steps + 1) > n.top - 2) steps--;
-        for (let j = 1; j <= steps; j++) ys.push(l.rule + gap * j / (steps + 1));
+        const p = (l.lh + n.lh) / 2, last = Math.min(n.rule - n.lh * .8, n.top - 3), band = last - l.rule;
+        if (band < p * .5) return;
+        const m = Math.max(1, Math.round(band / p));
+        for (let j = 1; j <= m; j++) ys.push(l.rule + band * j / m);
       });
       const z = ls[ls.length - 1], end = Math.max(H, body.scrollHeight) + 40;
       for (let y = z.rule + z.lh; y < end; y += z.lh) ys.push(y);
