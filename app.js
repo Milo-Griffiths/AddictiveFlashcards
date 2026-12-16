@@ -51,7 +51,7 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [] },
   LS.get('cfg', {})
 );
@@ -777,6 +777,8 @@ async function buildCards(info, ex, extra = () => ({}), track) {
   }
   const cards = info.map((c) => ({
     id: c.cardId, note: c.note, deck: c.deckName, isNew: c.type === 0, learn: c.type === 1 || c.type === 3,
+    lapses: c.lapses || 0, ivl: c.interval > 0 ? c.interval : 0, relearn: c.type === 3,   // how hard it has been (Status names each card by it)
+    reps: c.reps || 0,   // how often you've reviewed it (each card wears with it: ambient.js)
     phase: 'review', notBefore: 0,
     topic: topicOf[c.note] || null, ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [], lec: lecOf[c.note] || null,
     q: clean(c.question), a: splitAnswer(c.question, c.answer),
@@ -1020,10 +1022,32 @@ function fitHeader() {
 }
 
 /* ---------- rendering ---------- */
+// Status (a game's system window) names every card after what it's been like for you, the way Cork gives every
+// note its own colour: a card you keep missing is a boss, one you've known for months is a side quest or a slime.
+// Within a kind the name is fixed per card (by its id), so a card keeps its name from day to day.
+const QUESTS = {
+  boss: [['!! BOSS !!', 'BOSS INTEL'], ['!! RAID BOSS', 'BOSS INTEL']],
+  elite: [['! ELITE', 'ELITE INTEL'], ['! MINI-BOSS', 'MINI-BOSS INTEL']],
+  rematch: [['! REMATCH', 'REMATCH INFO'], ['! RETRY', 'RETRY INFO']],
+  fresh: [['+ NEW QUEST', 'QUEST INFO'], ['+ NEW AREA', 'AREA MAPPED'], ['? UNKNOWN', 'DISCOVERED']],
+  train: [['TRAINING', 'LESSON'], ['TUTORIAL', 'LESSON']],
+  quest: [['!  QUEST', 'QUEST INFO'], ['!  MISSION', 'MISSION INFO'], ['!  BOUNTY', 'BOUNTY INFO'], ['! DAILY QUEST', 'QUEST INFO']],
+  easy: [['SIDE QUEST', 'QUEST INFO'], ['ERRAND', 'ERRAND INFO'], ['FETCH QUEST', 'QUEST INFO'], ['SLIME', 'SLIME INFO']],
+  master: [['VICTORY LAP', 'VICTORY LAP'], ['LEGENDARY', 'LEGEND INFO']],
+};
+function questOf(c) {
+  const missed = !!(mistakes.day === ankiDay() && mistakes.cards[c.id]) || (practice && practice.mode === 'mistakes');
+  const lapses = c.lapses || 0, ivl = c.ivl || 0;
+  return lapses >= 6 ? 'boss' : lapses >= 3 ? 'elite' : missed || c.relearn ? 'rematch' : c.isNew ? 'fresh' : c.learn ? 'train'
+    : ivl >= 120 && lapses <= 1 ? 'master' : ivl >= 21 && !lapses ? 'easy' : 'quest';
+}
 function makeCard(c, isNext) {
   const el = document.createElement('article');
   el.className = 'card' + (isNext ? ' next' : '');
-  el.innerHTML = `<div class="lbl"></div>
+  const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
+  el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
+  const worn = Ambient.wearOf(c); if (worn) el.dataset.wear = worn;   // the more you've reviewed it, the more worn it looks
+  el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="lbl"></div>
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
     <div class="foot"><span class="tag"></span><span class="iv"></span><button class="edt" type="button" aria-label="Edit this card" hidden>
@@ -4240,7 +4264,7 @@ function fillDecks(names) {
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
   $('#sSkipRow').hidden = cfg.autoEx === 'off';
@@ -4282,6 +4306,7 @@ function sumUI() {
   $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
   const t = cfg.theme && THEMES[cfg.theme] ? cfg.theme : 'classic';
   $('#sumLook').textContent = THEME_NAMES[t] || t[0].toUpperCase() + t.slice(1);
+
   $('#sumFeel').textContent = `Sound ${on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
   if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
   if (typeof backupSum === 'function') $('#sumBackup').textContent = backupSum();
@@ -4348,6 +4373,7 @@ function applyTheme(t) {
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
+$('#sWear').onchange = (e) => { cfg.wear = e.target.checked; saveCfg(); if (cur) render(); SFX.pick(e.target.checked); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 // deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
@@ -4529,7 +4555,9 @@ function startDemo() {
   if (practice) endPractice();
   if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
   cfg.demo = true; document.body.classList.add('demo'); syncDemoBtn();
-  deck = DEMO.map((c, i) => ({ topic: null, ex: null, ...c, id: i + 1, deck: 'Demo', isNew: false, next: ['1m', '2d', '4d', '9d'] }));
+  // a spread of histories, so the demo shows worn cards and Status's card names
+  deck = DEMO.map((c, i) => ({ topic: null, ex: null, reps: [30, 6, 14, 2, 18, 40][i % 6], lapses: [0, 1, 4, 0, 7, 0][i % 6], ivl: [45, 6, 9, 3, 2, 200][i % 6],
+    ...c, id: i + 1, deck: 'Demo', isNew: false, next: ['1m', '2d', '4d', '9d'] }));
   queue = []; history = []; cur = null; doneCount = 0; combo = 0; total = deck.length; online = false; showDone.shown = false;
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
   toast('Demo deck · tap Exit demo to go back');

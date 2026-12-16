@@ -19,6 +19,7 @@
 <link rel="icon" href="icons/card-192.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="ambient.css">
 <link rel="stylesheet" href="streak.css">
 <script>
   // apply the saved theme before the first paint, so the app never flashes in the wrong colours
@@ -179,6 +180,8 @@
           <button type="button" role="radio" data-theme="lcd"><i class="sw"><b></b><em></em></i><span>LCD</span></button>
           <button type="button" role="radio" data-theme="cork"><i class="sw"><b></b><em></em></i><span>Cork</span></button>
         </div>
+        <label class="tog"><input id="sWear" type="checkbox"> Wear and tear</label>
+        <small id="sWearNote">Cards you've reviewed a lot look it: worn from 5 reviews, more at 12 and 25.</small>
       </div>
     </details>
     <details class="grp" id="gFeel" name="sgrp">
@@ -342,6 +345,7 @@
 <script src="interact.js"></script>
 <script src="local.js"></script>
 <script src="apkg.js"></script>
+<script src="ambient.js"></script>
 <script src="app.js"></script>
 <script src="share.js"></script>
 <script src="answer.js"></script>
