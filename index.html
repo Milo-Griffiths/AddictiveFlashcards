@@ -81,6 +81,7 @@
   <div id="dLoad" hidden><div class="ld sm" role="progressbar" aria-label="Checking Anki for new cards" aria-valuemin="0" aria-valuemax="100"><b></b></div><span class="ldLbl"></span></div>
   <button id="doneMistakes" class="mistakes" type="button" hidden></button>
   <button id="refresh" class="ghost">Check for more</button>
+  <button id="doneAdd" class="link" type="button">Add a card</button>
   <button id="done2" class="ghost" hidden>Back to reviews</button>
   <button id="doneStatsBtn" class="link" type="button">See your stats</button>
 </section>
@@ -297,10 +298,26 @@
     <div class="head"><div><small id="edWhere"></small><h2>Edit card</h2></div><button id="edClose" class="icon" type="button" aria-label="Close without saving">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="edFields"></div>
+    <!-- New card only: which deck it goes in, its note type and tags -->
+    <div id="edMeta" hidden>
+      <label class="edf"><span class="edl">Deck</span><select id="edDeck" class="fld"></select></label>
+      <label class="edf" id="edTypeRow"><span class="edl">Card type</span><select id="edType" class="fld"></select></label>
+      <label class="edf"><span class="edl">Tags</span><input id="edTags" class="fld" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Separate tags with spaces"></label>
+    </div>
     <p id="edMsg" class="muted" hidden></p>
-    <div class="edBtns">
+    <div class="edBtns" id="edRow">
+      <button id="edDel" class="ghost danger" type="button" aria-label="Delete this card">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Delete</span></button>
       <button id="edHtml" class="ghost" type="button" aria-pressed="false">HTML</button>
       <button id="edSave" class="primary" type="button">Save</button>
+    </div>
+    <!-- Delete asks first: the card, its other cards and their history go from Anki too -->
+    <div id="edAsk" role="alertdialog" aria-labelledby="edAskT" hidden>
+      <p id="edAskT"></p>
+      <div class="edBtns">
+        <button id="edAskNo" class="ghost" type="button">Keep it</button>
+        <button id="edAskYes" class="primary danger" type="button">Delete</button>
+      </div>
     </div>
   </form>
 </div>
@@ -321,10 +338,12 @@
       <div class="trow">
         <div id="search">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
-          <input id="sQ" type="search" placeholder="Search all cards" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Search all cards">
+          <input id="sQ" type="search" placeholder="Search cards" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Search all cards">
           <button id="sClear" type="button" aria-label="Clear search" hidden>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
         </div>
+        <button id="tAdd" class="icon" type="button" aria-label="Add a new card">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
         <button id="tClose" class="icon" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>

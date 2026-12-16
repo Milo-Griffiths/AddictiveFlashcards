@@ -1722,7 +1722,7 @@ $('#exBad').onclick = () => {
 // (AnkiConnect updateNoteFields, or the phone's own copy in phone mode) and nothing else: the card keeps its
 // schedule and history, and its explanation and key-word notes stay with it (they're keyed by note id).
 // Fields are edited as they look on the card; the HTML button shows the source instead.
-let edCard = null, edBusy = false, edSrc = false;
+let edCard = null, edBusy = false, edSrc = false, edNew = false, edNote = null, edDupOk = false;
 const ED_IMG = /(<img\b[^>]*?\bsrc=)(?:"([^"]*)"|'([^']*)'|([^"'\s>]+))/gi;
 const escA = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 function edMsg(text, bad) { const m = $('#edMsg'); m.textContent = text || ''; m.hidden = !text; m.classList.toggle('bad', !!bad); }
@@ -1790,9 +1790,17 @@ function edMode(src) {
   for (const f of fields) { f._ed.hidden = src; f._ta.hidden = !src; if (src) f._grow(); }
   $('#edHtml').setAttribute('aria-pressed', String(src)); $('#edHtml').classList.toggle('on', src);
 }
+// the sheet as Edit card (a card shown) or New card
+function edLayout(isNew) {
+  edNew = isNew; edNote = null; edDupOk = false;
+  $('#edit h2').textContent = isNew ? 'New card' : 'Edit card';
+  $('#edSave').textContent = isNew ? 'Add' : 'Save';
+  $('#edMeta').hidden = !isNew; $('#edDel').hidden = isNew; $('#edDel').disabled = true;
+  edAsk(false);
+}
 async function openEdit(c) {
   if (!c) return;
-  edCard = c; edSrc = false; edBusy = false;
+  edCard = c; edSrc = false; edBusy = false; edLayout(false);
   $('#edFields').innerHTML = ''; edMsg('Loading…');
   $('#edWhere').textContent = c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop();
   $('#edit').dataset.tone = toneOf.get(c) ?? 0;
@@ -1805,6 +1813,7 @@ async function openEdit(c) {
     else {
       const [n] = await anki('notesInfo', { notes: [c.note] }, 10000);
       if (!n || !n.fields) throw new Error('gone');
+      edNote = n;
       fields = Object.entries(n.fields).sort((a, b) => a[1].order - b[1].order).map(([k, v]) => [k, v.value]);
     }
     const media = cfg.demo ? {} : await edMedia(fields.map((f) => f[1]).join(''));
@@ -1812,16 +1821,17 @@ async function openEdit(c) {
     for (const [name, value] of fields) $('#edFields').appendChild(edField(name, value, media));
     // a field with its own styles or scripts can only be edited as HTML
     if (fields.some(([, v]) => /<(style|script)\b/i.test(v))) edMode(true);
-    edMsg(''); $('#edSave').disabled = false; $('#edHtml').disabled = false;
+    edMsg(''); $('#edSave').disabled = false; $('#edHtml').disabled = false; $('#edDel').disabled = false;
   } catch (e) {
     if (edCard !== c) return;
+    $('#edDel').disabled = e.message !== 'gone';   // a card Anki no longer has can still go from the phone
     edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onLocal() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. Editing needs Anki open on your computer.', true);
   }
 }
 function closeEdit() {
   if ($('#edit').hidden) return;
   document.activeElement && document.activeElement.blur && document.activeElement.blur();
-  $('#edit').hidden = true; SFX.close(); edCard = null;
+  $('#edit').hidden = true; SFX.close(); edCard = null; edNew = false;
 }
 // Every copy of the edited cards on the phone (review deck, parked deck, week ahead, undo history,
 // practice cache, search index) shows the new text straight away.
@@ -1843,6 +1853,7 @@ function redrawCur() {
   if (was.classList.contains('revealed')) { el.classList.add('revealed'); revealedUI(el, cur); } else fit(el);
 }
 async function saveEdit() {
+  if (edNew) return saveAdd();
   if (!edCard || edBusy || $('#edSave').disabled) return;
   const c = edCard, changed = {};
   for (const f of $('#edFields').children) { const v = edValue(f); if (v !== f._orig) changed[f.dataset.name] = v; }
@@ -1879,8 +1890,8 @@ async function saveEdit() {
   }
 }
 // a stray tap beside the sheet doesn't throw away what you typed: × does that
-const edDirty = () => [...$('#edFields').children].some((f) => edValue(f) !== f._orig);
-$('#edit .scrim').onclick = () => { if (edDirty()) { edMsg('Tap Save to keep your changes, or × to discard them.'); haptic(1); } else closeEdit(); };
+const edDirty = () => [...$('#edFields').children].some((f) => edValue(f) !== f._orig) || (edNew && $('#edTags').value !== $('#edTags').dataset.orig);
+$('#edit .scrim').onclick = () => { if (!$('#edAsk').hidden) { edAsk(false); return; } if (edDirty()) { edMsg('Tap Save to keep your changes, or × to discard them.'); haptic(1); } else closeEdit(); };
 $('#edClose').onclick = closeEdit;
 // iOS lays the keyboard over the page: lift the sheet above it so the field you're typing in stays in view
 if (window.visualViewport) {
@@ -1893,6 +1904,163 @@ if (window.visualViewport) {
 }
 $('#edSave').onclick = saveEdit;
 $('#edHtml').onclick = () => { edMode(!edSrc); haptic(1); SFX.tick(); };
+
+/* ---------- delete a card ---------- */
+// The bin in the Edit card sheet. It asks first, then deletes the card's note in Anki (AnkiConnect deleteNotes:
+// Anki can only delete whole notes, so a note's other cards, such as a reversed card, go too), with the cards'
+// review history. With the whole deck on the phone it goes from the phone at once and from Anki when it can be
+// reached (straight away, or at the next sync). On the phone's own decks it just goes.
+function edAsk(on) {
+  $('#edAsk').hidden = !on; $('#edRow').hidden = on;
+  if (!on) return;
+  const others = edNote && edNote.cards ? edNote.cards.filter((id) => id !== (edCard && edCard.id)).length : 0;
+  $('#edAskT').textContent = (others ? `Delete this card and the ${others} other card${others > 1 ? 's' : ''} made from the same note?`
+    : 'Delete this card?') + (cfg.demo ? ' (Demo: only on this screen.)'
+    : ` ${onPhone() ? 'It goes from this phone' : 'It goes from Anki too'}, with its review history. This can’t be undone.`);
+  $('#edAskYes').disabled = false;
+  $('#edAskYes').focus({ preventScroll: true });
+}
+$('#edDel').onclick = () => { if (!edCard || edBusy || edNew) return; edMsg(''); edAsk(true); haptic(1); SFX.tick(); };
+$('#edAskNo').onclick = () => { edAsk(false); haptic(1); SFX.pick(false); };
+$('#edAskYes').onclick = deleteCard;
+async function deleteCard() {
+  if (!edCard || edBusy) return;
+  const c = edCard, note = cfg.demo ? null : c.note;
+  edBusy = true; $('#edAskYes').disabled = true; edMsg('Deleting…');
+  try {
+    let later = false;
+    if (note) {
+      const res = await anki('deleteNotes', { notes: [note] }, 15000);
+      later = mirrorOn() && res && res.sent === false;   // the whole deck is on the phone: Anki hears at the next sync
+    }
+    const ids = new Set([c.id, ...((edNote && edNote.cards) || [])]);
+    closeEdit();
+    dropCards(ids, note);
+    toast(cfg.demo ? 'Deleted (demo: only on this screen)' : onPhone() ? 'Card deleted' : later ? 'Deleted · goes from Anki at the next sync' : 'Deleted from Anki');
+    haptic(2); SFX.suspend();
+    if (later) { await mirrorCount(); setStatus(); }
+  } catch (e) {
+    edMsg(onLocal() ? 'Couldn’t delete: ' + (e.message || e) : 'Couldn’t delete: can’t reach Anki. Try again in a moment.', true);
+    $('#edAskYes').disabled = false;
+  } finally { edBusy = false; }
+}
+// Takes deleted cards out of everything the phone holds: today's deck, the week ahead, the practice deck,
+// undo history, answers waiting to be sent, the practice cache and search. The card on screen falls away.
+function dropCards(ids, note) {
+  const gone = (x) => !!x && (ids.has(x.id) || (note != null && x.note === note));
+  const wasCur = gone(cur), before = deck.length;
+  deck = deck.filter((c) => !gone(c));
+  total = Math.max(doneCount, total - (before - deck.length));
+  if (ahead.some(gone)) { ahead = ahead.filter((c) => !gone(c)); saveAhead(); }
+  if (practice) { const s = practice.saved; s.deck = s.deck.filter((c) => !gone(c)); s.total = s.doneCount + s.deck.length; }
+  history = history.filter((h) => !gone(h.card));
+  queue = queue.filter((a) => !ids.has(a.cardId));
+  if (!cfg.demo) {
+    IDB.get('pcache').then((pc) => { if (!pc) return; for (const [k, v] of Object.entries(pc)) if (gone(v)) delete pc[k]; IDB.set('pcache', pc); });
+    if (note != null) Search.noteRemoved(note);
+  }
+  persist();
+  if (wasCur && curEl) {
+    const el = curEl;
+    closeExplain(true); Interact.hideNote();
+    // it drops away and fades, like a card into the bin
+    el.classList.remove('arrive');
+    el.style.transition = 'transform .45s cubic-bezier(.5,0,.75,.4), opacity .45s';
+    el.style.transform = 'translateY(120px) rotate(-6deg) scale(.7)'; el.style.opacity = '0';
+    $('#fly').appendChild(el);
+    cur = null; curEl = null; nextEl = null;
+    setTimeout(() => el.remove(), 470);
+    render(true, true);
+  } else if (before !== deck.length) render(true);
+  setStatus(); updateUndo();
+}
+
+/* ---------- add a card ---------- */
+// The + beside search at the top of the topics sheet (and "Add a card" when you're all caught up) opens the same
+// sheet as New card: the fields of a note type, which deck it goes in, and its tags. From a card, its deck, note type
+// and topic tags of the card on screen are filled in, so a card on the same subject is quick to add. It's made in Anki with
+// AnkiConnect addNote and comes up with your new cards. With the whole deck on the phone and Anki out of reach
+// it waits on the phone and goes to Anki at the next sync; on the phone's own decks it's added there.
+const ED_SKIP_TAG = /^(leech|marked|flowcards::.*)$/i;
+async function edTypeFields(model, keep) {
+  const names = await anki('modelFieldNames', { modelName: model }, 10000);
+  const old = keep ? [...$('#edFields').children].map((f) => [f.dataset.name, edValue(f)]) : [];
+  const was = new Map(old);
+  $('#edFields').innerHTML = '';
+  names.forEach((name, i) => $('#edFields').appendChild(edField(name, was.get(name) ?? (old[i] && !names.includes(old[i][0]) ? old[i][1] : ''), {})));
+  for (const f of $('#edFields').children) f._orig = '';
+  if (edSrc) edMode(true);
+  edMsg(/cloze/i.test(model) ? 'Put {{c1::…}} around each part to hide.' : '');
+}
+async function openAdd(from) {
+  edCard = from || null; edSrc = false; edBusy = false; edLayout(true);
+  $('#edFields').innerHTML = ''; edMsg('Loading…');
+  $('#edWhere').textContent = onPhone() ? 'On this phone' : 'Goes into Anki';
+  $('#edit').dataset.tone = from ? toneOf.get(from) ?? 0 : 0;
+  $('#edHtml').setAttribute('aria-pressed', 'false'); $('#edHtml').classList.remove('on');
+  $('#edSave').disabled = true; $('#edHtml').disabled = true;
+  $('#edDeck').innerHTML = ''; $('#edType').innerHTML = ''; $('#edTags').value = ''; $('#edTags').dataset.orig = '';
+  $('#edit').hidden = false; $('#edit .panel').scrollTop = 0; haptic(1); SFX.open();
+  try {
+    if (cfg.demo) throw new Error('demo');
+    const [n] = from && from.note ? await anki('notesInfo', { notes: [from.note] }, 10000).catch(() => []) : [];
+    const [decks, models] = await Promise.all([anki('deckNames', {}, 10000), anki('modelNames', {}, 10000)]);
+    if (!edNew || $('#edit').hidden) return;
+    const deckList = decks.filter((d) => !/^Flow Cards · moving/.test(d)).sort((a, b) => a.localeCompare(b));
+    // the shown card's deck, else the deck being studied
+    const want = (from && from.deck) || (typeof scopeDecks === 'function' && scopeDecks()[0]) || cfg.deck || '';
+    const deckName = deckList.find((d) => d === want) || deckList.find((d) => d.toLowerCase() === want.toLowerCase())
+      || deckList.find((d) => d !== 'Default') || deckList[0] || 'Default';
+    if (!deckList.includes(deckName)) deckList.unshift(deckName);
+    for (const d of deckList) $('#edDeck').add(new Option(d.split('::').join(' › '), d, false, d === deckName));
+    const model = (n && models.includes(n.modelName) && n.modelName) || models.find((m) => m === 'Basic') || models.find((m) => !/cloze/i.test(m)) || models[0];
+    if (!model) throw new Error('no note types');
+    for (const m of models) $('#edType').add(new Option(m, m, false, m === model));
+    $('#edTypeRow').hidden = models.length < 2;
+    $('#edTags').value = $('#edTags').dataset.orig = n && n.tags ? n.tags.filter((t) => !ED_SKIP_TAG.test(t)).join(' ') : '';
+    await edTypeFields(model, false);
+    $('#edSave').disabled = false; $('#edHtml').disabled = false;
+    setTimeout(() => { const f = $('#edFields .fld.rich'); if (f && !$('#edit').hidden && matchMedia('(pointer: fine)').matches) f.focus(); }, 60);
+  } catch (e) {
+    if (!edNew) return;
+    edMsg(e.message === 'demo' ? 'The demo deck can’t take new cards. Connect your own deck in Settings to add some.'
+      : onLocal() ? 'Couldn’t open: ' + (e.message || e) : 'Can’t reach Anki right now. Adding a card needs Anki open on your computer.', true);
+  }
+}
+$('#edType').onchange = async () => {
+  $('#edSave').disabled = true;
+  try { await edTypeFields($('#edType').value, true); } catch { edMsg('Couldn’t load that card type.', true); }
+  $('#edSave').disabled = false; haptic(1); SFX.tick();
+};
+$('#edDeck').onchange = () => { haptic(1); SFX.tick(); };
+async function saveAdd() {
+  if (!edNew || edBusy || $('#edSave').disabled) return;
+  const fields = {};
+  for (const f of $('#edFields').children) fields[f.dataset.name] = edValue(f).trim();
+  const first = $('#edFields').firstElementChild;
+  const empty = (h) => !String(h || '').replace(/<(?!img\b)[^>]*>|&nbsp;|\s/gi, '');
+  if (!first || empty(fields[first.dataset.name])) { edMsg(`Write the ${first ? first.dataset.name.toLowerCase() : 'front'} of the card first.`, true); haptic(1); return; }
+  const note = { deckName: $('#edDeck').value, modelName: $('#edType').value, fields,
+    tags: $('#edTags').value.split(/\s+/).filter(Boolean), options: { allowDuplicate: edDupOk } };
+  edBusy = true; $('#edSave').disabled = true; edMsg('Adding…');
+  try {
+    const res = await anki('addNote', { note }, 15000);
+    const later = mirrorOn() && res && res.sent === false;
+    closeEdit();
+    toast(onPhone() ? 'Card added' : later ? 'Added · goes to Anki at the next sync' : 'Added to Anki · it comes up with your new cards');
+    haptic(1); SFX.pick(true);
+    if (later) { await mirrorCount(); setStatus(); }
+  } catch (e) {
+    const m = String(e.message || e);
+    if (/duplicate/i.test(m)) { edDupOk = true; edMsg('There’s already a card with this front. Tap Add again to add it anyway.', true); }
+    else if (/no cards|empty/i.test(m)) edMsg('That card type needs more filled in to make a card.', true);
+    else edMsg(onLocal() ? 'Couldn’t add: ' + m : 'Couldn’t add: can’t reach Anki. Your card is still here, so try again in a moment.', true);
+  } finally {
+    edBusy = false; if (!$('#edit').hidden) $('#edSave').disabled = false;
+  }
+}
+$('#doneAdd').onclick = () => openAdd(cur || null);
+$('#tAdd').onclick = () => { closeTopics(); openAdd(cur || null); };
 
 /* ---------- code formatting ---------- */
 // Cards keep code as <code>line<br>line</code>; explanations use <pre> and <code>.
