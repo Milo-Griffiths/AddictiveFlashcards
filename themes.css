@@ -101,6 +101,13 @@ html[data-theme=paper] .card.next { box-shadow: 0 1px 2px rgba(60,45,20,.15); }
 html[data-theme=paper] .card .body { color: var(--ink); padding-top: 84px; }
 html[data-theme=paper] .card .q { font-weight: 500; }
 html[data-theme=paper] .card.revealed .q { color: var(--dim); font-style: italic; }
+/* on lined paper the words stay where they're written: on reveal the question settles to its small size at
+   once and the answer is inked in where it sits, so nothing slides across the rules */
+html[data-theme=paper] .card .q { transition: none; }
+html[data-theme=paper] .card.revealed .q { animation: paperQ .3s ease-out; }
+html[data-theme=paper] .card.revealed .a { animation: paperInk .35s ease-out; }
+@keyframes paperQ { from { opacity: .25; } }
+@keyframes paperInk { from { opacity: 0; } }
 html[data-theme=paper] .card .a::before { width: 60px; height: 1.5px; background: var(--ink); opacity: .35; transform: rotate(-2deg); }
 html[data-theme=paper] .card b, html[data-theme=paper] .card strong { color: #0d1428; }
 html[data-theme=paper] .card .cloze { color: var(--accent); }
