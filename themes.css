@@ -75,6 +75,13 @@ html[data-theme=paper] .card.ruled {
 html[data-theme=paper] .card .rules { position: absolute; left: 0; right: 0; top: 66px; bottom: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 html[data-theme=paper] .card .rules > div { position: absolute; inset: 0; }
 html[data-theme=paper] .card .rules i { position: absolute; left: 0; right: 0; height: 1px; background: var(--rule); }
+html[data-theme=paper] .card .body { line-height: 1.35em; }   /* em: every line inside, any size, is one rule apart */
+html[data-theme=paper] .card pre.code { line-height: inherit; }
+/* inline bits in another font (code chips, key words) mustn't make their line taller and knock it off its rule */
+html[data-theme=paper] .card .body :is(code, b, strong, i, em, u, a, span):not(.frac, .lim, .frac *, .lim *) { line-height: 0; }
+html[data-theme=paper] .card pre.code { padding-top: .5em; padding-bottom: .5em; }
+html[data-theme=paper] .card ul.dl li + li { margin-top: 0; }
+.card .rsp { display: inline-block; width: 0; height: 0; }
 .card .rules { display: none; }
 html[data-theme=paper] .card .rules { display: block; }
 /* streak heat: a pencil ring round the card that gets heavier, then changes colour */
