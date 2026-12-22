@@ -109,15 +109,15 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
     await page.evaluate(() => { startDemo(); openSheet(); openGroup('gEx'); });
     await page.waitForSelector('#sReadEx .kf', { state: 'visible' });
     assert.equal(await page.textContent('#sReadEx .kf'), 'P(A | B)');
-    // first phrase "the chance": 10 characters, so 1150 ms at normal speed
+    // first phrase "the chance": 2 syllables, so 830 ms at normal speed
     const normal = await sampleStepMs(page);
-    assert.ok(Math.abs(normal - 1150) < 150, `normal ${normal}`);
+    assert.ok(Math.abs(normal - 830) < 150, `normal ${normal}`);
     await page.fill('#sReadSp', '0.5');
     const slow = await sampleStepMs(page);
-    assert.ok(Math.abs(slow - 2300) < 150, `0.5x ${slow}`);
+    assert.ok(Math.abs(slow - 1660) < 150, `0.5x ${slow}`);
     await page.fill('#sReadSp', '2');
     const fast = await sampleStepMs(page);
-    assert.ok(Math.abs(fast - 575) < 150, `2x ${fast}`);
+    assert.ok(Math.abs(fast - 415) < 150, `2x ${fast}`);
     assert.deepEqual(errors, []);
   });
 
@@ -162,10 +162,10 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
     const normal = await firstStepMs(page, 'normal');
     const slow = await firstStepMs(page, 'slow');
     const fast = await firstStepMs(page, 2);
-    // the demo card's first piece is "X": 1150 ms at normal speed
-    assert.ok(Math.abs(normal - 1150) < 150, `normal ${normal}`);
-    assert.ok(Math.abs(slow - 1725) < 150, `slow ${slow}`);
-    assert.ok(Math.abs(fast - 575) < 150, `very fast ${fast}`);
+    // the demo card's first piece is "X": 700 ms at normal speed
+    assert.ok(Math.abs(normal - 700) < 150, `normal ${normal}`);
+    assert.ok(Math.abs(slow - 1050) < 150, `slow ${slow}`);
+    assert.ok(Math.abs(fast - 350) < 150, `very fast ${fast}`);
     assert.deepEqual(errors, []);
   });
 
@@ -183,10 +183,10 @@ test('reading speed setting', { skip: !chromium && 'Playwright is not installed'
       obs.observe(document.querySelector('#exBody'), { subtree: true, attributes: true, attributeFilter: ['class'] });
       times[0] = performance.now();
       document.querySelector('#exBody .kp').click();     // play on
-      await new Promise((ok) => setTimeout(ok, 1725 + 600));
+      await new Promise((ok) => setTimeout(ok, 1050 + 600));
       obs.disconnect(); closeExplain(true);
       return times[1] - times[0];
     });
-    assert.ok(Math.abs(gap - 1725) < 150, `gap ${gap}`);
+    assert.ok(Math.abs(gap - 1050) < 150, `gap ${gap}`);
   });
 });
