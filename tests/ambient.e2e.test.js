@@ -32,11 +32,24 @@ test('wear and tear, Status card names', { skip: !chromium && 'Playwright is not
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(url);
-  await page.waitForFunction(() => typeof Ambient !== 'undefined' && typeof startDemo === 'function');
+  await page.waitForFunction(() => document.readyState === 'complete' && typeof startDemo === 'function');
+
+  await t.test('off by default, and turned off once where it was saved as on', async () => {
+    assert.equal(await page.evaluate(() => cfg.wear), false);
+    assert.equal(await page.evaluate(() => Ambient.wearOf({ reps: 999 })), 0);
+    const reload = async (o) => {
+      await page.evaluate((o) => LS.set('cfg', { ...cfg, ...o }), o);
+      await page.reload();
+      await page.waitForFunction(() => document.readyState === 'complete' && typeof startDemo === 'function');
+      return page.evaluate(() => [cfg.wear, cfg.sound]);
+    };
+    assert.deepEqual(await reload({ v: 2, wear: true, sound: false }), [false, false]);
+    assert.deepEqual(await reload({ wear: true }), [true, false]);   // turned on since: stays on
+  });
 
   await t.test('each card wears with its own review count', async () => {
-    assert.deepEqual(await page.evaluate(() => [0, 4, 5, 11, 12, 24, 25, 300].map((reps) => Ambient.wearOf({ reps }))), [0, 0, 1, 1, 2, 2, 3, 3]);
-    assert.equal(await page.evaluate(() => { cfg.wear = false; const w = Ambient.wearOf({ reps: 99 }); cfg.wear = true; return w; }), 0);
+    assert.deepEqual(await page.evaluate(() => [0, 24, 25, 59, 60, 119, 120, 300].map((reps) => Ambient.wearOf({ reps }))), [0, 0, 1, 1, 2, 2, 3, 3]);
+    assert.equal(await page.evaluate(() => { cfg.wear = false; const w = Ambient.wearOf({ reps: 999 }); cfg.wear = true; return w; }), 0);
   });
 
   await page.evaluate(() => { startDemo(); LS.set('hinted', true); });
@@ -58,7 +71,7 @@ test('wear and tear, Status card names', { skip: !chromium && 'Playwright is not
   });
 
   await t.test('a much-reviewed card carries its wear level', async () => {
-    const lv = await page.evaluate(() => { applyTheme('cork'); Object.assign(cur, { reps: 30 }); render(); return curEl.dataset.wear; });
+    const lv = await page.evaluate(() => { applyTheme('cork'); Object.assign(cur, { reps: 130 }); render(); return curEl.dataset.wear; });
     assert.equal(lv, '3');
   });
 
