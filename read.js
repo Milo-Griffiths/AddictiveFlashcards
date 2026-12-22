@@ -62,7 +62,84 @@ const Read = (() => {
   }
   const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/&lt;(\/?)(sub|sup|b|i)&gt;/g, '<$1$2>');
-  // long enough to read the phrase: about 20 characters a second, never rushed, never dragging.
+  /* ----- how long a phrase takes to say -----
+     A phrase is timed by the syllables it has when read out, not by how many letters it takes to write:
+     "x² ≤ 9" is short on screen but is said "x squared is at most nine". */
+  // words the spelling rules below get wrong
+  const SAID = {
+    area: 3, being: 2, business: 2, create: 2, created: 3, creates: 2, idea: 3, ideas: 3, every: 2, everything: 3,
+    everywhere: 3, everyone: 3, people: 2, real: 1, reals: 1, really: 2, science: 2, something: 2, sometimes: 2, someone: 2,
+    somewhere: 2, therefore: 2, whereas: 2, else: 1, elsewhere: 2, maybe: 2, once: 1, integer: 3, integers: 3,
+    boolean: 3, booleans: 3, theorem: 3, theorems: 3, poisson: 2, bayes: 1, coefficient: 4, coefficients: 4,
+    variable: 4, variables: 4, variance: 3, average: 3, different: 3, difference: 3, several: 3, general: 3,
+    interval: 3, intervals: 3, hence: 1, isn: 2, doesn: 2, wasn: 2, hasn: 2, didn: 2, couldn: 2, wouldn: 2, aren: 1,
+    nonempty: 3, rated: 2, naive: 2, bijection: 3, codomain: 3, axiom: 3, axioms: 3, iid: 3,
+    element: 3, elements: 3, complement: 3, complements: 3, unique: 2, uniqueness: 3, uniquely: 3, genuine: 3, continuity: 5,
+    beyond: 2, anyone: 3, earlier: 3, pigeonhole: 3, going: 2, seeing: 2, logically: 3, automatically: 5, th: 1, nth: 1,
+  };
+  function wordSyl(word) {
+    const w = word.toLowerCase();
+    if (Object.hasOwn(SAID, w)) return SAID[w];
+    if (w.length === 1) return w === 'w' ? 3 : 1;                                   // a letter, said by its name
+    if (!/[aeiouy]/.test(w))                                                         // spelled out: "CDF", "bc"
+      return [...w].reduce((n, c) => n + wordSyl(c), 0);
+    let n = (w.match(/[aeiouy]+/g) || []).length;
+    if (/[^aeiouy]e$/.test(w) && !/[^aeiouylr]le$/.test(w)) n--;                     // silent e: "square", not "simple"
+    if (/[^aeiouytd]ed$/.test(w) && !/[^aeiouylr]led$/.test(w)) n--;                  // "mapped", not "counted"
+    if (/[^aeiouyscgzxh]es$/.test(w) && !/[^aeiouylr]les$/.test(w)) n--;              // "values", not "ranges"
+    if (/[^aeiouy]e(ly|ment|ments|less|ness|ful)$/.test(w)) n--;                      // "precisely", "statement"
+    n += (w.match(/i(?:a(?!g?e)|o(?!u?s?n|us)|um|et)|[^qg]ua(?!r)|eo(?!u)|ying|uou/g) || []).length;   // two vowels, both said
+    n -= (w.match(/[ct]ia/g) || []).length;                                          // "initial"
+    if (/sms?$/.test(w)) n++;                                                        // "morphism"
+    return Math.max(1, n);
+  }
+  const ONES = [2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 3, 1, 2, 2, 2, 2, 3, 2, 2];           // zero … nineteen
+  const TENS = [0, 0, 2, 2, 2, 2, 2, 3, 2, 2];                                       // twenty … ninety
+  function numSyl(t) {
+    const [whole, frac] = t.replace(/,/g, '').split('.');
+    const digits = (d) => [...d].reduce((n, c) => n + ONES[+c], 0);
+    const under = (n) => (n < 20 ? (n ? ONES[n] : 0) : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? ONES[n % 10] : 0)
+      : ONES[Math.floor(n / 100)] + 2 + (n % 100 ? 1 + under(n % 100) : 0));           // "… hundred and …"
+    const v = +whole;
+    const n = whole.length > 6 ? digits(whole) : v === 0 ? 2 : v < 1000 ? under(v) : under(Math.floor(v / 1000)) + 2 + under(v % 1000);
+    return n + (frac ? 1 + digits(frac) : 0);                                        // "point" then each digit
+  }
+  // symbols, by how they are said ("≤" is "is at most"). Anything not listed (brackets, dashes) is silent.
+  const SIGN = {
+    '+': 1, '−': 2, '=': 2, '≠': 3, '<': 3, '>': 3, '≤': 3, '≥': 3, '≈': 5, '≡': 5, '≅': 5, '×': 1, '·': 1, '÷': 3, '/': 2, '±': 4,
+    '%': 2, '!': 3, '|': 2, '&': 1, '∀': 2, '∃': 3, '∄': 4, '∈': 1, '∉': 2, '⊆': 3, '⊂': 3, '∪': 2, '∩': 4, '∅': 4, '¬': 1, '∧': 1, '∨': 1,
+    '⇒': 2, '→': 1, '⇔': 5, '↔': 5, '↦': 2, '∘': 2, 'Σ': 2, '∑': 2, '∏': 2, '∫': 3, '√': 2, '∞': 4, '⌈': 2, '⌊': 2, 'ℕ': 1, 'ℤ': 1, 'ℚ': 1,
+    'ℝ': 1, '𝔹': 1, '𝒫': 2, '⊤': 1, '⊥': 2, '∴': 2, '…': 3, 'Ω': 3, 'ω': 3, 'λ': 2, 'μ': 1, 'σ': 2, 'π': 1, 'Φ': 1, 'φ': 1, 'ε': 3, 'δ': 2, 'α': 2, 'β': 2, 'θ': 2,
+    '²': 1, '³': 1,
+  };
+  const SUPS = '⁰¹²³⁴⁵⁶⁷⁸⁹', SUBS = '₀₁₂₃₄₅₆₇₈₉';
+  const plainWords = (t) => String(t || '').replace(/(?:⁻¹|<sup>[−-]1<\/sup>)(\()?/g, (m, b) => (b ? ' inverse of (' : ' inverse '))
+    .replace(/<sup>\s*2\s*<\/sup>/g, '²').replace(/<sup>\s*3\s*<\/sup>/g, '³')
+    .replace(/<\/sub>(?=\()/g, '').replace(/<sup>/g, ' to the ').replace(/<\/?su[bp]>/g, ' ').replace(/<\/?[bi]>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/[⁻⁺⁰¹⁴-⁹ⁱⁿᵏᵐˣ²³]+/g, (m) => (m === '²' || m === '³' ? m
+      : ` to the ${[...m].map((c) => (SUPS.includes(c) ? SUPS.indexOf(c) : c === '⁻' ? '−' : c === '⁺' ? '+' : c.normalize('NFKC'))).join('')} `))
+    .replace(/[₀-₉]+/g, (m) => ` ${[...m].map((c) => SUBS.indexOf(c)).join('')} `)
+    .replace(/[ₐ-ₜᵢ-ᵥⱼ]/g, (c) => ` ${c.normalize('NFKC')} `)
+    .replace(/[’‘]/g, "'");
+  const TOKEN = /\d+(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\p{Script=Latin}+|[^\s]/gu;
+  function syllables(words) {
+    const t = plainWords(words).replace(/'(?:s|t|re|ve|ll|d)\b/g, '')
+      .replace(/(^|[^\p{L}])([a-zA-Z])(?=\([^)])/gu, '$1$2 of ')                       // f(x) is "f of x"
+      .replace(/\|([^|\s][^|]{0,11})\|/g, 'size of $1')                                     // |A|
+      .replace(/(\d)-(?=\d)/g, '$1 to ').replace(/(^|[\s(=])-(?=[\d\p{L}])/gu, '$1−');
+    let n = 0;
+    for (const x of t.match(TOKEN) || []) n += /^\d/.test(x) ? numSyl(x) : /^\p{Script=Latin}/u.test(x) ? wordSyl(x.normalize('NFD').replace(/\p{M}/gu, '')) : SIGN[x] || 0;
+    return n;
+  }
+  // the breaths in a phrase: a short one at a comma or bracket, a longer one at a full stop or colon
+  function pauses(words) {
+    const t = plainWords(words).replace(/\d[.,](?=\d)/g, '0').trim();
+    return 120 * (t.match(/,(?=\s|$)|\s\(|\)(?=\s)|\s[–—]\s/g) || []).length + 250 * (t.match(/[.;:?](?=\s|$)/g) || []).length;
+  }
+  // At normal speed: a moment to find the piece that lit up, then a steady reading pace, then the pauses.
+  // Nothing is cut short: a long phrase gets all the time its syllables need.
+  const LOOK = 450, SYL = 190, LEAST = 700;
   // Settings → "In words" reading speed (a slider) scales the whole thing: the speed is how many times
   // faster than normal, 0.5× to 2×. Older saves used names, which still work.
   const SPEEDS = { slow: 1 / 1.5, normal: 1, fast: 1 / 0.7, faster: 2 };
@@ -73,7 +150,7 @@ const Read = (() => {
   };
   const factor = (speed) => 1 / speedOf(speed);
   const dur = (words, speed = (typeof cfg !== 'undefined' && cfg.readSpeed) || 1) =>
-    Math.round(factor(speed) * Math.min(3400, Math.max(1150, 700 + 50 * String(words || '').replace(/<[^>]+>/g, '').length)));
+    Math.round(factor(speed) * Math.max(LEAST, LOOK + SYL * syllables(words) + pauses(words)));
   // does any card on this phone have a written reading (not just the automatic one)?
   function hasReadings(all = typeof rdAll !== 'undefined' ? rdAll : {}, lists = typeof deck !== 'undefined' ? [deck, ahead] : []) {
     if (all && Object.values(all).some((l) => Array.isArray(l) && l.length)) return true;
@@ -222,5 +299,5 @@ const Read = (() => {
     show(-1);
     return { restart, stop: stopS, get step() { return i; }, get running() { return !!t; } };
   }
-  return { open, stop, toggle, linesFor, dur, speedOf, hasReadings, sample, SPEEDS, MIN, MAX, get on() { return !!box; } };
+  return { open, stop, toggle, linesFor, dur, syllables, speedOf, hasReadings, sample, SPEEDS, MIN, MAX, get on() { return !!box; } };
 })();

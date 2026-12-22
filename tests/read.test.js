@@ -13,18 +13,44 @@ function load(globals = {}) {
   return ctx.__Read;
 }
 
-test('normal speed keeps the original timing: short phrases get at least 1.15 s', () => {
+test('syllables: words, including ones that are not said the way they are spelled', () => {
   const R = load();
-  assert.equal(R.dur('is', 'normal'), 1150);
-  assert.equal(R.dur('X', 'normal'), 1150);
-  // 700 + 50 per character in between
-  const p = 'The density of X at s';   // 21 characters
-  assert.equal(R.dur(p, 'normal'), 700 + 50 * p.length);
+  const words = { is: 1, chance: 1, probability: 5, function: 2, value: 2, values: 2, square: 1, squared: 1, counted: 2, simple: 2, ranges: 2,
+    precisely: 3, statement: 2, element: 3, integers: 3, everywhere: 3, bijection: 3, isomorphism: 5, area: 3, real: 1, union: 2, CDF: 3, w: 3, x: 1 };
+  for (const [w, n] of Object.entries(words)) assert.equal(R.syllables(w), n, w);
 });
 
-test('long phrases are capped so a step never drags', () => {
+test('syllables: numbers and symbols count as they are said', () => {
   const R = load();
-  assert.equal(R.dur('x'.repeat(200), 'normal'), 3400);
+  const said = { '7': 2, '0': 2, '12': 1, '21': 3, '100': 3, '342': 7, '1,000': 3, '3.14': 4,
+    'x² ≤ 9': 6, 'f(x)': 3, 'f⁻¹(y)': 5, 'f<sup>−1</sup>(y)': 5, 'f<sub>X</sub>(s)': 4, '2<sup>n</sup>': 4, '|A|': 3, 'P(A | B)': 6, '(b − a)': 4, 'x<y and y>z': 11 };
+  // x² ≤ 9: "x squared is at most nine"; f(x): "f of x"; 342: "three hundred and forty-two"
+  for (const [p, n] of Object.entries(said)) assert.equal(R.syllables(p), n, p);
+});
+
+test('normal speed: a moment to look, then the time its syllables take', () => {
+  const R = load();
+  assert.equal(R.dur('X', 'normal'), 700);                                    // never quicker than this
+  assert.equal(R.dur('the number of elements in A', 'normal'), 450 + 190 * 9);
+});
+
+test('phrases as long on screen but with more to say get more time', () => {
+  const R = load();
+  assert.ok(R.dur('x² ≤ 9', 1) > R.dur('though', 1));
+  assert.ok(R.dur('any id in a city', 1) > R.dur('which stretched', 1));
+});
+
+test('commas and full stops add a breath', () => {
+  const R = load();
+  const p = 'B has happened', n = R.dur(p, 1);
+  assert.ok(R.dur(`${p},`, 1) > n);
+  assert.ok(R.dur(`${p}.`, 1) > R.dur(`${p},`, 1));
+});
+
+test('a long phrase gets all the time it needs, with no cut-off', () => {
+  const R = load();
+  const p = 'the probability that at least one of the events happens';
+  assert.equal(R.dur(`${p} ${p}`, 1), 450 + 190 * 2 * R.syllables(p));
 });
 
 test('each speed scales the time per phrase', () => {
@@ -46,19 +72,19 @@ test('slower settings always give more time, for short, medium and capped phrase
 
 test('an unknown or missing speed falls back to normal', () => {
   const R = load();
-  assert.equal(R.dur('is', 'warp'), 1150);
-  assert.equal(R.dur('is', undefined), 1150);
+  assert.equal(R.dur('is', 'warp'), 700);
+  assert.equal(R.dur('is', undefined), 700);
 });
 
 test('with no speed given, the saved setting (cfg.readSpeed) is used', () => {
-  assert.equal(load({ cfg: { readSpeed: 'slow' } }).dur('is'), 1725);
-  assert.equal(load({ cfg: { readSpeed: 'faster' } }).dur('is'), 575);
-  assert.equal(load({ cfg: {} }).dur('is'), 1150);
+  assert.equal(load({ cfg: { readSpeed: 'slow' } }).dur('is'), 1050);
+  assert.equal(load({ cfg: { readSpeed: 'faster' } }).dur('is'), 350);
+  assert.equal(load({ cfg: {} }).dur('is'), 700);
 });
 
-test('HTML tags in a phrase do not count towards its length', () => {
+test('HTML tags in a phrase are not read out', () => {
   const R = load();
-  assert.equal(R.dur('f<sub>X</sub>(s) is a density', 'normal'), R.dur('fX(s) is a density', 'normal'));
+  assert.equal(R.dur('the <b>density</b> of <i>X</i>', 'normal'), R.dur('the density of X', 'normal'));
 });
 
 test('the Settings slider covers exactly the speeds read.js allows, with normal in reach', () => {
@@ -97,8 +123,8 @@ test('speeds outside the slider are kept within it', () => {
   const R = load();
   assert.equal(R.dur('is', 9), R.dur('is', 2));
   assert.equal(R.dur('is', 0.1), R.dur('is', 0.5));
-  assert.equal(R.dur('is', 0), 1150);
-  assert.equal(R.dur('is', -3), 1150);
+  assert.equal(R.dur('is', 0), 700);
+  assert.equal(R.dur('is', -3), 700);
 });
 
 test('older saved speed names still mean the same as before', () => {
@@ -106,7 +132,7 @@ test('older saved speed names still mean the same as before', () => {
   assert.equal(R.speedOf('normal'), 1);
   assert.equal(R.speedOf('faster'), 2);
   assert.ok(Math.abs(R.speedOf('slow') - 1 / 1.5) < 1e-9);
-  assert.equal(load({ cfg: { readSpeed: 1.5 } }).dur('is'), Math.round(1150 / 1.5));
+  assert.equal(load({ cfg: { readSpeed: 1.5 } }).dur('is'), Math.round(700 / 1.5));
 });
 
 const line = { s: 'a', p: [['x', 'x'], [' = ', 'equals'], ['1', '1.']] };
