@@ -3446,7 +3446,7 @@ function answer(ease, dir, px, py) {
     const k = ankiDay(), d = appTime[k] || (appTime[k] = [0, 0]), ms = Math.min(60000, Date.now() - shownAt);
     d[0] += ms; d[1]++; h.time = [k, ms];
     const keys = Object.keys(appTime).sort(); if (keys.length > 800) delete appTime[keys[0]];
-    LS.set('appTime', appTime);
+    LS.set('appTime', appTime); Season.draw();
     if (typeof remindTick === 'function') remindTick();   // daily goal + reminder snapshot (remind.js)
   }
   if (!practice && combo > (records.bestCombo || 0)) { records.bestCombo = combo; LS.set('records', records); }
@@ -3759,7 +3759,7 @@ function undo() {
   if (h.suspend) return undoSuspend(h);
   queue = queue.filter((a) => a.uid !== h.uid);
   if (h.time && appTime[h.time[0]]) {   // an undone answer doesn't count towards the day
-    const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime);
+    const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime); Season.draw();
   }
   if (h.began != null) countNew(h.began, -1);
   if (h.mistake) dropMistake(h.card.id);
@@ -5129,6 +5129,7 @@ function openSheet(msg, cls) {
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
   $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
+  $('#sSeason').checked = cfg.seasons !== false;
   $('#sAhead').value = String(aheadN() + 1);
   renderMirrorUI();
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
@@ -5269,12 +5270,14 @@ function applyTheme(t) {
   SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
+  if (document.body) Season.draw();
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
   if (document.body && !$('#sheet').hidden) sumUI();
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
 $('#sWear').onchange = (e) => { cfg.wear = e.target.checked; saveCfg(); if (cur) render(); SFX.pick(e.target.checked); };
+$('#sSeason').onchange = (e) => { cfg.seasons = e.target.checked; saveCfg(); Season.draw(); SFX.pick(e.target.checked); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 // deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
@@ -5481,7 +5484,7 @@ async function loadSaved() {
   mistakes = (await IDB.get('mistakes')) || { day: '', cards: {} };
   const meta = (await IDB.get('meta')) || {};
   doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;
-  stats = LS.get('stats', {}); records = LS.get('records', {}); appTime = LS.get('appTime', {});
+  stats = LS.get('stats', {}); records = LS.get('records', {}); appTime = LS.get('appTime', {}); Season.draw();
   if (stats.day !== today()) { stats = { day: today(), reviewed: 0, best: 0, correct: 0 }; doneCount = 0; total = deck.length; }
 }
 async function exitDemo(fromSettings) {
