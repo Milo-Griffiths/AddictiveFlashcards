@@ -171,7 +171,7 @@ const Interact = (() => {
     el.__st = { k: 1, n, bar, say };
     bar.querySelector('.sp').onclick = (e) => { e.stopPropagation(); go(el, -1); };
     bar.querySelector('.sn').onclick = (e) => { e.stopPropagation(); go(el, 1); };
-    for (const b of bar.querySelectorAll('button')) b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    for (const b of bar.querySelectorAll('button')) b.addEventListener('pointerdown', (e) => { if (!b.closest('#stage')) e.stopPropagation(); });   // on the card, a swipe can start here
     draw(el);
   }
   function draw(el) {

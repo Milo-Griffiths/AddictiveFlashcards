@@ -1383,21 +1383,16 @@ function makeCard(c, isNext) {
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   const b = el.querySelector('.exb');
-  b.addEventListener('pointerdown', (e) => e.stopPropagation());
   b.addEventListener('click', (e) => { e.stopPropagation(); openExplain(c); });
   const kb = el.querySelector('.rdb');
-  kb.addEventListener('pointerdown', (e) => e.stopPropagation());
   kb.addEventListener('click', (e) => { e.stopPropagation(); Read.open(c, el.classList.contains('revealed')); });
   showReadBtn(el, c);
   const rb = el.querySelector('.rep');
-  rb.addEventListener('pointerdown', (e) => e.stopPropagation());
   rb.addEventListener('click', (e) => { e.stopPropagation(); openReport(c); });
   rb.classList.toggle('on', !!((c.reports && c.reports.length) || c.bad));
   const sb = el.querySelector('.sus');
-  sb.addEventListener('pointerdown', (e) => e.stopPropagation());
   sb.addEventListener('click', (e) => { e.stopPropagation(); if (c === cur) suspendCard(); });
   const eb = el.querySelector('.edt');
-  eb.addEventListener('pointerdown', (e) => e.stopPropagation());
   eb.addEventListener('click', (e) => { e.stopPropagation(); openEdit(c); });
   return el;
 }
@@ -3799,14 +3794,16 @@ stage.addEventListener('pointerdown', (e) => {
   if (!curEl || !$('#sheet').hidden || !$('#ex').hidden || !$('#topics').hidden || !$('#stats').hidden || !$('#report').hidden || !$('#edit').hidden || Zoom.isOpen) return;
   if (e.clientY > curEl.getBoundingClientRect().bottom) return;   // the strip under the card is the iPhone's home bar
   const body = curEl.querySelector('.body');
-  drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
+  const btn = e.target.closest('button');   // a swipe can start on a button too; a tap there is the button's own
+  drag = { btn, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
     body, img: curEl.classList.contains('revealed') ? e.target.closest('.body img') : null,
     gl: e.target.closest('.q .gl, .q [data-note]') || nearNote(curEl.querySelector('.q'), e) || (curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null),
     noteClosed: Interact.closedNote(e), samples: [[e.clientX, e.clientY, performance.now()]] };
   curEl.classList.remove('arrive');
   curEl.style.transition = 'none';
   // a finger on the card's haptic switch stays with it anyway; capturing it to the stage could stop the switch ticking
-  if (!e.target.classList.contains('hsw')) stage.setPointerCapture(e.pointerId);
+  // (and capturing a press on a button would take its click away, so that waits until it turns into a swipe)
+  if (!btn && !e.target.classList.contains('hsw')) stage.setPointerCapture(e.pointerId);
 });
 
 stage.addEventListener('pointermove', (e) => {
@@ -3820,6 +3817,7 @@ stage.addEventListener('pointermove', (e) => {
     const b = drag.body, vertical = Math.abs(dy) > Math.abs(dx);
     const canScroll = vertical && (dy < 0 ? hiddenBelow(b) > 2 : b.scrollTop > 0);   // only blank space left below: the swipe grades
     drag.mode = canScroll ? 'scroll' : 'drag';
+    if (drag.btn) { tapTick = 0; try { stage.setPointerCapture(e.pointerId); } catch {} }
   }
   if (drag.mode === 'scroll') { drag.body.scrollTop -= stepY; return; }
   if (drag.mode !== 'drag') return;
@@ -3856,6 +3854,7 @@ const endDrag = (e) => {
     return;
   }
   const d = drag; drag = null;
+  if (d.btn && d.mode) swipedAt = performance.now();
   const dx = d.x - d.x0, dy = d.y - d.y0, dist = Math.hypot(dx, dy);
   const s0 = d.samples[0], s1 = d.samples[d.samples.length - 1];
   const v = Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) / Math.max(1, s1[2] - s0[2]);
@@ -3868,6 +3867,7 @@ const endDrag = (e) => {
   };
   if (d.mode === 'scroll') return;
   if (!d.mode) { // tap
+    if (d.btn) return reset();
     if (performance.now() - d.t0 < 400) {
       if (d.gl) { reset(); return Interact.note(d.gl); }                     // an underlined part: show its note
       if (d.img) { reset(); return Zoom.open(d.img); }
@@ -3884,6 +3884,9 @@ const endDrag = (e) => {
 };
 stage.addEventListener('pointerup', endDrag);
 stage.addEventListener('pointercancel', endDrag);
+// a swipe that started on a button doesn't press it as well
+let swipedAt = -1e9;
+stage.addEventListener('click', (e) => { if (performance.now() - swipedAt < 80) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 function dirOf(dx, dy) {
   if (Math.hypot(dx, dy) < 24) return null;
@@ -3927,8 +3930,11 @@ addEventListener('keydown', (e) => {
 // Android has navigator.vibrate. The iPhone has no vibration API at all: the only haptic a web app can
 // get is the tick iOS plays when a native <input type=checkbox switch> flips. Up to iOS 26.4 a script
 // could flip a hidden one (#hap), but from iOS 26.5 Apple only plays it for a real finger on the switch.
-// So on the iPhone every button, and the card until it's revealed, also gets an invisible switch laid
-// over it (Hap below): the finger lands on the switch, iOS ticks, and the tap carries on to the button.
+// So on the iPhone the card, until it's revealed, gets an invisible switch laid over it (Hap below): the
+// finger lands on the switch, iOS ticks, and the tap carries on to the card.
+// Buttons can't have the switch itself on top: it keeps every touch that starts on it, so a list of buttons
+// won't scroll. They get an invisible <label> with the switch hidden inside. A label leaves touches alone, so
+// the list scrolls, and a real tap on it still flips the switch and ticks.
 // Swipes can't tick that way, so answers and milestones still lean on the older path, which iOS
 // versions that allow it (and iOS 27, where it's reported working again) still play.
 const hapEl = $('#hap');
@@ -3959,8 +3965,11 @@ const Hap = (() => {
   const SEL = 'button, #stage .card';
   function arm(el) {
     if (el.querySelector(':scope > .hsw')) return;
-    const s = document.createElement('input');
-    s.type = 'checkbox'; s.setAttribute('switch', ''); s.className = 'hsw'; s.tabIndex = -1; s.setAttribute('aria-hidden', 'true');
+    const sw = document.createElement('input');
+    sw.type = 'checkbox'; sw.setAttribute('switch', ''); sw.tabIndex = -1;
+    let s = sw;
+    if (el.matches('button')) { s = document.createElement('label'); s.appendChild(sw); }   // the card does its own scrolling (stage's pointermove)
+    s.className = 'hsw'; s.setAttribute('aria-hidden', 'true');
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
     el.appendChild(s);
   }
@@ -3972,6 +3981,9 @@ const Hap = (() => {
     }
   }).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('pointerdown', (e) => { if (e.target.classList && e.target.classList.contains('hsw')) tapTick = performance.now(); }, true);
+  document.addEventListener('pointercancel', () => { tapTick = 0; }, true);   // it became a scroll: no tick after all
+  // the label passes its tap on to the switch as a second click, which must not press the button again
+  for (const ev of ['click', 'input', 'change']) addEventListener(ev, (e) => { if (e.target.matches && e.target.matches('label.hsw > input')) e.stopImmediatePropagation(); }, true);
   const sync = () => document.body.classList.toggle('nohap', !cfg.haptics);
   scan(document.body); sync();
   return { sync };
