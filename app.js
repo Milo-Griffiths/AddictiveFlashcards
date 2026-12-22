@@ -51,11 +51,13 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: false, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
   LS.get('cfg', {})
 );
-if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
+if (!(cfg.v >= 2)) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
+// wear and tear used to be on by default and saved as on for everyone: turn it off once, then it's your choice
+if (cfg.v < 3) { cfg.wear = false; cfg.v = 3; }
 // streak milestone effects, the card's heat border and the streak-lost effects (Settings → Streak effects)
 const streakFx = () => cfg.streakFx !== false;
 // demo is never saved, so reopening the app always starts on your own deck
@@ -3281,7 +3283,7 @@ function answer(ease, dir, px, py) {
     const k = ankiDay(), d = appTime[k] || (appTime[k] = [0, 0]), ms = Math.min(60000, Date.now() - shownAt);
     d[0] += ms; d[1]++; h.time = [k, ms];
     const keys = Object.keys(appTime).sort(); if (keys.length > 800) delete appTime[keys[0]];
-    LS.set('appTime', appTime);
+    LS.set('appTime', appTime); Season.draw();
     if (typeof remindTick === 'function') remindTick();   // daily goal + reminder snapshot (remind.js)
   }
   if (!practice && combo > (records.bestCombo || 0)) { records.bestCombo = combo; LS.set('records', records); }
@@ -3594,7 +3596,7 @@ function undo() {
   if (h.suspend) return undoSuspend(h);
   queue = queue.filter((a) => a.uid !== h.uid);
   if (h.time && appTime[h.time[0]]) {   // an undone answer doesn't count towards the day
-    const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime);
+    const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime); Season.draw();
   }
   if (h.mistake) dropMistake(h.card.id);
   if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
@@ -4961,8 +4963,9 @@ $('#sTopicsFrom').onchange = (e) => { cfg.topicsFrom = e.target.value; saveCfg()
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
+  $('#sSeason').checked = cfg.seasons !== false;
   $('#sAhead').value = String(aheadN() + 1);
   renderMirrorUI();
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
@@ -5093,12 +5096,14 @@ function applyTheme(t) {
   SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
+  if (document.body) Season.draw();
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
   if (document.body && !$('#sheet').hidden) sumUI();
 }
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
 $('#sWear').onchange = (e) => { cfg.wear = e.target.checked; saveCfg(); if (cur) render(); SFX.pick(e.target.checked); };
+$('#sSeason').onchange = (e) => { cfg.seasons = e.target.checked; saveCfg(); Season.draw(); SFX.pick(e.target.checked); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
 // deck and daily numbers: saved as you change them, and the cards are fetched again when Settings closes
@@ -5288,7 +5293,7 @@ function startDemo() {
   if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
   cfg.demo = true; document.body.classList.add('demo'); syncDemoBtn();
   // a spread of histories, so the demo shows worn cards and Status's card names
-  deck = DEMO.map((c, i) => ({ topic: null, ex: null, reps: [30, 6, 14, 2, 18, 40][i % 6], lapses: [0, 1, 4, 0, 7, 0][i % 6], ivl: [45, 6, 9, 3, 2, 200][i % 6],
+  deck = DEMO.map((c, i) => ({ topic: null, ex: null, reps: [130, 30, 70, 2, 90, 160][i % 6], lapses: [0, 1, 4, 0, 7, 0][i % 6], ivl: [45, 6, 9, 3, 2, 200][i % 6],
     ...c, id: i + 1, deck: 'Demo', isNew: false, next: ['1m', '2d', '4d', '9d'] }));
   queue = []; history = []; cur = null; doneCount = 0; combo = 0; total = deck.length; online = false; showDone.shown = false;
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
@@ -5304,7 +5309,7 @@ async function loadSaved() {
   mistakes = (await IDB.get('mistakes')) || { day: '', cards: {} };
   const meta = (await IDB.get('meta')) || {};
   doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;
-  stats = LS.get('stats', {}); records = LS.get('records', {}); appTime = LS.get('appTime', {});
+  stats = LS.get('stats', {}); records = LS.get('records', {}); appTime = LS.get('appTime', {}); Season.draw();
   if (stats.day !== today()) { stats = { day: today(), reviewed: 0, best: 0, correct: 0 }; doneCount = 0; total = deck.length; }
 }
 async function exitDemo(fromSettings) {
