@@ -2,7 +2,10 @@
    makeCard sets <article class="card" data-wear="1|2|3"> from 25 / 60 / 120 reviews, and every theme shows it its
    own way (ambient.css): Cork notes fray, pick up pin holes and lose a corner, Paper creases and, much later, gets
    a coffee ring, LCD cracks... The marks stay in the card's margins and background, never on top of the words.
-   Off unless you turn it on in Settings → Look. Loaded before app.js; cfg is read only when called. */
+   Off unless you turn it on in Settings → Look. Loaded before app.js; cfg is read only when called.
+
+   Card birthdays: on the day a card turns one year old it carries a tiny cake and how many times you've seen it.
+   A card's id is the moment it was made, so this needs nothing from Anki. */
 const Ambient = (() => {
   const LEVELS = [25, 60, 120];
   let forced = null;   // previews and tests: Ambient.force(3)
@@ -25,5 +28,11 @@ const Ambient = (() => {
     set('--f2a', `${(a2 + (r() < 0.5 ? 180 : 0)).toFixed(1)}deg`); set('--f2p', `${(22 + r() * 56).toFixed(1)}%`);
     set('--fnx', `${Math.round(r() * 300)}px`); set('--fny', `${Math.round(r() * 300)}px`);
   };
-  return { wearOf, levelOf, force, folds, LEVELS };
+  // how many times you've seen this card if it turns one today (Anki's day, from 4am), otherwise 0
+  const birthday = (c) => {
+    const [y, m, d] = ankiDay(+c.id).split('-').map(Number);
+    const on = new Date(y + 1, m - 1, d, 12).toLocaleDateString('en-CA');   // made on 29 February: 1 March
+    return on === ankiDay() ? c.reps || 0 : 0;
+  };
+  return { birthday, wearOf, levelOf, force, folds, LEVELS };
 })();

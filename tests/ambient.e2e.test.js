@@ -75,6 +75,31 @@ test('wear and tear, Status card names', { skip: !chromium && 'Playwright is not
     assert.equal(lv, '3');
   });
 
+  await t.test('a card carries its birthday mark on the day it turns one, clear of the words in every theme', async () => {
+    const r = await page.evaluate(() => {
+      const now = Date.now; const at = (s) => new Date(s).getTime(), on = (today, made, reps = 7) => { Date.now = () => at(today); try { return Ambient.birthday({ id: at(made), reps }); } finally { Date.now = now; } };
+      return [on('2026-12-22T12:00', '2025-12-22T09:00'), on('2026-12-23T03:00', '2025-12-22T09:00'), on('2026-12-22T12:00', '2025-12-23T02:00'),
+        on('2026-12-23T05:00', '2025-12-22T09:00'), on('2026-12-21T12:00', '2025-12-22T09:00'), on('2026-12-22T12:00', '2024-12-22T09:00'),
+        on('2026-12-22T12:00', '2026-12-22T09:00'), on('2025-03-01T12:00', '2024-02-29T09:00'), on('2026-12-22T12:00', '2025-12-22T09:00', 0), Ambient.birthday({ id: 3, reps: 5 })];
+    });
+    assert.deepEqual(r, [7, 7, 7, 0, 0, 0, 0, 7, 0, 0]);       // the day runs from 4am, as Anki's does
+    for (const theme of THEMES) {
+      const bad = await page.evaluate(async (theme) => {
+        const d = new Date(); d.setFullYear(d.getFullYear() - 1);
+        Object.assign(cur, { id: +d, reps: 1234, q: 'A long question that fills the card from edge to edge. '.repeat(9) });
+        applyTheme(theme); render(); await document.fonts.ready; fit(curEl);
+        const m = curEl.querySelector('.bday'), b = m.getBoundingClientRect(), c = curEl.getBoundingClientRect(), g = document.createRange(), out = [];
+        if (m.textContent !== 'seen 1234×' || getComputedStyle(m).pointerEvents !== 'none') out.push('mark');
+        if (b.left < c.left || b.right > c.right) out.push('off the card');
+        g.selectNodeContents(curEl.querySelector('.q'));
+        const box = curEl.querySelector('.body').getBoundingClientRect();
+        for (const t of g.getClientRects()) if (t.top < b.bottom - 1 && t.bottom > b.top && t.right > b.left && t.bottom > box.top) { out.push(`over the words (${Math.round(b.bottom - t.top)}px)`); break; }
+        return out;
+      }, theme);
+      assert.deepEqual(bad, [], theme);
+    }
+  });
+
   await t.test('Status names cards by how they have gone', async () => {
     const kinds = await page.evaluate(() => {
       applyTheme('status');

@@ -91,3 +91,16 @@ html[data-theme=status] .card:not(.next):is([data-quest=boss], [data-quest=elite
 }
 html[data-theme=status] .card[data-quest=boss]::before { letter-spacing: .36em; padding: 4px 24px; }
 html[data-theme=status] .card[data-quest=easy]::before { border-style: dashed; }
+
+/* --------------------------------------------------------------------------
+   CARD BIRTHDAYS: a tiny cake and "seen 37×" in the card's top right corner on
+   the day it turns one (ambient.js), in the padding above the words.
+   -------------------------------------------------------------------------- */
+.bday { --cake: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c1.3 1.3 1.5 2.2 0 3.2C6.5 2.2 6.7 1.3 8 0zM7.4 4h1.2v3H12a2 2 0 0 1 2 2v1.2c-1.5 1.2-2.5 1.2-4 0-1.5 1.2-2.5 1.2-4 0-1.5 1.2-2.5 1.2-4 0V9a2 2 0 0 1 2-2h3.4zM2 12c1.3.6 2.7.5 4-.4 1.3.9 2.7.9 4 0 1.3.9 2.7 1 4 .4v3H2z'/%3E%3C/svg%3E"); position: absolute; top: 18px; right: 20px; z-index: 1; pointer-events: none;
+  display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.2; white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bday::before { content: ""; width: 13px; height: 13px; background: var(--accent); -webkit-mask: var(--cake) center / contain no-repeat; mask: var(--cake) center / contain no-repeat; }
+html[data-theme=print] .bday { color: #111; font-weight: 700; }
+html[data-theme=letterpress] .bday { top: 24px; right: 26px; }
+html[data-theme=status] .bday { top: 46px; right: 16px; }   /* under the window's title */
+html[data-theme=lcd] .bday { --cake: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M7 0h2v2H7zM7 3h2v3h5v4h-2v2h-2v-2H6v2H4v-2H2V6h5zM2 13h12v3H2z'/%3E%3C/svg%3E"); font-family: "Silkscreen", monospace; font-size: 11px; }
+html[data-theme=lcd] .bday::before { width: 16px; height: 16px; }

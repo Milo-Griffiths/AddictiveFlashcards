@@ -77,7 +77,7 @@ saveCfg();
 
 /* ---------- state ---------- */
 let deck = [];        // remaining cards (cards answered "again" are re-inserted)
-let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t}, or suspends: {uid, cardId, suspend: true, t}
+let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t, days: how long until it's next due}, or suspends: {uid, cardId, suspend: true, t}
 let tagQueue = [];    // flags waiting to be pushed as note tags: {note, on, tag} (no tag = bad explanation)
 // Cards for the coming days, downloaded ahead so you can study for a week (or up to 4, Settings → Your cards)
 // without reaching Anki.
@@ -1366,7 +1366,8 @@ function makeCard(c, isNext) {
   const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
   el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
   const worn = Ambient.wearOf(c); if (worn) { el.dataset.wear = worn; Ambient.folds(el, c.id); }   // the more you've reviewed it, the more worn it looks
-  el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="lbl"></div>
+  const seen = Ambient.birthday(c);
+  el.innerHTML = `<div class="wr" aria-hidden="true"></div><div class="lbl"></div>${seen ? `<div class="bday" role="img" aria-label="One year old today, seen ${seen} time${seen === 1 ? '' : 's'}">seen ${seen}×</div>` : ''}
     <div class="body"><div class="q"></div><div class="a"></div></div>
     <div class="exr"><button class="exb" type="button" hidden>Explain</button><button class="exb rdb" type="button" hidden>In words</button></div>
     <div class="foot"><span class="tag"></span><span class="iv"></span><button class="edt" type="button" aria-label="Edit this card" hidden>
@@ -3389,7 +3390,7 @@ function answer(ease, dir, px, py) {
   const held = mirrorOn() && !practice ? queue.filter((a) => a.cardId === card.id && !a.suspend).map(({ ease, t, ms }) => ({ ease, t, ms })) : [];
   const mirrorNext = mirrorOn() && !practice ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
   if (!cfg.demo && !practice && !card.repeat && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
-  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}) });
+  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}), ...(card.next ? { days: labelDays(card.next[ease - 1]) } : {}) });
   const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
   closeExplain(true); Interact.hideNote();
 
