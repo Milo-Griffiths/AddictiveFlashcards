@@ -17,6 +17,10 @@ It reads your due cards from Anki desktop through the **AnkiConnect** add-on and
 | Swipe ↓ | Hard |
 | ↶ (top right) | Undo the last answer(s), up to ~12 s after each swipe |
 
+**Warm-up.** Each session (the first cards after an hour or more away) opens with up to three cards you know well, marked *Warm-up*, then carries on in the usual order. They're picked from the cards already due today: ones with an interval of 3 weeks or more and at most one miss first, then ones with a week or more and none. So you never get extra cards, and the daily limits and Anki's schedule stay as they are. If none of today's cards are that well known, there's no warm-up.
+
+**Echo cards.** A card you miss normally comes back in the same session through Anki's learning steps, and getting it right then is enough. If the steps won't bring it back before the session ends (a long step, or a deck with none), it's shown once more after your last card, marked *Echo*, so you finish on a right answer. Miss it again and it stays until you get it. An echo is only practice: it isn't sent to Anki or counted in your reviews, and the card still comes back when Anki says.
+
 On a computer you can use the keyboard: **Space** flips, **arrow keys** grade, **Z** or **Backspace** undoes, and **E** opens the explanation.
 
 As you drag, the card shows the grade and the next interval Anki would give it. A streak of correct answers builds a combo (×N) with bigger particle bursts. Every 5 in a row is a milestone with its own effect and sound, each grander than the last: ×5 a comet, ×10 fireworks, ×15 lightning, ×20 a supernova, ×25 a galaxy bigger than the screen (stars fall in from far off, the arms turn, and in most themes a second galaxy collides with it), ×30 an aurora, ×35 a wall of fire, ×40 a thunderstorm, ×45 a meteor storm, and ×50 the legendary rainbow finale (the card's border turns rainbow from then on). Past 50 the cycle starts again, stronger each lap. Losing a streak hurts in step with it: under 5 the combo just drops off the header. From 5 the number cracks in two, from 10 it shatters like glass, from 20 a black hole swallows it, from 35 it burns to ash, and at 50 or more the screen cracks, the colour drains away and the number glitches apart ("Legend fallen"). After a big loss, the explanation waits for the animation to finish before opening.
@@ -151,7 +155,7 @@ Settings is a short list of groups. Each shows one line saying how it's set; tap
 | **Cards each day** | **New cards a day** and **Most reviews a day**: upper limits for the day. With Anki, its own daily limits from your deck options also apply; on the phone these are the limits. **Mix topics in new cards** deals new cards round-robin across topics. |
 | **Explanations** | **Show the explanation by itself** after Hard or Again (default), after Again only, or never. **Not if I already read it for that card** (on by default). The **"In words" reading speed** slider shows once one of your cards has a written reading. Each piece is timed by the syllables it takes to say, symbols and numbers included. |
 | **Look** | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
-| **Sound and vibration** | Sound (on iPhone it follows the silent switch), Vibration and how strong (needs Android, or iOS 18+), and **Celebrate streaks** (the milestone effects). |
+| **Sound and vibration** | Sound (on iPhone it follows the silent switch), Vibration and how strong (needs Android, or iOS 18+), and **Celebrate streaks and comebacks** (the milestone effects, and a small one-time flourish when you get right a card you've missed 3 or more times, after 4 or more days away). |
 | **Daily goal and reminders** | Daily goal: finish today's cards (default), or a number of reviews. Reaching a number gets a small celebration, and reminders say how far off it you are. **Remind me at / And again at**: when the daily reminder comes (see below). |
 
 ## Daily reminders
@@ -213,19 +217,38 @@ Numbered proof lines on a card (`1 Assume p`, `2 Assume ¬p`, `3 ⊥ by ¬ elimi
   - **Hardest:** the cards you've been missing, worst first. Each studied card is scored from its last 12 answers in Anki's review log. Recent answers count most (each older one counts ×0.75), Hard counts as 0.6 of an Again, answers while first learning a card count half, and a card needs several misses to rank high. Cards with no recent misses are left out, and each card shows why it was picked (e.g. "missed 5 of last 6"). The ranking is saved, so this also works offline using the cards already on the device. Since practice isn't sent to Anki, practising a card doesn't lower its score. Answering it well in a real review does.
 - **Today's mistakes:** every card you press Again on today (in reviews or practice) is saved on the phone. Once you're caught up, **Replay today's mistakes · N** appears on the "All caught up" screen, and the same button is in the **Practice** tab. It replays them shuffled, as practice, so nothing is sent to Anki. Undoing an Again takes the card back off the list, and the list empties when Anki's day rolls over at 4am.
 
+## Small touches
+
+- **First try:** a new card you get right (Good or Easy) the very first time you see it carries a tiny *1st* in its footer the next time it comes up, that once. Again or Hard first doesn't earn it, and undoing the answer takes it back.
+- **Unstuck nudge:** after 30 seconds on a card without revealing it, the key words in its question glow faintly, as a reminder that tapping one opens a hint. Opening one, or revealing the card, stops it. Cards with no key word in the question don't change.
+
+Both are kept on the phone and work with no connection (`touches.js`, `touches.css`).
+
 ## Stats and learn-by dates
 
 Tap the **chart icon** at the top (or *See your stats* on the "All caught up" screen). Everything comes from Anki's own review log, so reviews you do in Anki desktop count too. The last result is kept on the device, so the page opens instantly and still works offline (it says how old it is).
 
+The page has three tabs and always opens on **Now**.
+
+**Now**
+
 - **Today:** cards reviewed and the share you got right, your day streak (it glows once you've reviewed today), and what's due today and tomorrow.
+- **Lectures to practise:** up to three weak lectures, counting only ones you've mostly started. Tap one to start a random practice round of just its cards.
+- **Cards you keep missing:** the cards you've pressed Again on most (3+ times): the top three, with the rest behind **Show all**. Tap one to see it with its explanation.
+- **Coming up:** reviews due over the next 7 or 30 days, what tomorrow is made up of, and the busiest day of the 30.
+
+**Topics**
+
+- **Topics:** for each `Topic::` tag, a bar of *known* (next review in 3+ weeks), *learning* and *new*, with the share known, seen, and recalled in the last 30 days. Tap a topic to open it: the card counts, its learn-by date and its lectures. One is open at a time, and it's remembered.
+- **Lectures:** inside each topic, how well you know each lecture (from the `Lecture::` tags): the same bar, % known, % recalled in the last 30 days, and how many of its cards you're struggling with (missed 3+ times). A lecture you've seen less than half of shows *"3 of 40 seen"* instead. Tap a lecture to practise just its cards.
+- **Learn-by dates:** open a topic to set the date you want to have learned it by. Its new cards are spread evenly over the days until then (the date itself is left for review), so you've seen every one by that day: e.g. 140 new cards and 14 days left is 10 a day. They come first each day, in the order they were added, and count towards your daily new-card limit. Turn on **Weakest lecture first** (under the topics, once one has a date) to deal them from the lecture you know least instead: each lecture's mastery is roughly the average chance you'd recall one of its cards today (FSRS retrievability, with unseen cards counting as 0), so a lecture you've barely started comes before one you mostly know, and untouched lectures follow in course order. Each topic then shows the order when it's open, e.g. *"Weakest first: L7 Pointers (4% known), then L8 Structs, L9 Memory and 3 more"*. It updates on every sync. The topic's row shows its date, opening it shows its daily share, and the top of the Topics list adds every goal together: if they need more than your daily limit, it says so and gives the earliest date that would keep you at your limit. The date box also says how long the topic would take at your usual limit, to help pick a date. Exam dates set before this update became learn-by dates on the same day. Today's cards update when you close the page.
+
+**History**
+
 - **Activity:** a 26-week heatmap and the last 30 days as bars. Tap any day for its count, time and recall. Time studied today, this week and in total. AnkiConnect logs 0 seconds for answers sent from the app, so the app times its own answers (capped at 60 s, like Anki). Older app answers count as about 10 s each.
-- **Topics:** for each `Topic::` tag, a bar of *known* (next review in 3+ weeks), *learning* and *new*, plus how many reviews you got right in the last 30 days.
-- **Learn-by dates:** tap a topic to set the date you want to have learned it by. Its new cards are spread evenly over the days until then (the date itself is left for review), so you've seen every one by that day: e.g. 140 new cards and 14 days left is 10 a day. They come first each day, in the order they were added, and count towards your daily new-card limit. Turn on **Weakest lecture first** (under the topics) to deal them from the lecture you know least instead: each lecture's mastery is roughly the average chance you'd recall one of its cards today (FSRS retrievability, with unseen cards counting as 0), so a lecture you've barely started comes before one you mostly know, and untouched lectures follow in course order. Each topic's row then shows the order, e.g. *"Weakest first: L7 Pointers (4% known), then L8 Structs, L9 Memory and 3 more"*. It updates on every sync. The topic's row shows its daily share, and the top of the Topics list adds every goal together: if they need more than your daily limit, it says so and gives the earliest date that would keep you at your limit. The date box also says how long the topic would take at your usual limit, to help pick a date. Exam dates set before this update became learn-by dates on the same day. Today's cards update when you close the page.
-- **Lectures:** how well you know each lecture (from the `Lecture::` tags), grouped by topic: the known / learning / new bar, % known, % recalled in the last 30 days, and how many of its cards you're struggling with (missed 3+ times). A lecture you've seen less than half of shows *"3 of 40 seen"* instead. **Needs work** at the top picks out up to three weak lectures, counting only ones you've mostly started. Tap a lecture to start a random practice round of just its cards. Open topics are remembered.
-- **Coming up:** reviews due over the next 7 or 30 days, with the busiest day.
-- **Struggling cards:** the cards you've pressed Again on most (3+ times). Tap one to see it with its explanation.
+- **Term in review:** five cards to swipe through for each term: total reviews, longest streak, hardest lecture (lowest recall, at least 10 reviews), most improved topic (recall in the second half of its reviews against the first) and all four together. Once a term ends, a button for it shows on the "All caught up" screen for three weeks, until you open it. Stats lists every term, with the current one as "so far". Terms follow the University of Bristol's dates (`yearTerms` in `recap.js`). The numbers are saved on the phone, so it works offline.
 - **How you grade:** how often you pressed Again, Hard, Good and Easy in the last 30 days, with a tip if the mix looks off.
-- **Records and goals:** best combo, longest streak, best day and all-time reviews, plus goals for reviews, day streak and combo. A small fanfare plays the first time you reach a new goal.
+- **Records and goals:** all-time reviews, longest streak and best combo, each with the next goal to reach, and your best day. A small fanfare plays the first time you reach a new goal.
 
 ## Explanations (optional)
 
@@ -243,6 +266,8 @@ Each card can have a short explanation that appears behind an **Explain** button
 You can find a note's ID in Anki's browser: select a card and open **Card Info** (Ctrl+Shift+I, or Cmd+Shift+I on a Mac). AnkiConnect's `findNotes` action also returns them. To store the file, put it in your profile's `collection.media` folder (Tools → *Check Media* → *View Files* opens it), or send it with AnkiConnect's `storeMediaFile` action. The app picks it up on its next full sync.
 
 **Bad explanation?** At the bottom of the explanation sheet, this tags the note `FlowCards::BadExplanation` in Anki, so you can find ones to rewrite with the search `tag:FlowCards::BadExplanation`. Tap again to remove the flag.
+
+**Mirror cards.** A few definition cards you know well come back later the same day the other way round: you see the answer and name the term (*"In Haskell, what is a functor?"* becomes *"In Haskell, what's the term for this?"*). They're made on the phone from the card's own text, so there's nothing to write and they work offline. Only questions that plainly ask what one named thing is (*What is…*, *Define…*, *What does … mean / do / stand for?*) and whose answer describes it without giving the name away are used. It's a bonus on a day you've already reviewed the card: the grade is never sent to Anki, isn't counted in your stats and can't end a streak. At most 5 a day, only cards with an interval of a week or more, and the same card at most once every three weeks. Turn it off in Settings → Cards each day.
 
 **Suspend a card.** Once a card is flipped, a faint pause button sits beside the report flag (or press `@`, like in Anki). Tapping it takes the card out of today's reviews and the week ahead, and suspends it in Anki on the next sync, using AnkiConnect's `suspend` action. Like answers, it's held back for 12 seconds first, so Undo brings the card straight back. Suspends made offline are sent with your answers. Unsuspend it from Anki's browser (`is:suspended`).
 

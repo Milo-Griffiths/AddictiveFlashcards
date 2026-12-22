@@ -120,6 +120,7 @@ test('studying weeks away from Anki', { skip: !chromium && 'Playwright is not in
     await run(page);
     const r = await page.evaluate(() => {
       online = false;
+      warm = { left: 0, at: Date.now() };   // no warm-up: this test picks the card to answer
       const gaps = {
         firstGood: offlineGap({ next: ['10m', '2d', '5d', '9d'], phase: 'review', ivl: 3 }, 3),
         graduated: offlineGap({ next: null, phase: 'learn', ints: [1, 4] }, 3),

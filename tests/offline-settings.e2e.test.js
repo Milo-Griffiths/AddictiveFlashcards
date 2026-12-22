@@ -182,7 +182,7 @@ test('settings with Anki out of reach', { skip: !chromium && 'Playwright is not 
       const mix = async (on) => { await page.evaluate(() => { openSheet(); openGroup('gDaily'); }); await page.setChecked('#sMix', on); await page.click('#sClose'); };
       await mix(true); await check(6, 10, 'mixed');
       // two new cards studied: they count towards today's number, unsent or not
-      const nid = await page.evaluate(() => { const l = []; for (let i = 0; i < 2; i++) { const c = deck.find((x) => x.isNew); deck.splice(deck.indexOf(c), 1); deck.unshift(c); cur = null; render(true); l.push(cur.id); answer(4, 'up', 0, 0); } return l; });
+      const nid = await page.evaluate(() => { warm = { left: 0, at: Date.now() }; const l = []; for (let i = 0; i < 2; i++) { const c = deck.find((x) => x.isNew); deck.splice(deck.indexOf(c), 1); deck.unshift(c); cur = null; render(true); l.push(cur.id); answer(4, 'up', 0, 0); } return l; });
       await setNew(page, 9);
       await page.waitForFunction(() => deck.filter((c) => c.isNew).length === 7, null, { timeout: 3000 });
       // saved on the phone: still so after the app is closed and opened

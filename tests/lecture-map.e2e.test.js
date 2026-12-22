@@ -121,6 +121,50 @@ test('lecture map', { skip: !chromium && 'Playwright is not installed' }, async 
     assert.deepEqual((await tiles(page)).map((r) => r.slice(0, 2)), [['C::01_Intro', '5/5'], ['Maths::01_Logic', '2/4'], ['Maths::02_Sets', '0/3']]);
   });
 
+  await t.test('a lecture gets its seal once every card has matured, and keeps it when one is missed later', async () => {
+    const { page, errors } = await fresh();
+    const sealed = () => page.$$eval('.lmt', (l) => l.filter((b) => b.querySelector('.lms') && /mastered/.test(b.getAttribute('aria-label'))).map((b) => b.dataset.lec));
+    const redraw = async () => { await page.evaluate(async () => { await LecMap.open(); }); return sealed(); };
+    // a change to the first `n` cards of a lecture, straight in the phone's store
+    const change = (lec, o, n = 99, log) => page.evaluate(async ([lec, o, n, log]) => {
+      const col = Local.store.col(), at = Date.now() - 200 * 864e5;
+      for (const id of (await Local.call('findCards', { query: `tag:Lecture::${lec}` })).slice(0, n)) {
+        Object.assign(col.cards.get(id), o);
+        if (log) col.revlog.set(id, [{ id: at + id, cid: id, usn: 0, ease: 3, ivl: log, lastIvl: 9, factor: 0, time: 5000, type: 1 }]);
+      }
+    }, [lec, o, n, log]);
+    await openMap(page);
+    assert.deepEqual(await redraw(), []);                      // 5 of 5 learned, but on short gaps
+    await change('C::01_Intro', { ivl: 21 }, 4);
+    assert.deepEqual(await redraw(), []);                      // one card still short
+    await change('C::01_Intro', { ivl: 21 });
+    assert.deepEqual(await redraw(), ['C::01_Intro']);
+    await change('C::01_Intro', { ivl: 2, lapses: 1 }, 1, 20);
+    assert.deepEqual(await redraw(), []);                      // lapsed, and never got as far as 21 days
+    await change('C::01_Intro', { ivl: 2, lapses: 1 }, 1, 40);
+    assert.deepEqual(await redraw(), ['C::01_Intro']);         // lapsed after it had matured
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('the seal shows with Anki out of reach, and an answer still on the phone can earn it', async () => {
+    const { page, errors } = await fresh();
+    await asAnki(page);
+    const r = await page.evaluate(async () => {
+      const ids = await Local.call('findCards', { query: 'tag:Lecture::Maths::02_Sets' });
+      await LecMap.save(); window.__down = true; online = false;
+      const sealed = async () => { await LecMap.open(); return LecMap.rows().filter((r) => r.sealed).map((r) => r.k); };
+      const out = [];
+      for (const [i, id] of ids.entries()) {
+        cur = { ...deck[0], id, next: ['1m', '10m', '25d', '2mo'], repeat: false }; deck.unshift(cur); render();
+        answer(i ? 4 : 3, 'right'); out.push(await sealed());
+      }
+      undo(); out.push(await sealed());
+      return out;
+    });
+    assert.deepEqual(r, [[], [], ['Maths::02_Sets'], []]);
+    assert.deepEqual(errors, []);
+  });
+
   await t.test('words on tiles are readable in every theme, and nothing is cut off on a small phone', async () => {
     const { page } = await fresh();
     await openMap(page);
@@ -141,6 +185,14 @@ test('lecture map', { skip: !chromium && 'Playwright is not installed' }, async 
         const nm = el.querySelector('.lmn'), was = nm.textContent; nm.textContent = 'Adders and Subtractors in Verilog';   // a long name stops after two lines
         if (nm.offsetHeight > 2.2 * parseFloat(getComputedStyle(nm).lineHeight)) out.push(`${th} long name runs past two lines`);
         nm.textContent = was;
+        // a sealed tile with a lot of misses and a long name: the seal covers none of its words
+        el.classList.add('sealed'); el.insertAdjacentHTML('beforeend', '<span class="lms"></span>');
+        const seal = el.querySelector('.lms'), miss = el.querySelector('.lmm'), had = miss.textContent, sr = seal.getBoundingClientRect(), rg = document.createRange();
+        miss.textContent = '14 missed'; nm.textContent = 'Adders and Subtractors'; rg.selectNodeContents(miss);
+        for (const m of rg.getClientRects()) if (m.right > sr.left) out.push(`${th} seal covers the misses`);
+        if (nm.getBoundingClientRect().bottom > sr.top + 1) out.push(`${th} seal covers the name`);
+        if (miss.getBoundingClientRect().top < nm.getBoundingClientRect().bottom - 1 || el.scrollHeight > el.clientHeight) out.push(`${th} sealed tile overflows`);
+        seal.remove(); el.classList.remove('sealed'); miss.textContent = had; nm.textContent = was;
         const p = $('#topics .panel'); if (p.scrollWidth > p.clientWidth) out.push(`${th} sheet overflows`);
         for (const x of document.querySelectorAll('.lmh, .lmm, #tabs button')) if (x.scrollWidth > x.clientWidth + 1) out.push(`${th} ${x.className || x.textContent} cut off`);
       }
