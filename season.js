@@ -119,6 +119,7 @@ const Season = (() => {
 
   // Called after each answer and undo, on a theme change and when the screen changes size. Redraws only when it would look different.
   function draw() {
+    if (typeof appTime === 'undefined') return;   // a resize while the page is still loading: app.js draws once it's in
     const box = document.getElementById('season'); if (!box) return;
     const n = total(), theme = document.documentElement.dataset.theme || 'classic';
     if (cfg.seasons === false || n < STEPS[0]) { if (box.firstChild) box.textContent = ''; drawn = ''; return; }

@@ -1,0 +1,103 @@
+/* ==========================================================================
+   Comeback cards (comeback.js): a small slip on the bottom edge of the card.
+   The old misses (.ms svg) are made good one by one, then the sign-off (.hit)
+   and the word come in. It takes no taps and sits under the toast.
+   ========================================================================== */
+#comeback {
+  --miss: var(--again); --done: var(--accent); --sign: var(--accent); --step: 80ms; --t: calc(260ms + var(--n) * var(--step));
+  position: fixed; left: 50%; bottom: calc(var(--safe-b) + 6px); z-index: 32; translate: -50% 0; pointer-events: none;
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; white-space: nowrap;
+  background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 99px;
+  font-size: 15px; line-height: 1; animation: cb-in .26s cubic-bezier(.2,1.2,.4,1) backwards; transition: opacity .16s;
+}
+#comeback.bye { opacity: 0; }
+#comeback .ms { display: flex; gap: 2px; position: relative; }
+#comeback svg { display: block; flex: none; width: 13px; height: 13px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#comeback .ms svg { color: var(--miss); animation: cb-made .2s calc(220ms + var(--i) * var(--step)) ease-out both; }
+#comeback .hit { color: var(--sign); }
+#comeback svg.hit { width: 21px; height: 21px; stroke-width: 2.4; }
+#comeback .hit .d { stroke-dasharray: 1 1; animation: cb-draw .22s var(--t) ease-out backwards; }
+#comeback .hit .d + .d { animation-delay: calc(var(--t) + 130ms); }
+#comeback .hit .f { fill: currentColor; stroke: none; transform-origin: 50% 50%; transform-box: view-box; animation: cb-pop .3s var(--t) cubic-bezier(.2,1.6,.4,1) backwards; }
+#comeback b { font-weight: 600; animation: cb-word .22s calc(var(--t) + 80ms) ease-out backwards; }
+@keyframes cb-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes cb-made { from { color: var(--miss); opacity: .9; } 50% { scale: 1.25; } to { color: var(--done); opacity: var(--faint, 1); } }
+@keyframes cb-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes cb-pop { from { scale: 0; opacity: 0; } }
+@keyframes cb-word { from { opacity: 0; translate: -5px 0; } }
+@keyframes cb-rule { from { scale: 0 1; } }
+/* a stroke through the row of misses, for the themes that cross them out */
+html:is([data-theme=paper], [data-theme=print], [data-theme=chalk], [data-theme=cork]) #comeback { --done: var(--miss); --faint: .5; }
+html:is([data-theme=paper], [data-theme=print], [data-theme=chalk], [data-theme=cork]) #comeback .ms::after {
+  content: ""; position: absolute; left: -3px; right: -3px; top: calc(50% - 1px); height: 2px; border-radius: 2px; background: var(--sign);
+  transform-origin: 0 50%; animation: cb-rule calc(var(--n) * var(--step)) 240ms linear backwards; }
+html:is([data-theme=paper], [data-theme=print], [data-theme=chalk], [data-theme=cork]) #comeback .ms svg { animation-name: cb-fade; }
+@keyframes cb-fade { from { opacity: 1; } to { opacity: var(--faint); } }
+
+/* Classic: red dots turn gold, then a glint */
+html:not([data-theme]) #comeback .ms svg, html[data-theme=classic] #comeback .ms svg { fill: currentColor; stroke: none; }
+html:not([data-theme]) #comeback .hit, html[data-theme=classic] #comeback .hit { filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), .7)); }
+/* Paper: pencil crosses ruled out in pen, on a strip of the same card */
+html[data-theme=paper] #comeback { --miss: #6b6557; --sign: #2f5d9a; background: var(--card); border: 0; border-radius: 1px; box-shadow: var(--paper-sh); rotate: -1deg; }
+html[data-theme=paper] #comeback b { font: 700 21px/1 "Caveat", cursive; color: var(--sign); }
+/* Print: a proof correction in red */
+html[data-theme=print] #comeback { --miss: #111; --sign: var(--accent); background: var(--card); border: 2px solid #111; border-radius: 0; }
+html[data-theme=print] #comeback svg { stroke-linecap: butt; stroke-linejoin: miter; stroke-width: 2.6; }
+html[data-theme=print] #comeback svg.hit { stroke-width: 4; }
+html[data-theme=print] #comeback .ms::after { height: 3px; top: calc(50% - 1.5px); border-radius: 0; }
+html[data-theme=print] #comeback b { font-weight: 900; font-stretch: 112%; text-transform: uppercase; font-size: 14px; }
+/* Terminal: failed runs, then [ok] and the word typed out */
+html[data-theme=terminal] #comeback { --done: var(--dim); --sign: var(--good); background: var(--bg); border-radius: 0; font-size: 14px; animation-timing-function: steps(2, end); }
+html[data-theme=terminal] #comeback .ms { gap: 0; }
+html[data-theme=terminal] #comeback .ms svg { width: 11px; animation-duration: 1ms; }
+html[data-theme=terminal] #comeback text { font: 600 14px "IBM Plex Mono", monospace; fill: currentColor; stroke: none; text-anchor: middle; }
+html[data-theme=terminal] #comeback .hit { font-style: normal; font-weight: 700; animation: cb-word 1ms var(--t) backwards; }
+html[data-theme=terminal] #comeback b { font-weight: 500; color: var(--accent); animation: cb-type .36s calc(var(--t) + 80ms) steps(9, end) backwards; }
+@keyframes cb-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+/* Graphite: pencil strokes lighten, one thin ring */
+html[data-theme=graphite] #comeback { --miss: var(--dim); --done: var(--text); --sign: var(--good); }
+html[data-theme=graphite] #comeback svg { stroke-width: 1.4; }
+html[data-theme=graphite] #comeback svg.hit { stroke-width: 1.6; }
+html[data-theme=graphite] #comeback .ms { gap: 0; }
+html[data-theme=graphite] #comeback b { font-weight: 500; }
+/* Chalk: crossed out on a clean patch of board */
+html[data-theme=chalk] #comeback { --sign: var(--accent); background: var(--dust), #2a4538; border: 0; border-radius: 8px 12px 9px 13px; box-shadow: 0 0 10px 2px #2a4538; rotate: -1.5deg; }
+html[data-theme=chalk] #comeback svg { stroke-width: 2.1; }
+html[data-theme=chalk] #comeback b { font-weight: 400; font-size: 21px; color: var(--sign); }
+/* Blueprint: failed inspections, then the next revision passes */
+html[data-theme=blueprint] #comeback { --done: var(--dim); --sign: var(--good); background: var(--bg); border: 1.5px solid #fff; border-radius: 0; font-size: 13px; }
+html[data-theme=blueprint] #comeback svg { stroke-width: 1.3; }
+html[data-theme=blueprint] #comeback svg.hit { stroke-width: 1.8; }
+html[data-theme=blueprint] #comeback b { font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
+/* Riso: blue dots get their pink overprint, slightly out of register */
+html[data-theme=riso] #comeback { --miss: #a9c9d8; --done: #0078bf; background: var(--card); border: 2px solid #0078bf; }
+html[data-theme=riso] #comeback .ms svg { fill: currentColor; stroke: none; filter: drop-shadow(1.5px 1px 0 rgba(255,72,176,.75)); }
+html[data-theme=riso] #comeback .hit .f { mix-blend-mode: multiply; }
+html[data-theme=riso] #comeback .hit .under { fill: #0078bf; translate: 1.6px 1.2px; }
+html[data-theme=riso] #comeback b { font-weight: 800; font-stretch: 110%; }
+/* Letterpress: open ornaments inked in, closed with a leaf */
+html[data-theme=letterpress] #comeback { --miss: var(--dim); background: var(--card); border-radius: 3px; box-shadow: 0 1px 2px rgba(60,45,30,.2); }
+html[data-theme=letterpress] #comeback .ms svg { stroke-width: 1.2; animation-name: cb-ink; }
+html[data-theme=letterpress] #comeback b { font-weight: 600; font-size: 16px; text-shadow: var(--press); }
+@keyframes cb-ink { from { color: var(--miss); fill: transparent; } to { color: var(--done); fill: currentColor; } }
+/* Status: a system message; the red debuffs lift */
+html[data-theme=status] #comeback { --done: var(--accent); --sign: var(--good); background: #0a1a3a; border-color: var(--accent); border-radius: 2px; box-shadow: 0 0 12px rgba(94,194,255,.35); font-size: 13px; padding: 0 11px; }
+html[data-theme=status] #comeback .ms svg { animation-name: cb-lift; stroke-width: 1.5; }
+html[data-theme=status] #comeback b { text-transform: uppercase; letter-spacing: .06em; text-shadow: var(--glow); }
+@keyframes cb-lift { from { color: var(--miss); fill: currentColor; } to { color: var(--done); fill: transparent; } }
+/* LCD: empty hearts refill in steps */
+html[data-theme=lcd] #comeback { --miss: var(--text); --done: var(--text); background: var(--card); border: 3px solid var(--text); border-radius: 0; animation-timing-function: steps(3, end); }
+html[data-theme=lcd] #comeback .ms { gap: 4px; }
+html[data-theme=lcd] #comeback .ms svg { width: 15px; height: 15px; fill: currentColor; stroke: none; animation: none; shape-rendering: crispEdges; }
+html[data-theme=lcd] #comeback .ms .f { animation: cb-px 1ms calc(260ms + var(--i) * var(--step)) backwards; }
+html[data-theme=lcd] #comeback b { font: 400 16px/1 "Silkscreen", monospace; animation: cb-blink .4s var(--t) steps(1, end) backwards; }
+@keyframes cb-px { from { opacity: 0; } }
+@keyframes cb-blink { 0%, 50% { opacity: 0; } 25%, 75%, 100% { opacity: 1; } }
+/* Cork: a scrap of paper with a gold star stuck on */
+html[data-theme=cork] #comeback { --miss: #d2452f; --sign: #2a2418; background: #fffdf4; border: 0; border-radius: 1px; box-shadow: 0 2px 4px rgba(40,20,0,.4); rotate: 1.5deg; }
+html[data-theme=cork] #comeback .hit { color: #f0b400; width: 25px; height: 25px; rotate: -10deg; filter: drop-shadow(0 1px 1px rgba(90,60,0,.55)); }
+html[data-theme=cork] #comeback b { font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  #comeback, #comeback *, #comeback .ms::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
+}
