@@ -235,6 +235,7 @@ The page has three tabs and always opens on **Now**.
 **History**
 
 - **Activity:** a 26-week heatmap and the last 30 days as bars. Tap any day for its count, time and recall. Time studied today, this week and in total. AnkiConnect logs 0 seconds for answers sent from the app, so the app times its own answers (capped at 60 s, like Anki). Older app answers count as about 10 s each.
+- **Term in review:** five cards to swipe through for each term: total reviews, longest streak, hardest lecture (lowest recall, at least 10 reviews), most improved topic (recall in the second half of its reviews against the first) and all four together. Once a term ends, a button for it shows on the "All caught up" screen for three weeks, until you open it. Stats lists every term, with the current one as "so far". Terms follow the University of Bristol's dates (`yearTerms` in `recap.js`). The numbers are saved on the phone, so it works offline.
 - **How you grade:** how often you pressed Again, Hard, Good and Easy in the last 30 days, with a tip if the mix looks off.
 - **Records and goals:** all-time reviews, longest streak and best combo, each with the next goal to reach, and your best day. A small fanfare plays the first time you reach a new goal.
 

@@ -61,6 +61,7 @@ async function gatherStats() {
     const list = late.get(cid), i = list ? list.findIndex((e) => r.id >= e.s0 - 60000 && r.id <= e.s1 + 60000) : -1;
     return i < 0 ? r.id : list.splice(i, 1)[0].t;
   };
+  const graded = [];                                           // reviews of learned cards, for the term in review (recap.js)
   const seq = [];                                              // [time, ease] of every answer, for the best combo
   for (const [cid, list] of Object.entries(logs || {})) {
     const row = topicOf.get(+cid), lrow = lecOf.get(+cid);
@@ -72,6 +73,7 @@ async function gatherStats() {
       const d = days[dayKey(at)] || (days[dayKey(at)] = [0, 0, 0, 0]);   // [cards, ms, right, answers with no time]
       d[0]++; d[1] += r.time || 0; if (r.ease > 1) d[2]++; if (!r.time) d[3]++;
       if (r.ease === 1) missed++;
+      if (r.type === 1) graded.push([at, r.ease > 1 ? 1 : 0, lrow && lrow.k, row && row.t]);
       if (lrow && r.id >= t30 && r.type === 1) { lrow.rev++; if (r.ease > 1) lrow.ok++; }
       if (r.ease === 1) { const m = misses.get(+cid) || [0, 0]; m[0]++; m[1] = Math.max(m[1], r.id); misses.set(+cid, m); }
       if (r.id >= t30 && r.type === 1) { buttons[r.ease - 1]++; if (row) { row.rev++; if (r.ease > 1) row.ok++; } }
@@ -93,7 +95,7 @@ async function gatherStats() {
     }
     hard.sort((a, b) => b.n - a.n);
   }
-  return { at: Date.now(), days, forecast, topics: T, lectures: L, buttons, reviews, ms, hard, bestRun };
+  return { at: Date.now(), days, forecast, topics: T, lectures: L, buttons, reviews, ms, hard, bestRun, terms: Recap.tally(graded) };
 }
 
 // The demo deck has no history, so make up a believable one.
@@ -116,7 +118,13 @@ function demoStats() {
     const known = Math.round((total - unseen) * (0.15 + rnd() * 0.7)), rev = Math.round(rnd() * 40);
     lectures.push({ k: `${t}::${String(i + 1).padStart(2, '0')}_${n.replace(/ /g, '_')}`, t, total, unseen, known, rev, ok: Math.round(rev * (0.6 + rnd() * 0.38)), hard: rnd() < 0.25 ? 1 + Math.round(rnd() * 4) : 0 });
   });
-  return { at: Date.now(), days, demo: true, lectures, forecast: Array.from({ length: 30 }, (_, i) => Math.round((i ? 20 : 60) + rnd() * 60 * Math.exp(-i / 14))),
+  // answers for the term in review: each topic goes better later in the term, some lectures worse than others
+  const graded = [], bad = lectures.map(() => 0.06 + rnd() * 0.24);
+  for (let i = 0; i < 3200; i++) {
+    const ago = rnd(), l = Math.floor(rnd() * lectures.length), t = lectures[l].t, lift = { Haskell: 0.2, C: 0.08, Maths: 0.12 }[t] || 0.02;
+    graded.push([Date.now() - ago * 119 * 864e5, rnd() > bad[l] + ago * lift ? 1 : 0, lectures[l].k, t]);
+  }
+  return { at: Date.now(), days, demo: true, terms: Recap.tally(graded), lectures, forecast: Array.from({ length: 30 }, (_, i) => Math.round((i ? 20 : 60) + rnd() * 60 * Math.exp(-i / 14))),
     topics: T, buttons: [180, 90, 1150, 140], reviews: 9120, bestRun: 34, ms: 9120 * 8500,
     hard: [{ id: 0, n: 7, text: 'What does the ALU control line SUB do in a ripple-carry adder?', topic: 'Architecture' },
       { id: 0, n: 5, text: 'Write foldr in terms of its recursion pattern.', topic: 'Haskell' },
@@ -210,6 +218,7 @@ async function refreshStats(first) {
     stTabs.hidden = false;
     // a date box in use isn't rebuilt under your finger: the new numbers wait until you're done with it
     if (stOpen) { if (document.activeElement && document.activeElement.closest('#stBody [data-learn]')) drawLate = true; else draw(first); }
+    Recap.fresh();
   } catch (e) {
     console.warn('stats failed', e); stFailed = true;
     if (!S) stBody.innerHTML = onPhone() ? "<div class=\"st-empty\">Couldn't work out your stats.<br>Try again in a moment.</div>" : "<div class=\"st-empty\">Can't reach Anki right now.<br>Your stats will show the next time it's reachable.</div>";
@@ -234,7 +243,7 @@ function draw(animate, quiet) {
   const st = streaks(today, pend);
   const bestCombo = Math.max(records.bestCombo || 0, stats.best || 0, S.bestRun || 0);
   const html = (stTab === 'topics' ? [secTopics()]
-    : stTab === 'history' ? [secActivity(today, pend, dayMs(today)), secGrade(), secRecords(st, bestCombo, todayN)]
+    : stTab === 'history' ? [secActivity(today, pend, dayMs(today)), Recap.section(), secGrade(), secRecords(st, bestCombo, todayN)]
     : [secToday(todayN, todayOk, st, today), secWork(), secForecast(dueAhead(today, todayN))]).join('');
   stBody.innerHTML = html; Interact.plain(stBody);
   whenLine();
