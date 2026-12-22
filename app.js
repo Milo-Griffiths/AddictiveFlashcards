@@ -17,7 +17,7 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 /* ---------- storage ---------- */
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
-const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks', 'flips', 'firstTry']);
+const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks', 'flips', 'firstTry', 'warm', 'echo']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
@@ -135,8 +135,37 @@ function addMistake(card) {
   mistakes.cards[card.id] = c; IDB.set('mistakes', mistakes);
   return true;
 }
+// Echo cards: missed today and not got right since. Anki's own learning steps normally bring a missed card back
+// within the session, and getting it right then settles it. When they don't (steps longer than the session, or
+// none), the card is shown once more after the last card, so you finish on a right answer. An echo is only
+// practice: nothing about it is sent to Anki or counted.
+let echo = LS.get('echo', { day: '', ids: [] });
+const echoIds = () => (echo.day === ankiDay() ? echo.ids : []);
+function setEcho(ids) { echo = { day: ankiDay(), ids }; LS.set('echo', echo); }
+const echoCards = () => (practice ? [] : echoIds().map((id) => mistakes.day === echo.day && mistakes.cards[id]).filter((c) => c && inTopic(c) && (!c.deck || cfg.demo || inScope(c.deck)))
+  .map((c) => ({ ...c, echo: true, isNew: false, next: null, notBefore: 0 })));
+// Warm-up: the first few cards of a session (nothing answered for an hour) are well-known ones picked from what's
+// already due today, so only the order changes, never which cards you get or how many.
+const WARM = 3, SESSION_GAP = 3600e3;
+let warm = LS.get('warm', { left: WARM, at: 0 }), warmed = new Set();   // warmed: the cards on the stage shown as warm-ups
+const newSession = () => Date.now() - warm.at > SESSION_GAP;
+const warmLeft = () => (practice || cfg.demo ? 0 : newSession() ? WARM : warm.left);
+function warmCards(cards) {   // the well-known ones, best known first
+  const missed = mistakes.day === ankiDay() ? mistakes.cards : {};
+  const rank = (c) => (c.isNew || c.learn || c.echo || c.flip || missed[c.id] || (c.phase && c.phase !== 'review') ? 0
+    : c.ivl >= 21 && c.lapses <= 1 ? 2 : c.ivl >= 7 && !c.lapses ? 1 : 0);
+  return cards.filter(rank).sort((a, b) => rank(b) - rank(a) || a.lapses - b.lapses || b.ivl - a.ivl);
+}
+// Back in the app after an hour or more, on a card not flipped yet: begin with the warm-up. That card waits at the front.
+function startSession() {
+  if (!cur || cur.echo || drag || !warmLeft() || !newSession() || (curEl && curEl.classList.contains('revealed'))) return;
+  const now = Date.now(), w = warmCards(view().filter((c) => !c.notBefore || c.notBefore <= now)), at = deck.indexOf(cur);
+  if (!w.length || w.includes(cur) || at < 0) return;
+  deck.unshift(...deck.splice(at, 1)); cur = null; render(true);
+}
 function dropMistake(id) { if (mistakes.cards[id]) { delete mistakes.cards[id]; IDB.set('mistakes', mistakes); } }
 let cur = null, curEl = null, nextEl = null;
+let pin = null;       // the card the next render must show (an undone answer, or the one on screen when the app closed)
 let total = 0, doneCount = 0, combo = 0;
 let online = false, syncing = false, lastFetch = 0, retryAt = 0, fetchDay = null;
 let phoneCards = 0;   // cards in the decks on this phone (Settings → On this phone)
@@ -1025,15 +1054,16 @@ async function takeDeck(got) {
     // The card on screen stays on screen. Anki's list can leave it out even though it's still waiting
     // (today's review cap counts cards in Anki's order, not ours), so ask about it before letting it go.
     if (cur && cur.flip && (freshIds.has(cur.id) || cur.flip !== ankiDay())) cur = null;   // the real card is due again: it comes instead of its mirror
-    let keep = cur && (cur.flip ? true : fresh.find((c) => c.id === cur.id));
-    if (cur && !keep && !pending.has(cur.id)) {
+    const on = cur && !cur.echo ? cur : null;   // an echo isn't part of the day's cards
+    let keep = on && (on.flip ? true : fresh.find((c) => c.id === on.id));
+    if (on && !keep && !pending.has(cur.id)) {
       try { keep = (await anki('findCards', { query: `${scopeSp()}cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
     }
     if (keep && keep !== true) Object.assign(cur, { topic: keep.topic, lec: keep.lec });   // topics may have changed (decks as topics)
     const kept = extras(deck).filter((c) => c !== cur);
-    if (cur && (cur.extra === ankiDay() || cur.stay === ankiDay()) && !pending.has(cur.id)) keep = true;
-    deck = [...fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id)), ...kept];
-    if (cur && keep) deck.unshift(cur);
+    if (on && (on.extra === ankiDay() || on.stay === ankiDay()) && !pending.has(on.id)) keep = true;
+    deck = [...fresh.filter((c) => (!on || c.id !== on.id) && !pending.has(c.id)), ...kept];
+    if (on && keep) deck.unshift(on);
     doneCount = Math.min(doneCount, stats.reviewed); total = doneCount + deck.length;
     history = []; persist(); render(true);
   }
@@ -1136,7 +1166,7 @@ async function planHere() {
   if (park) { park.deck = next; park.cur = null; park.history = []; park.total = park.doneCount + next.length; }
   else {
     deck = next; total = doneCount + deck.length; history = [];
-    if (cur && !deck.includes(cur)) cur = null;
+    if (cur && !cur.echo && !deck.includes(cur)) cur = null;
   }
   LS.set('benchDay', day); persist(); saveAhead(); saveBench();
   if (!park) render(true);
@@ -1319,7 +1349,7 @@ function setStatus() {
   const el = $('#status'), t = el.querySelector('.n'), st = el.querySelector('.st');
   const waiting = queue.length + tagQueue.length + mirrorWaiting;
   el.className = 'pill ' + (syncing ? 'busy' : waiting ? 'pending' : online || cfg.demo ? 'ok' : '') + (practice ? ' practice' : '');
-  const left = view().length;
+  const left = view().length + (cur && cur.echo ? echoCards().length : 0);
   // the count of cards left always comes first; sync state is secondary (the dot colour shows it too)
   // (no "syncing" word: the dot blinks blue while it syncs, and the extra text crowded the header)
   // waiting answers show as "↑3" (3 waiting to upload) so it fits beside a long topic name on a phone
@@ -1382,8 +1412,9 @@ function makeCard(c, isNext) {
   formatCode(el.querySelector('.body'), langOf(c), true);
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
   Interact.plain(el.querySelector('.body'));
-  el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
-    + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.flip ? ' · mirror' : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
+  // (these two come first, so a long topic can't push them off a narrow card)
+  el.querySelector('.tag').textContent = (practice ? '' : c.echo ? 'Echo · ' : warmed.has(c) ? 'Warm-up · ' : '') + (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
+    + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.flip ? ' · mirror' : c.echo || warmed.has(c) ? '' : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   FirstTry.mark(el, c);   // right on its very first try: a tiny "1st", this once (touches.js)
   const b = el.querySelector('.exb');
   b.addEventListener('click', (e) => { e.stopPropagation(); openExplain(c); });
@@ -1631,14 +1662,21 @@ function render(force, arrive) {
   const scrolled = wasRevealed ? curEl.querySelector('.body').scrollTop : 0;
   let ready = v.filter((c) => !c.notBefore || c.notBefore <= now);
   if (!ready.length) ready = v.filter((c) => c.notBefore <= now + 20 * 60e3).sort((a, b) => a.notBefore - b.notBefore);
-  if (force || !cur) { const was = cur; cur = ready[0] || null; if (cur !== was) { shownAt = Date.now(); tone++; } }
+  if (!ready.length) ready = echoCards();
+  // the card on screen stays unless the caller cleared it (cur = null) or asked for another (pin)
+  const same = (a, b) => a === b || (a.echo && b.echo && a.id === b.id), want = pin || cur; pin = null;
+  const stays = want && (want.echo ? echoIds().includes(want.id) : v.includes(want)) ? want : null;
+  const left = warmLeft(), easy = left ? warmCards(ready) : [];
+  if (force || !cur) { const was = cur; cur = stays || easy[0] || ready[0] || null; if (cur !== was) { shownAt = Date.now(); tone++; } }
   stage.innerHTML = '';
   curEl = nextEl = null;
   $('#done').hidden = !!cur || (Load.shown && !Load.quiet);
   $('#load').hidden = !!cur || !Load.shown || Load.quiet;
   heat();
   if (!cur) { showCombo(); showDone(); updateBar(); setStatus(); return; }
-  const nx = ready.find((c) => c !== cur);
+  const other = (c) => !same(c, cur), nextEasy = left > 1 ? easy.find(other) : null;   // one warm-up fewer once this card is done
+  const nx = nextEasy || ready.find(other);
+  warmed = new Set([easy.includes(cur) || warmed.has(cur) ? cur : null, nextEasy]);
   if (nx) { nextEl = makeCard(nx, true); if (arrive) nextEl.classList.add('enter'); stage.appendChild(nextEl); }
   curEl = makeCard(cur, false); stage.appendChild(curEl);
   // Cork: each note has its own paper colour, so the one peeking out behind is the one that comes forward
@@ -1975,7 +2013,7 @@ function updateBadBtn() {
 // Flags apply to the note, so every copy of it (review deck, parked deck, week ahead, practice cache) is updated.
 function markNote(note, card, fn) {
   const mark = (list) => { for (const c of list || []) if (c.note === note) fn(c); };
-  mark(deck); mark(ahead); mark(bench); if (practice) mark(practice.saved.deck); mark(history.map((h) => h.card)); fn(card);
+  mark(deck); mark(ahead); mark(bench); if (practice) mark(practice.saved.deck); mark(history.map((h) => h.card)); mark(Object.values(mistakes.cards)); IDB.set('mistakes', mistakes); fn(card);
   if (curEl && cur && cur.note === note) curEl.querySelector('.rep').classList.toggle('on', !!((cur.reports && cur.reports.length) || cur.bad));
   IDB.get('pcache').then((pc) => { if (pc) { mark(Object.values(pc)); IDB.set('pcache', pc); } });
   saveAhead(); saveBench();
@@ -2153,11 +2191,11 @@ function closeEdit() {
 // practice cache, search index) shows the new text straight away.
 function edApply(byId, note, fields) {
   const fix = (c) => { const n = c && byId.get(c.id); if (n) { c.q = n.q; c.a = n.a; if (c.flip) Object.assign(c, Reverse.of(n)); } };
-  for (const list of [deck, ahead, bench, practice ? practice.saved.deck : [], history.map((h) => h.card)]) for (const c of list || []) fix(c);
+  for (const list of [deck, ahead, bench, practice ? practice.saved.deck : [], history.map((h) => h.card), Object.values(mistakes.cards)]) for (const c of list || []) fix(c);
   if (cur) fix(cur);
   if (!cfg.demo) {
     IDB.get('pcache').then((pc) => { if (pc) { Object.values(pc).forEach(fix); IDB.set('pcache', pc); } });
-    persist(); saveAhead(); saveBench();
+    persist(); saveAhead(); saveBench(); IDB.set('mistakes', mistakes);
     if (note && fields) Search.noteChanged(note, fields);
   }
   if (cur && curEl && byId.has(cur.id)) redrawCur();
@@ -2270,6 +2308,7 @@ function dropCards(ids, note) {
   if (ahead.some(gone)) { ahead = ahead.filter((c) => !gone(c)); saveAhead(); }
   if (bench.some(gone)) { bench = bench.filter((c) => !gone(c)); saveBench(); }
   if (practice) { const s = practice.saved; s.deck = s.deck.filter((c) => !gone(c)); s.total = s.doneCount + s.deck.length; }
+  Object.values(mistakes.cards).filter(gone).forEach((c) => dropMistake(c.id));
   history = history.filter((h) => !gone(h.card));
   queue = queue.filter((a) => !ids.has(a.cardId));
   if (!cfg.demo) {
@@ -3403,21 +3442,24 @@ function answer(ease, dir, px, py) {
   lastAnswerAt = Date.now();
   const card = cur, el = curEl;
   const st = practice ? practice.stats : stats;
-  const h = { uid: ++uidSeq, card: { ...card }, ease, dir, combo, doneCount, stats: { ...st }, reinserted: null, aheadOut: [], aheadIn: null };
+  const h = { uid: ++uidSeq, card: { ...card }, ease, dir, combo, doneCount, stats: { ...st }, reinserted: null, aheadOut: [], aheadIn: null, echoes: echoIds().slice(), warm: { ...warm } };
   // practice never reaches Anki, and neither do offline repeats: Anki only gets a card's first answer, since it
   // stamps every answer with the moment it arrives, and two at once would wreck that card's schedule
   const tookMs = Math.min(60000, Date.now() - shownAt);
   // (with the whole deck on the phone there are no offline repeats: every answer is scheduled for real)
   // (answers still held back for undo haven't reached the copy yet, so they're played first)
   const held = mirrorOn() && !practice ? queue.filter((a) => a.cardId === card.id && !a.suspend).map(({ ease, t, ms }) => ({ ease, t, ms })) : [];
-  const mirrorNext = mirrorOn() && !practice && !card.flip ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
-  if (!cfg.demo && !practice && !card.repeat && !card.flip && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
-  if (!cfg.demo && !practice && !card.repeat && !card.flip) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}), ...(card.next ? { days: labelDays(card.next[ease - 1]) } : {}) });
-  if (!cfg.demo && !practice && !card.flip) h.first = FirstTry.answered(card, ease);
-  const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
+  const bonus = card.flip || card.echo;   // a mirror card or an echo: never sent to Anki, and not one of the day's reviews
+  const mirrorNext = mirrorOn() && !practice && !bonus ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
+  if (!cfg.demo && !practice && !card.repeat && !bonus && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
+  if (!cfg.demo && !practice && !card.repeat && !bonus) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}), ...(card.next ? { days: labelDays(card.next[ease - 1]) } : {}) });
+  if (!cfg.demo && !practice && !bonus) h.first = FirstTry.answered(card, ease);
+  if (!card.echo) { const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1); }
   closeExplain(true); Interact.hideNote();
 
-  if (practice) {
+  if (card.echo) {
+    // not part of the day's cards: got right, it's done; missed, it goes behind any other echoes (below)
+  } else if (practice) {
     // no scheduling: Again comes back in a few cards, Hard a bit later, Good/Easy are done
     if (ease <= 2) {
       const again = { ...card };
@@ -3458,12 +3500,18 @@ function answer(ease, dir, px, py) {
   }
 
   if (ease === 1 && !card.flip && !(practice && practice.mode === 'mistakes')) h.mistake = addMistake(card);
-  // (a mirror card isn't a review, so it's left out of the day's numbers; it can add to the streak but not end it)
-  if (!card.flip) { st.reviewed++; if (ease > 1) st.correct++; }
+  if (!practice) { warm = { left: Math.max(0, warmLeft() - 1), at: Date.now() }; LS.set('warm', warm); }
+  if (!card.flip && (ease > 1 || !practice)) {   // missed: owed an echo until it's got right (in practice counts too)
+    const rest = echoIds().filter((id) => id !== card.id);
+    if (ease === 1) rest.push(card.id);
+    if (ease === 1 || rest.length !== echoIds().length) setEcho(rest);
+  }
+  // (a mirror card or an echo isn't a review, so it's left out of the day's numbers; a mirror can add to the streak but not end it)
+  if (!bonus) { st.reviewed++; if (ease > 1) st.correct++; }
   const broke = ease <= 2 && combo >= 3 && !card.flip ? combo : 0;   // Again and Hard both end the streak
   combo = ease > 2 ? combo + 1 : card.flip ? combo : 0;
   st.best = Math.max(st.best, combo);
-  if (!practice && !card.flip) {
+  if (!practice && !bonus) {
     // the phone's own record of each day's study: the day streak and the daily goal count from it, since
     // Anki only gets these answers once it's reachable, and stamps them with that moment, not this one
     const k = ankiDay(), d = appTime[k] || (appTime[k] = [0, 0]), ms = Math.min(60000, Date.now() - shownAt);
@@ -3476,7 +3524,7 @@ function answer(ease, dir, px, py) {
   if (!practice) LS.set('stats', stats);
   LS.set('hinted', true); $('#hint').hidden = true;
   // a card you used to keep missing, right again after days away: a small flourish, once (comeback.js)
-  const made = !practice && !card.flip && streakFx() ? Comeback.of(card, ease) : 0;
+  const made = !practice && !bonus && streakFx() ? Comeback.of(card, ease) : 0;
   if (made) h.comeback = Comeback.note(card, made);
   history.push(h); if (history.length > 30) history.shift();
   persist();
@@ -3528,6 +3576,8 @@ function nextStep(card, ease) {
   const phase = card.phase || (card.isNew ? 'new' : card.learn ? 'learn' : 'review');
   const learnSteps = card.steps && card.steps.length ? card.steps : [1, 10];
   const lapseSteps = card.lapse && card.lapse.length ? card.lapse : [10];
+  // no relearning steps: Anki sends a missed card straight to another day, unless its Again button says today
+  if (phase === 'review' && card.lapse && !card.lapse.length && !(card.next && card.next[0] && !labelDays(card.next[0]))) return null;
   if (phase === 'review') return ease === 1 ? { phase: 'relearn', step: 0, wait: lapseSteps[0] } : null;
   const list = phase === 'relearn' ? lapseSteps : learnSteps;
   const p = phase === 'relearn' ? 'relearn' : 'learn';
@@ -3548,7 +3598,8 @@ function suspendCard() {
   if (!cur || !curEl) return;
   const card = cur, el = curEl, id = card.id;
   const h = { uid: ++uidSeq, suspend: true, card: { ...card }, deckBefore: deck.slice(), aheadOut: ahead.filter((c) => c.id === id),
-    savedBefore: practice ? practice.saved.deck.slice() : null, combo, doneCount, total };
+    savedBefore: practice ? practice.saved.deck.slice() : null, combo, doneCount, total, echoes: echoIds().slice() };
+  setEcho(h.echoes.filter((x) => x !== id));
   if (!cfg.demo && id) queue.push({ uid: h.uid, cardId: id, suspend: true, t: Date.now() });
   deck = deck.filter((c) => c.id !== id);
   total = Math.max(doneCount, total - 1);
@@ -3572,7 +3623,8 @@ function suspendCard() {
 function undoSuspend(h) {
   queue = queue.filter((a) => a.uid !== h.uid);
   const back = h.deckBefore.find((c) => c.id === h.card.id) || h.card;
-  deck = [back, ...h.deckBefore.filter((c) => c !== back)];
+  deck = h.card.echo ? h.deckBefore : [back, ...h.deckBefore.filter((c) => c !== back)];
+  setEcho(h.echoes); pin = h.card.echo ? h.card : back;
   if (h.aheadOut.length) { ahead.push(...h.aheadOut); saveAhead(); }
   if (practice && h.savedBefore) { const s = practice.saved; s.deck = h.savedBefore; s.total = s.doneCount + s.deck.length; }
   combo = h.combo; doneCount = h.doneCount; total = h.total;
@@ -3756,7 +3808,7 @@ function celebrate(tier = 1) {
 /* ---------- undo ---------- */
 function canUndo() {
   const h = history[history.length - 1];
-  return !!h && (cfg.demo || !!practice || !!h.card.repeat || !!h.card.flip || queue.some((a) => a.uid === h.uid));
+  return !!h && (cfg.demo || !!practice || !!h.card.repeat || !!h.card.flip || !!h.card.echo || queue.some((a) => a.uid === h.uid));
 }
 function updateUndo() {
   const u = $('#undo'), on = canUndo();
@@ -3798,7 +3850,9 @@ function undo() {
   if (h.aheadIn) ahead = ahead.filter((c) => c !== h.aheadIn);
   if (h.aheadOut && h.aheadOut.length) ahead.push(...h.aheadOut);
   if (h.aheadIn || (h.aheadOut && h.aheadOut.length)) saveAhead();
-  deck.unshift(h.card);
+  setEcho(h.echoes); warm = h.warm; LS.set('warm', warm);
+  if (!h.card.echo) deck.unshift(h.card);
+  pin = h.card;
   combo = h.combo; doneCount = h.doneCount;
   if (practice) practice.stats = h.stats; else { stats = h.stats; LS.set('stats', stats); }
   persist();
@@ -5431,6 +5485,7 @@ $('#sDecks').onclick = async (e) => {
   }
   b.disabled = true;
   await Local.removeDeck(d.name);
+  for (const c of Object.values(mistakes.cards)) if (c.deck === d.name || (c.deck || '').startsWith(d.name + '::')) dropMistake(c.id);
   if (cfg.deck && (cfg.deck === d.name || cfg.deck.startsWith(d.name + '::'))) { cfg.deck = ''; saveCfg(); }
   if (several()) { cfg.decks = cfg.decks.filter((x) => x !== d.name && !x.startsWith(d.name + '::')); saveCfg(); }
   await drawPhoneDecks();
@@ -5518,6 +5573,7 @@ function startDemo() {
   // a spread of histories, so the demo shows worn cards and Status's card names
   deck = DEMO.map((c, i) => ({ topic: null, ex: null, reps: [130, 30, 70, 2, 90, 160][i % 6], lapses: [0, 1, 4, 0, 7, 0][i % 6], ivl: [45, 6, 9, 3, 2, 200][i % 6],
     ...c, id: i + 1, deck: 'Demo', isNew: false, next: ['1m', '2d', '4d', '9d'] }));
+  setEcho([]);
   queue = []; history = []; cur = null; doneCount = 0; combo = 0; total = deck.length; online = false; showDone.shown = false;
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
   toast('Demo deck · tap Exit demo to go back');
@@ -5531,6 +5587,7 @@ async function loadSaved() {
   ahead = ((await IDB.get('ahead')) || []).filter((c) => c.deck !== 'Demo');
   bench = (await IDB.get('bench')) || [];
   mistakes = (await IDB.get('mistakes')) || { day: '', cards: {} };
+  echo = LS.get('echo', { day: '', ids: [] }); warm = LS.get('warm', { left: WARM, at: 0 });
   const meta = (await IDB.get('meta')) || {};
   doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;
   stats = LS.get('stats', {}); records = LS.get('records', {}); appTime = LS.get('appTime', {}); Season.draw();
@@ -5598,7 +5655,7 @@ const DEMO = [
   releaseAhead();
   // back on the card that was on screen when the app last left, flipped if it was
   const was = LS.get('onScreen', null), at = was ? deck.findIndex((c) => c.id === was.id) : -1;
-  if (at > 0 && inTopic(deck[at])) deck.unshift(...deck.splice(at, 1));
+  if (at >= 0 && inTopic(deck[at])) { deck.unshift(...deck.splice(at, 1)); if (was.revealed || !newSession()) pin = deck[0]; }   // (a new session warms up first)
   render(true); showCombo();
   if (was && was.revealed && cur && cur.id === was.id && curEl) { curEl.classList.add('revealed'); revealedUI(curEl, cur); }
   if (onPhone()) {
@@ -5638,6 +5695,7 @@ document.addEventListener('visibilitychange', () => {
   if (cfg.demo) return;
   if (document.visibilityState === 'visible') {
     if (releaseAhead() && !practice) { render(!cur); setStatus(); }
+    startSession();
     sync(Date.now() - lastFetch > 5 * 60e3 || !deck.length);
   }
   else { persist(); saveAhead(true); if (queue.length) flush(true).catch(() => {}); flushTags().catch(() => {}); }  // leaving the app: push everything

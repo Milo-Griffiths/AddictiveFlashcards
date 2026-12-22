@@ -182,7 +182,7 @@ async function runDecks(t, old) {
   await page.evaluate(() => { cfg.newLimit = 3; saveCfg(); return settingsApply(); });
   assert.equal(await news(), 3, 'more new cards, Anki closed');
   // one card done and one left in its learning steps
-  const ids = await page.evaluate(() => [4, 3].map((e) => { const c = deck.find((x) => x.isNew); deck.splice(deck.indexOf(c), 1); deck.unshift(c); cur = null; render(true); answer(e); return c.id; }));
+  const ids = await page.evaluate(() => { warm = { left: 0, at: Date.now() }; return [4, 3].map((e) => { const c = deck.find((x) => x.isNew); deck.splice(deck.indexOf(c), 1); deck.unshift(c); cur = null; render(true); answer(e); return c.id; }); });
   await page.evaluate(() => { cfg.deck = 'Course'; saveCfg(); return settingsApply(); });
   assert.equal(await size(), part, 'nothing is lost by picking another deck offline');
   assert.match(await page.textContent('#toast'), /not on this phone yet/);
