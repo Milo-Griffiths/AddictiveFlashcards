@@ -36,7 +36,7 @@ function snapshot() {
   const ms = recent.reduce((t, d) => t + d[0], 0), n = recent.reduce((t, d) => t + d[1], 0);
   return {
     day: today, at: Date.now(), goal: cfg.rGoal, done: doneToday(),
-    left: (practice ? practice.saved.deck : deck).length, byDay, studied: studyDays(),
+    left: (practice ? practice.saved.deck : deck).filter((c) => !c.flip).length, byDay, studied: studyDays(),
     msPer: n >= 20 ? Math.round(ms / n) : 9000,
     learnBy: activeGoals().map(([t, d]) => [topicName(t), d]),
   };

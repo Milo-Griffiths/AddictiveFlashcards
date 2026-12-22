@@ -38,7 +38,7 @@ test('session receipt', { skip: !chromium && 'Playwright is not installed' }, as
   await page.evaluate(() => { if (!$('#sheet').hidden) closeSheet(); });
 
   await t.test('nothing studied: no receipt', async () => {
-    const r = await page.evaluate(() => { window.keep = deck; stats = { day: today(), reviewed: 0, best: 0, correct: 0 }; deck = []; cur = null; render(true); return $('#receipt').hidden; });
+    const r = await page.evaluate(() => { window.keep = deck; stats = { day: ankiDay(), reviewed: 0, best: 0, correct: 0 }; deck = []; cur = null; render(true); return $('#receipt').hidden; });
     assert.equal(r, true);
   });
 
@@ -49,7 +49,7 @@ test('session receipt', { skip: !chromium && 'Playwright is not installed' }, as
     await page.waitForTimeout(100);
     const r = await read(page);
     assert.deepEqual([r.shown, r.n, r.p, r.b, r.title], [true, '4', '100%', '×3', 'Study receipt']);
-    assert.equal(r.day, await page.evaluate(() => today()));
+    assert.equal(r.day, await page.evaluate(() => ankiDay()));
     await page.evaluate(() => undo());
     assert.equal((await read(page)).shown, false);
     await page.evaluate(() => { reveal(); answer(3); });

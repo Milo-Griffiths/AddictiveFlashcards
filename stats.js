@@ -443,7 +443,10 @@ const hardRow = (h, i) => `<button type="button" class="hrow" data-card="${h.id}
       <span class="n">${h.n}×</span><span class="t">${esc(h.text)}</span>${h.topic ? `<small>${esc(topicName(h.topic))}</small>` : ''}</button>`;
 
 function secForecast(ahead) {
-  const n = LS.get('stRange', 7), f = S.forecast.slice(0, n), max = Math.max(1, ...f), today = dayKey(Date.now());
+  // numbers from an earlier day (offline since then) move along to today, with what fell due meanwhile waiting in today's
+  const old = Math.max(0, Math.min(S.forecast.length - 1, Math.round((new Date(dayKey(Date.now()) + 'T12:00') - new Date(dayKey(S.at) + 'T12:00')) / 864e5)));
+  const days = [S.forecast.slice(0, old + 1).reduce((a, b) => a + b, 0), ...S.forecast.slice(old + 1), ...Array(old).fill(0)];
+  const n = LS.get('stRange', 7), f = days.slice(0, n), max = Math.max(1, ...f), today = dayKey(Date.now());
   const date = (i, o) => new Date(addDays(today, i) + 'T12:00').toLocaleDateString('en-GB', o);
   const name = (i) => (i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : i < 7 ? date(i, { weekday: 'long' }) : date(i, { weekday: 'short', day: 'numeric', month: 'short' }));
   const bars = f.map((v, i) => `<div class="fc"><em>${n === 7 || v === max ? v : ''}</em><i style="--h:${v / max};--d:${i * (n === 7 ? 40 : 14)}ms"${i === 0 ? ' class="now"' : ''}></i>${n === 7 ? `<span>${i ? date(i, { weekday: 'short' }) : 'Today'}</span>` : ''}</div>`).join('');
