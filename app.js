@@ -17,7 +17,7 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 /* ---------- storage ---------- */
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
-const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks', 'flips']);
+const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks', 'flips', 'firstTry']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
@@ -1384,6 +1384,7 @@ function makeCard(c, isNext) {
   Interact.plain(el.querySelector('.body'));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
     + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.flip ? ' · mirror' : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
+  FirstTry.mark(el, c);   // right on its very first try: a tiny "1st", this once (touches.js)
   const b = el.querySelector('.exb');
   b.addEventListener('click', (e) => { e.stopPropagation(); openExplain(c); });
   const kb = el.querySelector('.rdb');
@@ -3412,6 +3413,7 @@ function answer(ease, dir, px, py) {
   const mirrorNext = mirrorOn() && !practice && !card.flip ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
   if (!cfg.demo && !practice && !card.repeat && !card.flip && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
   if (!cfg.demo && !practice && !card.repeat && !card.flip) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}), ...(card.next ? { days: labelDays(card.next[ease - 1]) } : {}) });
+  if (!cfg.demo && !practice && !card.flip) h.first = FirstTry.answered(card, ease);
   const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
   closeExplain(true); Interact.hideNote();
 
@@ -3789,6 +3791,7 @@ function undo() {
   if (h.began != null) countNew(h.began, -1);
   if (h.mistake) dropMistake(h.card.id);
   if (h.comeback) Comeback.forget(h.comeback);
+  FirstTry.undo(h.first);
   if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
   if (h.flipped) Reverse.undo(h.card.id);
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
@@ -3899,7 +3902,7 @@ const endDrag = (e) => {
   if (!d.mode) { // tap
     if (d.btn) return reset();
     if (performance.now() - d.t0 < 400) {
-      if (d.gl) { reset(); return Interact.note(d.gl); }                     // an underlined part: show its note
+      if (d.gl) { reset(); Nudge.found(); return Interact.note(d.gl); }                     // an underlined part: show its note
       if (d.img) { reset(); return Zoom.open(d.img); }
       if (d.noteClosed) return reset();                                     // this tap only closed a note: don't flip
       reveal();
