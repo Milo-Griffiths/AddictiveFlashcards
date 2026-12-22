@@ -17,7 +17,7 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 /* ---------- storage ---------- */
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
-const DEMO_LS = new Set(['stats', 'records', 'appTime']);
+const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
@@ -1719,7 +1719,7 @@ function reveal() {
   if (!curEl || curEl.classList.contains('revealed')) return;
   curEl.classList.add('revealed', 'flip');
   setTimeout(() => curEl && curEl.classList.remove('flip'), 340);
-  revealedUI(curEl, cur);
+  revealedUI(curEl, cur); Comeback.leave();
   const r = curEl.getBoundingClientRect();
   FX.ring(r.left + r.width / 2, r.top + r.height / 2, 26, 'rgba(255,255,255,.9)');
   haptic(1); SFX.reveal();
@@ -3469,6 +3469,9 @@ function answer(ease, dir, px, py) {
   if (!practice && combo > (records.bestCombo || 0)) { records.bestCombo = combo; LS.set('records', records); }
   if (!practice) LS.set('stats', stats);
   LS.set('hinted', true); $('#hint').hidden = true;
+  // a card you used to keep missing, right again after days away: a small flourish, once (comeback.js)
+  const made = !practice && streakFx() ? Comeback.of(card, ease) : 0;
+  if (made) h.comeback = Comeback.note(card, made);
   history.push(h); if (history.length > 30) history.shift();
   persist();
 
@@ -3486,6 +3489,7 @@ function answer(ease, dir, px, py) {
   // (a theme can take the card itself for a lost streak instead: Cork tears it in half)
   const breakKind = broke >= 5 && streakFx() ? BREAKS.find(([min]) => broke >= min)[1] : '';
   if (!(breakKind && typeof StreakFX !== 'undefined' && StreakFX.tear(el, breakKind))) AnswerFX.play(el, ease, dir, px, py, combo);
+  if (made) Comeback.play(made);
   cur = null; curEl = null; nextEl = null;
   render(true, true);
 
@@ -3780,6 +3784,7 @@ function undo() {
   }
   if (h.began != null) countNew(h.began, -1);
   if (h.mistake) dropMistake(h.card.id);
+  if (h.comeback) Comeback.forget(h.comeback);
   if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
   if (h.aheadIn) ahead = ahead.filter((c) => c !== h.aheadIn);
