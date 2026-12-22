@@ -17,7 +17,7 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 /* ---------- storage ---------- */
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
-const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks']);
+const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks', 'flips']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
@@ -52,7 +52,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: false, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, flip: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
   LS.get('cfg', {})
 );
 if (!(cfg.v >= 2)) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -109,11 +109,11 @@ let practice = null;  // practice session: {topics, stats, saved: review state w
 let exAll = null;     // last downloaded explanations file {noteId: html}
 // Notes on parts of an answer, tapped open on the card: {noteId: [[text, note], …]} (see interact.js)
 let glAll = {};
-const glOf = (c) => (c && (c.gl || glAll[c.note])) || null;
+const glOf = (c) => (c && !c.flip && (c.gl || glAll[c.note])) || null;   // (a mirror card's notes could name the term it asks for)
 // Plain-English readings of a card's formulas, played karaoke-style (see Read below):
 // {noteId: [{s: 'q'|'a', p: [[formula piece, its meaning in words], …]}, …]}
 let rdAll = {};
-const rdOf = (c) => (c && (c.rd || rdAll[c.note])) || null;
+const rdOf = (c) => (c && !c.flip && (c.rd || rdAll[c.note])) || null;
 const BAD_TAG = 'FlowCards::BadExplanation';
 // Card reports (the flag on a revealed card). Each is a note tag, so they can all be found in Anki later,
 // e.g. tag:FlowCards::Report::* in the browser. "Bad explanation" reuses the explanation sheet's flag.
@@ -1015,7 +1015,7 @@ async function takeDeck(got) {
   // cards brought in today from a lecture you chose to study (see studyLecture) aren't in Anki's list for
   // today unless they're due, so keep the ones you haven't answered yet
   const freshIds = new Set(fresh.map((c) => c.id));
-  const extras = (list) => list.filter((c) => (c.extra === ankiDay() || c.stay === ankiDay()) && !freshIds.has(c.id) && !pending.has(c.id));
+  const extras = (list) => list.filter((c) => !freshIds.has(c.id) && (c.flip ? c.flip === ankiDay() && Reverse.on() : (c.extra === ankiDay() || c.stay === ankiDay()) && !pending.has(c.id)));   // (and today's mirror cards)
   if (practice) { // refresh the parked review session; leave the practice deck alone
     const s = practice.saved;
     s.deck = [...fresh.filter((c) => !pending.has(c.id)), ...extras(s.deck)]; s.cur = null; s.history = [];
@@ -1024,7 +1024,8 @@ async function takeDeck(got) {
   } else {
     // The card on screen stays on screen. Anki's list can leave it out even though it's still waiting
     // (today's review cap counts cards in Anki's order, not ours), so ask about it before letting it go.
-    let keep = cur && fresh.find((c) => c.id === cur.id);
+    if (cur && cur.flip && (freshIds.has(cur.id) || cur.flip !== ankiDay())) cur = null;   // the real card is due again: it comes instead of its mirror
+    let keep = cur && (cur.flip ? true : fresh.find((c) => c.id === cur.id));
     if (cur && !keep && !pending.has(cur.id)) {
       try { keep = (await anki('findCards', { query: `${scopeSp()}cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
     }
@@ -1104,7 +1105,7 @@ async function planHere() {
   const p = LS.get('dayPlan', null), same = p && p.day === day;
   const started = queue.filter((a) => a.fresh && ankiDay(a.t) === day).length, intro = (same ? p.intro : 0) + started;
   // today's cards that stay whatever the numbers say: in their learning steps, coming back, or from a lecture you chose
-  const fixed = (c) => c.learn || c.repeat || c.extra === day || c.stay === day;
+  const fixed = (c) => c.flip || c.learn || c.repeat || c.extra === day || c.stay === day;
   const out = [], stay = [], revs = [], fresh = [], later = [], seen = new Set();
   for (const [from, cards] of [['deck', list], ['ahead', ahead], ['bench', bench]]) for (const c of cards) {
     if (from !== 'deck' && !c.repeat && seen.has(c.id)) continue;
@@ -1382,7 +1383,7 @@ function makeCard(c, isNext) {
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
   Interact.plain(el.querySelector('.body'));
   el.querySelector('.tag').textContent = (c.topic ? topicName(c.topic) : (c.deck || '').split('::').pop())
-    + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
+    + (practice ? (c.why ? ` · ${c.why}` : ' · practice') : c.flip ? ' · mirror' : c.repeat ? ' · offline repeat' : c.isNew ? ' · new' : c.learn ? ' · learning' : '');
   const b = el.querySelector('.exb');
   b.addEventListener('click', (e) => { e.stopPropagation(); openExplain(c); });
   const kb = el.querySelector('.rdb');
@@ -2149,7 +2150,7 @@ function closeEdit() {
 // Every copy of the edited cards on the phone (review deck, parked deck, week ahead, undo history,
 // practice cache, search index) shows the new text straight away.
 function edApply(byId, note, fields) {
-  const fix = (c) => { const n = c && byId.get(c.id); if (n) { c.q = n.q; c.a = n.a; } };
+  const fix = (c) => { const n = c && byId.get(c.id); if (n) { c.q = n.q; c.a = n.a; if (c.flip) Object.assign(c, Reverse.of(n)); } };
   for (const list of [deck, ahead, bench, practice ? practice.saved.deck : [], history.map((h) => h.card)]) for (const c of list || []) fix(c);
   if (cur) fix(cur);
   if (!cfg.demo) {
@@ -3346,7 +3347,7 @@ async function startPractice(topics) {
   if (!cfg.demo && hasSource()) Load.begin($('#pMsg'));
   try {
     if (cfg.demo) {
-      cards = shuffle(deck.filter((c) => !topics.length || topics.includes(c.topic))).slice(0, cfg.pSize || Infinity);
+      cards = shuffle(deck.filter((c) => !c.flip && (!topics.length || topics.includes(c.topic)))).slice(0, cfg.pSize || Infinity);
       if (ranked()) toast('The demo has no answer history, so these are random');
     } else cards = await loadPracticeCards(topics);
   } finally { $('#pStart').disabled = false; Load.end(); }
@@ -3407,9 +3408,9 @@ function answer(ease, dir, px, py) {
   // (with the whole deck on the phone there are no offline repeats: every answer is scheduled for real)
   // (answers still held back for undo haven't reached the copy yet, so they're played first)
   const held = mirrorOn() && !practice ? queue.filter((a) => a.cardId === card.id && !a.suspend).map(({ ease, t, ms }) => ({ ease, t, ms })) : [];
-  const mirrorNext = mirrorOn() && !practice ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
-  if (!cfg.demo && !practice && !card.repeat && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
-  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}), ...(card.next ? { days: labelDays(card.next[ease - 1]) } : {}) });
+  const mirrorNext = mirrorOn() && !practice && !card.flip ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
+  if (!cfg.demo && !practice && !card.repeat && !card.flip && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
+  if (!cfg.demo && !practice && !card.repeat && !card.flip) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}), ...(card.next ? { days: labelDays(card.next[ease - 1]) } : {}) });
   const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
   closeExplain(true); Interact.hideNote();
 
@@ -3419,7 +3420,8 @@ function answer(ease, dir, px, py) {
       const again = { ...card };
       deck.splice(Math.min(deck.length, ease === 1 ? 3 : 7), 0, again); h.reinserted = again;
     } else doneCount++;
-  } else {
+  } else if (card.flip) doneCount++;   // a mirror card is a bonus: whatever the grade, nothing is scheduled
+  else {
     // Follow Anki's learning steps locally (with their real delays) so the day works offline
     // and cards come back exactly when Anki would show them, not sooner or more often.
     let ns = nextStep(card, ease);
@@ -3429,7 +3431,7 @@ function answer(ease, dir, px, py) {
       const again = { ...card, ...ns, isNew: false, learn: true, next: null, notBefore: Date.now() + ns.wait * 60e3 };
       if (mirrorNext != null) again.next = Mirror.labelsAfter(card.id, [...held, { ease, t: Date.now(), ms: tookMs }], again.notBefore);
       deck.splice(posAfter(3), 0, again); h.reinserted = again;
-    } else doneCount++;
+    } else { doneCount++; h.flipped = !!Reverse.after(card, ease); }
     if (card.extra && card.isNew && !card.repeat) {
       // a new card from a lecture you chose to study takes one of today's new-card places: the last new card
       // still waiting in today's list gives up its place (it comes back on a later day)
@@ -3452,12 +3454,13 @@ function answer(ease, dir, px, py) {
     if (h.aheadIn || h.aheadOut.length) saveAhead();
   }
 
-  if (ease === 1 && !(practice && practice.mode === 'mistakes')) h.mistake = addMistake(card);
-  st.reviewed++; if (ease > 1) st.correct++;
-  const broke = ease <= 2 && combo >= 3 ? combo : 0;   // Again and Hard both end the streak
-  combo = ease > 2 ? combo + 1 : 0;
+  if (ease === 1 && !card.flip && !(practice && practice.mode === 'mistakes')) h.mistake = addMistake(card);
+  // (a mirror card isn't a review, so it's left out of the day's numbers; it can add to the streak but not end it)
+  if (!card.flip) { st.reviewed++; if (ease > 1) st.correct++; }
+  const broke = ease <= 2 && combo >= 3 && !card.flip ? combo : 0;   // Again and Hard both end the streak
+  combo = ease > 2 ? combo + 1 : card.flip ? combo : 0;
   st.best = Math.max(st.best, combo);
-  if (!practice) {
+  if (!practice && !card.flip) {
     // the phone's own record of each day's study: the day streak and the daily goal count from it, since
     // Anki only gets these answers once it's reachable, and stamps them with that moment, not this one
     const k = ankiDay(), d = appTime[k] || (appTime[k] = [0, 0]), ms = Math.min(60000, Date.now() - shownAt);
@@ -3470,7 +3473,7 @@ function answer(ease, dir, px, py) {
   if (!practice) LS.set('stats', stats);
   LS.set('hinted', true); $('#hint').hidden = true;
   // a card you used to keep missing, right again after days away: a small flourish, once (comeback.js)
-  const made = !practice && streakFx() ? Comeback.of(card, ease) : 0;
+  const made = !practice && !card.flip && streakFx() ? Comeback.of(card, ease) : 0;
   if (made) h.comeback = Comeback.note(card, made);
   history.push(h); if (history.length > 30) history.shift();
   persist();
@@ -3750,7 +3753,7 @@ function celebrate(tier = 1) {
 /* ---------- undo ---------- */
 function canUndo() {
   const h = history[history.length - 1];
-  return !!h && (cfg.demo || !!practice || !!h.card.repeat || queue.some((a) => a.uid === h.uid));
+  return !!h && (cfg.demo || !!practice || !!h.card.repeat || !!h.card.flip || queue.some((a) => a.uid === h.uid));
 }
 function updateUndo() {
   const u = $('#undo'), on = canUndo();
@@ -3786,6 +3789,7 @@ function undo() {
   if (h.mistake) dropMistake(h.card.id);
   if (h.comeback) Comeback.forget(h.comeback);
   if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
+  if (h.flipped) Reverse.undo(h.card.id);
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
   if (h.aheadIn) ahead = ahead.filter((c) => c !== h.aheadIn);
   if (h.aheadOut && h.aheadOut.length) ahead.push(...h.aheadOut);
@@ -5168,6 +5172,7 @@ function openSheet(msg, cls) {
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
   $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
+  $('#sFlip').checked = Reverse.on();
   $('#sSeason').checked = cfg.seasons !== false;
   $('#sAhead').value = String(aheadN() + 1);
   renderMirrorUI();
@@ -5316,6 +5321,7 @@ function applyTheme(t) {
 applyTheme(cfg.theme);
 for (const b of document.querySelectorAll('#sTheme button')) b.onclick = () => { cfg.theme = b.dataset.theme; saveCfg(); applyTheme(cfg.theme); SFX.sample(); haptic(1); };
 $('#sWear').onchange = (e) => { cfg.wear = e.target.checked; saveCfg(); if (cur) render(); SFX.pick(e.target.checked); };
+$('#sFlip').onchange = (e) => { cfg.flip = e.target.checked; saveCfg(); if (!cfg.flip) Reverse.clear(); SFX.pick(e.target.checked); };
 $('#sSeason').onchange = (e) => { cfg.seasons = e.target.checked; saveCfg(); Season.draw(); SFX.pick(e.target.checked); };
 $('#sSkipRead').onchange = (e) => { cfg.exSkipRead = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
 
@@ -5557,7 +5563,7 @@ const DEMO = [
   { q: 'H₂O is the chemical formula for…', a: 'Water' },
   { q: 'The powerhouse of the cell', a: 'Mitochondria' },
   { q: 'Longest river in the world?', a: 'The Nile (≈6,650 km)<br><small>Amazon is close behind</small>', topic: 'Geography' },
-  { q: 'What does HTTP stand for?', a: 'HyperText Transfer Protocol', topic: 'SoftwareTools' },
+  { q: 'What does HTTP stand for?', a: 'HyperText Transfer Protocol', topic: 'SoftwareTools', ivl: 30 },
   { q: 'Capacity of short-term memory (Miller)?', a: '7 ± 2 items', topic: 'Psychology' },
   { q: 'In probability, what is the density function of X ~ Uniform(a, b)?', a: 'f<sub>X</sub>(s) = 1/(b − a) for a &lt; s &lt; b, and 0 otherwise.', topic: 'Maths',
     rd: [{ s: 'q', p: [['X', 'X'], [' ~ ', 'is a random number spread'], ['Uniform(a, b)', 'evenly between a and b']] },
