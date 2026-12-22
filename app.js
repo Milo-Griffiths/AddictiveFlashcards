@@ -1073,7 +1073,7 @@ async function sync(refetch = true, all = false, here = false) {
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); await mirrorCount(); setStatus(); updateUndo(); }
   if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
-    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(() => LecMap.save());
+    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(() => LecMap.save()).then(() => Recap.save());
 }
 // the settings that decide today's cards, to tell whether they changed while a sync was running
 const settingsKey = () => JSON.stringify([cfg.newLimit, cfg.revLimit, cfg.deck, cfg.decks, cfg.topicsFrom, cfg.mixNew, cfg.learnBy, cfg.weakFirst, cfg.aheadDays]);
@@ -1660,6 +1660,7 @@ function updateBar() {
 }
 
 function showDone() {
+  if (typeof Recap !== 'undefined') Recap.button();   // recap.js: a term that has just ended
   $('#done2').hidden = !practice;
   const nm = todaysMistakes().length, replaying = practice && practice.mode === 'mistakes';
   $('#doneMistakes').hidden = !nm || (practice && !replaying);

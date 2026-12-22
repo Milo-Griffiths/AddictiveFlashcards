@@ -1,0 +1,152 @@
+/* Term in review (recap.js): a full page of cards you swipe through. The cards are the app's own .card, so every theme's
+   paper, frame, pin or window comes with them; this sets out what's on them. --rc is the ink of the marks. */
+#recap { position: fixed; inset: 0; z-index: 43; display: flex; flex-direction: column; background: inherit; --rc: var(--accent); --rc-0: var(--track); --rc-r: 3px; animation: fadein .2s; }
+#recap[hidden] { display: none; }
+#recap:focus { outline: none; }
+/* iOS colours its status bar from the strip above: the full page's own header colour, not a dimmed sheet's */
+html:has(#recap:not([hidden])) #sbar { background-color: var(--bar); }
+.rctop { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(var(--safe-t) + 8px) 12px 8px 20px; background: var(--bar); color: var(--top-ink); }
+.rctop h2 { margin: 0; font-size: 18px; min-width: 0; }
+.rctop .icon { color: inherit; flex: none; }
+#rcTrack { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+#rcTrack::-webkit-scrollbar { display: none; }
+.rcp { flex: 0 0 100%; min-width: 0; position: relative; scroll-snap-align: start; scroll-snap-stop: always; }
+#recap .card { top: 16px; bottom: 14px; animation: none; }
+.rcbot { flex: none; width: 100%; max-width: 592px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 18px calc(var(--safe-b) + 14px); }
+#rcDots { display: flex; gap: 8px; padding-left: 4px; }
+#rcDots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--text); opacity: .6; }
+#rcDots i.on { background: var(--text); opacity: 1; }
+#rcNext { min-width: 104px; min-height: 44px; }
+
+#recap .card .body { justify-content: safe center; gap: 14px; padding: 26px 24px 24px; text-align: left; font-size: 16px; line-height: 1.4; letter-spacing: normal; overflow-y: auto; overscroll-behavior-y: contain; }
+#recap .body > * { flex: none; margin: 0; }
+#recap h3 { font-size: 20px; line-height: 1.25; font-weight: 600; }
+.rch { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; }
+.rcn { font-size: min(76px, 21vw); line-height: 1; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--rc); }
+.rcu { font-size: 19px; font-weight: 600; }
+.rcq { font-size: 32px; line-height: 1.12; font-weight: 700; overflow-wrap: break-word; color: var(--rc); }
+.rcs { font-size: 15px; color: var(--dim); }
+#recap .body > .rcq + .rcs { margin-top: -8px; }
+.rcnone { font-size: 18px; }
+.rcv { display: grid; gap: 8px; }
+
+/* reviews a week */
+.rcw { display: flex; align-items: flex-end; gap: 3px; height: clamp(64px, 17vh, 150px); border-bottom: 1.5px solid var(--rc-0); }
+.rcw i { flex: 1; min-width: 0; max-width: 26px; height: calc(var(--h) * 100%); min-height: 2px; background: var(--rc-tex, none), color-mix(in srgb, var(--rc) 55%, var(--rc-mix, var(--card2))); border-radius: var(--rc-r) var(--rc-r) 0 0; transform-origin: bottom; }
+.rcw i.top { background: var(--rc-tex, none), var(--rc); }
+.rcx div { white-space: nowrap; }
+.rcx { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--dim); }
+/* every day of the term */
+.rcc { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-template-columns: repeat(var(--c), minmax(0, 1fr)); gap: 3px; max-width: calc(var(--c) * 19px); }
+.rcc i, .rck i { aspect-ratio: 1; border-radius: min(3px, var(--rc-r)); border: 1px solid color-mix(in srgb, var(--rc) 35%, transparent); }
+.rcc i.on, .rck i.on { background: color-mix(in srgb, var(--rc) 38%, transparent); border-color: transparent; }
+.rcc i.run, .rck i.run { background: var(--rc-tex, none), var(--rc); border-color: transparent; }
+.rck { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--dim); }
+.rck div { display: flex; align-items: center; gap: 6px; }
+.rck i { width: 11px; height: 11px; flex: none; }
+/* recall */
+.rcb { display: grid; gap: 5px; }
+.rcbl { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 15px; }
+.rcbl div:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcbl div:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+.rcb.big .rcbl div:last-child { font-size: 22px; }
+.rct { height: 8px; background: var(--rc-0); border-radius: var(--rc-r); overflow: hidden; }
+.rcb.big .rct { height: 14px; }
+.rct i { display: block; height: 100%; width: calc(var(--w) * 100%); background: var(--rc-tex, none), var(--rc); transform-origin: left; }
+.rcb:not(.big) .rct i { background: color-mix(in srgb, var(--rc) 60%, var(--rc-mix, var(--card2))); }
+.rcnext { display: grid; gap: 10px; padding-top: 4px; }
+/* all four */
+.rcl { display: grid; }
+.rcr { display: grid; gap: 1px; padding: 11px 0; border-top: 1px solid var(--rc-0); }
+.rcr > div:first-child { font-size: 14px; color: var(--dim); }
+.rcr > div:last-child { font-size: 23px; line-height: 1.2; font-weight: 700; overflow-wrap: break-word; }
+.rcr small { display: block; font-size: 14px; font-weight: 400; line-height: 1.35; color: var(--dim); }
+
+/* the first time a card is seen */
+.rcp.in:not(.still) .rcw i { animation: rcup .6s cubic-bezier(.2,.9,.3,1) calc(var(--i) * 25ms) both; }
+.rcp.in:not(.still) .rct i { animation: rcacross .7s .1s cubic-bezier(.2,.9,.3,1) both; }
+.rcp.in:not(.still) .rcc i.run { animation: rcpop .3s .15s ease-out both; }
+@keyframes rcup { from { transform: scaleY(0); } }
+@keyframes rcacross { from { transform: scaleX(0); } }
+@keyframes rcpop { from { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #recap, .rcp .rcw i, .rcp .rct i, .rcp .rcc i { animation: none !important; } }
+
+#recap .rcq.long { font-size: min(27px, 6.6vw); line-height: 1.18; }
+
+/* the ways in: "All caught up" and the Stats rows */
+#doneRecap { white-space: nowrap; font-size: 16px; }
+html[data-theme=lcd] #doneRecap { background: #9bb43a; color: #1e3412; }
+.rcrows { display: grid; gap: 8px; }
+.rcrows .ghost { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; }
+.rcrows small { color: var(--dim); }
+
+/* ---------- themes ---------- */
+html[data-theme=paper] #recap .card .body { padding-top: 84px; }   /* below the sheet's red line */
+html[data-theme=paper] #recap { --rc: #2f5d9a; --rc-0: #d3c8b2; --rc-r: 0; }
+html[data-theme=paper] #recap h3 { position: absolute; top: 24px; }
+html[data-theme=print] #recap { --rc-r: 0; }
+html[data-theme=print] #recap .rctop { border-bottom: 2px solid #111; }
+html[data-theme=print] #recap :is(h3, .rcn, .rcq) { font-weight: 850; font-stretch: 90%; }
+html[data-theme=terminal] #recap { --rc-r: 0; --rc-tex: repeating-linear-gradient(90deg, transparent 0 5px, var(--card) 5px 7px); }
+html[data-theme=terminal] #recap .rctop { border-bottom: 1px solid var(--line); }
+html[data-theme=terminal] #recap :is(.rcw, .rcc, .rck) { --rc-tex: none; }
+html[data-theme=chalk] #recap { --rc-r: 4px 6px 3px 5px; --rc-mix: #1f3329; --rc-tex: repeating-linear-gradient(115deg, rgba(31,51,41,.3) 0 1.5px, transparent 1.5px 5px); }
+html[data-theme=chalk] #recap .rctop { border-bottom: 3px solid #3e2a1a; }
+html[data-theme=chalk] #recap :is(.rcw, .rcc, .rck) i { border-radius: 3px 5px 2px 4px; }
+html[data-theme=chalk] #recap :is(.rcn, .rcq, .rcu, h3, .rcr > div:last-child, .rcbl div:last-child) { font-weight: 400; }   /* its font has one weight */
+html[data-theme=blueprint] #recap { --rc-r: 0; --rc-mix: #163a6b; --rc-tex: repeating-linear-gradient(135deg, rgba(22,58,107,.4) 0 1px, transparent 1px 5px); }
+html[data-theme=blueprint] #recap .card .body { text-transform: none; }
+html[data-theme=blueprint] #recap .rctop { border-bottom: 1.5px solid #fff; }
+html[data-theme=riso] #recap { --dim: #3f66a6; --rc-0: rgba(0,120,191,.22); --rc-r: 4px; }
+html[data-theme=riso] #recap .card .body { text-shadow: none; }
+html[data-theme=riso] #recap :is(.rcn, .rcq) { font-weight: 900; font-stretch: 112%; color: #0078bf; text-shadow: 2.5px 2px 0 rgba(255,72,176,.6); }
+html[data-theme=letterpress] #recap .card .body { padding: 34px 32px 30px; }
+html[data-theme=letterpress] #recap { --rc-0: #ddd3bf; --dim: #6f6558; }
+html[data-theme=status] #recap .card { top: 16px; }
+html[data-theme=status] #recap .card::before { content: attr(data-tab); text-transform: uppercase; letter-spacing: .2em; }
+html[data-theme=status] #recap .card .body { padding-top: 18px; }
+html[data-theme=status] #recap { --rc-r: 1px; --rc-mix: #0b1b3a; --rc-0: rgba(94,182,255,.25); }
+html[data-theme=lcd] #recap { --rc-0: rgba(30,52,18,.25); --rc-r: 0; --rc-mix: #9bb43a; --rc-tex: linear-gradient(90deg, transparent 75%, #9bb43a 75%) 0 0 / 6px 6px; }
+html[data-theme=lcd] #recap .rctop, html[data-theme=lcd] #recap .rcbot { color: #d9dccf; }
+html[data-theme=lcd] #recap #rcDots i { border-color: #d9dccf; } html[data-theme=lcd] #recap #rcDots i.on { background: #d9dccf; }
+html[data-theme=lcd] #recap .card { top: 26px; bottom: 26px; left: 26px; right: 26px; }   /* room for the case round the screen */
+html[data-theme=lcd] #recap :is(.rcw, .rcc, .rck) { --rc-tex: none; }
+/* the pixel font's 2 and 8 look alike, so its digits come from the blockier one */
+@font-face { font-family: "LCD digits"; font-weight: 400 900; font-display: swap; src: url(fonts/silkscreen-400.woff2) format("woff2"); unicode-range: U+30-39; }
+html[data-theme=lcd] #recap .card { font-family: "LCD digits", "Pixelify Sans", monospace; }
+html[data-theme=lcd] #recap .rcn { font-weight: 400; letter-spacing: -.06em; }
+html[data-theme=lcd] #recap #rcNext { background: #9bb43a; color: #1e3412; }
+html[data-theme=lcd] #recap .rcp .rcw i { animation-timing-function: steps(6); }
+html[data-theme=cork] #recap { --dim: #5c4b25; --rc-r: 1px; --rc-0: rgba(42,36,24,.2); }
+html[data-theme=cork] #recap .card .body { padding-top: 10px; }
+
+/* tall phones: room to spare */
+@media (min-height: 760px) and (min-width: 360px) {
+  #recap .card .body { gap: 20px; font-size: 18px; }
+  #recap h3 { font-size: 22px; }
+  .rcn { font-size: min(92px, 23vw); } .rcq { font-size: 38px; } .rcu { font-size: 21px; }
+  .rcw { height: 190px; } .rcv { gap: 11px; } .rcs, .rcbl { font-size: 17px; } .rcx, .rck { font-size: 14px; }
+  .rcb { gap: 7px; } .rcnext { gap: 14px; } .rct { height: 10px; } .rcb.big .rct { height: 18px; } .rcb.big .rcbl div:last-child { font-size: 27px; }
+  .rcr { padding: 15px 0; } .rcr > div:last-child { font-size: 27px; } .rcr > div:first-child, .rcr small { font-size: 16px; }
+}
+@media (max-height: 740px) {
+  #recap .card .body { gap: 11px; }
+  .rcr { padding: 8px 0; } .rcr > div:last-child { font-size: 21px; }
+}
+/* short phones: tighter, so each card fits without scrolling */
+@media (max-height: 640px) {
+  #recap .card { top: 8px; bottom: 8px; }
+  #recap .card .body { gap: 9px; padding-top: 18px; padding-bottom: 14px; font-size: 15px; line-height: 1.35; }
+  #recap h3 { font-size: 18px; }
+  .rcn { font-size: min(60px, 19vw); } .rcq { font-size: 26px; }
+  .rcw { height: 60px; }
+  .rcnext { gap: 7px; padding-top: 0; } .rcv { gap: 6px; }
+  .rcr { padding: 6px 0; } .rcr > div:last-child { font-size: 19px; } .rcr > div:first-child, .rcr small { font-size: 13px; }
+  .rcbot { padding-bottom: calc(var(--safe-b) + 10px); }
+  html[data-theme=paper] #recap .card .body { padding-top: 76px; }
+  html[data-theme=letterpress] #recap .card .body { padding: 24px 28px 22px; }
+  html[data-theme=status] #recap .card { top: 8px; }
+  html[data-theme=status] #recap .card::before { top: 10px; }
+  html[data-theme=status] #recap .card .body { margin-top: 42px; padding-top: 6px; }
+  html[data-theme=lcd] #recap .card { top: 20px; bottom: 20px; }
+}
