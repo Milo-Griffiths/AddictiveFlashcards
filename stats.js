@@ -176,7 +176,7 @@ function closeStats() {
   $('#stats').hidden = true; stOpen = false; haptic(1); SFX.close();
   if (goalChanged) {
     goalChanged = false;
-    if (!cfg.demo && !practice) { toast("Today's new cards updated for your learn-by dates"); sync(true); }
+    if (!cfg.demo && !practice) { toast("Today's new cards updated for your learn-by dates"); settingsApply(); }
   }
 }
 async function refreshStats(first) {

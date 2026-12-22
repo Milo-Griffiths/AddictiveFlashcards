@@ -18,7 +18,7 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
 const DEMO_LS = new Set(['stats', 'records', 'appTime']);
-const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'mistakes']);
+const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
 const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind', 'backupAt']);
@@ -86,6 +86,11 @@ let ahead = [];
 // every answer, and straight away when the app is hidden
 let aheadT = 0;
 const saveAhead = (now) => { clearTimeout(aheadT); if (now === true) IDB.set('ahead', ahead); else aheadT = setTimeout(() => IDB.set('ahead', ahead), 1500); };
+// Cards on the phone that the settings leave out just now: in a deck you're not studying, over the day's review
+// limit, or new cards while "New cards a day" is 0. They're kept so a setting changed with Anki out of reach can
+// bring them back (see planHere). Each sync starts it afresh.
+let bench = [];
+const saveBench = () => IDB.set('bench', bench);
 const AHEAD_DAYS = [7, 14, 28];
 const aheadN = () => (AHEAD_DAYS.includes(+cfg.aheadDays) ? +cfg.aheadDays : 7) - 1;   // days after today (6 = a week)
 // Anki's day starts at 4am (or the hour that collection is set to, once the whole deck is on the phone)
@@ -191,13 +196,14 @@ function deckTopicOf(d) {
   return best;
 }
 const deckLecOf = (d, t) => (t && d.length > t.length ? t + '::' + d.slice(t.length + 2).split('::')[0] : null);
-async function findTopicDecks(names, tags) {
+// `count` says how many cards a deck has: Anki's answer, or (offline) the cards on the phone.
+async function findTopicDecks(names, tags, count = (d) => findIds(`deck:${dq(d)}`).then((r) => r.length)) {
   const mode = cfg.topicsFrom || 'auto';
   if (mode === 'tags' || (mode === 'auto' && (tags || []).some((x) => TOPIC_TAG.test(x)))) return null;
   const picked = scopeDecks(), several = picked.length > 1;
   let list = several ? picked : picked.length ? subdecks(names, picked[0]) : names.filter((d) => !d.includes('::'));
   for (let i = 0; i < 8; i++) {
-    const n = await Promise.all(list.map((d) => findIds(`deck:${dq(d)}`).then((r) => r.length)));
+    const n = await Promise.all(list.map(count));
     list = list.filter((_, j) => n[j]);
     if (several || list.length !== 1) break;
     const kids = subdecks(names, list[0]);
@@ -241,7 +247,7 @@ const persist = () => {
 /* ---------- AnkiConnect ---------- */
 async function anki(action, params = {}, timeout = 8000) {
   if (onPhone()) return Local.call(action, params);   // decks on this phone answer the same requests
-  if (mirrorOn() && action !== 'deckNames') return Mirror.call(action, params);   // so does the copy of an Anki deck
+  if (mirrorOn() && (action !== 'deckNames' || !online)) return Mirror.call(action, params);   // so does the copy of an Anki deck
   if (!cfg.url) throw new Error('No AnkiConnect URL set');
   const body = { action, version: 6, params };
   if (cfg.key) body.key = cfg.key;
@@ -510,10 +516,10 @@ async function checkMedia() {
   if (!swap.size) return;
   const fix = (c) => { if (c) for (const k of ['q', 'a']) for (const [a, b] of swap) if (c[k] && c[k].includes(a)) c[k] = c[k].split(a).join(b); };
   const curHit = cur && [...swap.keys()].some((a) => (cur.q + cur.a).includes(a));
-  for (const list of [deck, ahead, practice ? practice.saved.deck : []]) for (const c of list) fix(c);
+  for (const list of [deck, ahead, bench, practice ? practice.saved.deck : []]) for (const c of list) fix(c);
   fix(cur);
   if (curHit && curEl && curEl.isConnected) redrawCur();
-  persist(); saveAhead();
+  persist(); saveAhead(); saveBench();
 }
 
 /* ---------- learn-by dates ---------- */
@@ -692,6 +698,12 @@ async function fetchDeckNow() {
   }
   if (intro) newCap = Math.min(newCap, Math.max(0, cfg.newLimit - intro.length));
   const fresh = await pickNew(scope, newCap);
+  // what planHere and limitMsg need: new cards started today, how many are left unseen, and how many more
+  // Anki's own limits allow today
+  if (!onPhone()) {
+    const unseen = await findIds(`${scope} is:new -is:suspended -is:buried`);
+    LS.set('dayPlan', { day: ankiDay(), intro: intro ? intro.length : 0, unseen: unseen.length, newLeft: st ? st.reduce((s, d) => s + d.new_count, 0) : null });
+  }
   const ids = [...new Set([...due.slice(0, Math.max(revCap, 0)), ...learn, ...fresh])];
   Load.at('ahead', 0, 1);
   // ...and each day's share of new cards
@@ -703,8 +715,14 @@ async function fetchDeckNow() {
     const per = Math.max(1, Math.ceil(later.length / AHEAD));
     later.forEach((id, j) => dayOf.set(id, Math.min(AHEAD, 1 + Math.floor(j / per))));
   } catch (e) { console.warn('could not fetch the week ahead', e); }
+  // reviews over "Most reviews a day" come down too (up to 300), so the number can be raised offline
+  const held = new Set();
+  if (!mirrorOn() && !onPhone()) {
+    const most = st ? st.reduce((s, d) => s + d.review_count + d.learn_count, 0) : due.length;
+    for (const id of due.slice(Math.max(revCap, 0), Math.min(most, Math.max(revCap, 0) + 300))) if (!have.has(id) && !dayOf.has(id)) held.add(id);
+  }
   const good = rc ? stillGood(rc, mods, decks) : null;
-  const info = await cardsInfo([...ids, ...dayOf.keys()], true, good);
+  const info = await cardsInfo([...ids, ...dayOf.keys(), ...held], true, good);
   if (rc) keepRows(rc, info, good);
   const [steps, cards] = await Promise.all([deckSteps(info), buildCards(info, exAll || {}, () => ({}), true)]);
   const byId = new Map(info.map((c) => [c.cardId, c]));
@@ -712,7 +730,7 @@ async function fetchDeckNow() {
     const row = byId.get(c.id);
     Object.assign(c, phaseOf(row, steps), dayOf.has(c.id) ? { day: dayAfter(today, dayOf.get(c.id)), notBefore: 0 } : {});
   }
-  return { today: weave(cards.filter((c) => !c.day)), ahead: cards.filter((c) => c.day) };
+  return { today: weave(cards.filter((c) => !c.day && !held.has(c.id))), ahead: cards.filter((c) => c.day), bench: cards.filter((c) => held.has(c.id)) };
 }
 // each deck's learning / relearning steps (minutes), so offline re-shows match Anki's timing
 async function deckSteps(info) {
@@ -747,6 +765,8 @@ function weave(cards) {
 // A new day has started: move its downloaded cards into today's deck (or the parked one while practising).
 function releaseAhead() {
   const t = ankiDay(), due = ahead.filter((c) => c.day <= t);
+  // cards today's limits held back get their turn on the new day
+  if (bench.length && !mirrorOn() && LS.get('benchDay', t) !== t) { LS.set('benchDay', t); setTimeout(() => planHere().catch((e) => console.warn(e))); }
   if (!due.length) return false;
   ahead = ahead.filter((c) => c.day > t);
   const into = practice ? practice.saved : null, list = into ? into.deck : deck, have = new Set(list.map((c) => c.id));
@@ -869,6 +889,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
     reps: c.reps || 0,   // how often you've reviewed it (each card wears with it: ambient.js)
     phase: 'review', notBefore: 0,
     ...(byDecks() ? { topic: deckTopicOf(c.deckName), lec: deckLecOf(c.deckName, deckTopicOf(c.deckName)) } : { topic: topicOf[c.note] || null, lec: lecOf[c.note] || null }),
+    ...(byDecks() ? { tagT: topicOf[c.note] || null, tagL: lecOf[c.note] || null } : {}),   // its tags' own, in case topics go back to coming from tags
     ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [],
     q: clean(c.question), a: splitAnswer(c.question, c.answer),
     next: (c.nextReviews || []).map((s) => s.replace(/[⁨⁩]/g, '')),
@@ -904,9 +925,9 @@ async function refreshExtras() {
     if (ex && JSON.stringify(ex) !== JSON.stringify(exAll)) {
       const first = !exAll && cur && !cur.ex;   // the very first sync: the card on screen gets its Explain button now
       exAll = ex; IDB.set('ex', ex);
-      const lists = [deck, ahead, practice ? practice.saved.deck : []];
+      const lists = [deck, ahead, bench, practice ? practice.saved.deck : []];
       for (const list of lists) for (const c of list) if (c && c.note) c.ex = ex[c.note] || null;
-      persist(); saveAhead();
+      persist(); saveAhead(); saveBench();
       if (first && cur.note && ex[cur.note] && curEl && curEl.isConnected && !drag) { cur.ex = ex[cur.note]; redrawCur(); }
     }
   } finally { extrasBusy = false; }
@@ -924,6 +945,7 @@ async function flush(all) {
     const s0 = Date.now();
     await anki('answerCards', { answers: answers.map(({ cardId, ease, t, ms }) => (onLocal() ? { cardId, ease, t, ms } : { cardId, ease })) }, 20000);
     done(answers);
+    if (!onLocal()) { const n = answers.filter((a) => a.fresh).length, p = LS.get('dayPlan', null); if (n && p) LS.set('dayPlan', p.day === ankiDay() ? { ...p, intro: p.intro + n, newLeft: p.newLeft == null ? null : Math.max(0, p.newLeft - n) } : { day: ankiDay(), intro: n, unseen: null, newLeft: null }); }
     if (!onLocal()) noteLate(answers, s0, Date.now());
   }
   if (sus.length) { await anki('suspend', { cards: sus.map((a) => a.cardId) }, 20000); done(sus); }
@@ -967,8 +989,58 @@ function scheduleFlush() {
   flushTimer = setTimeout(async () => { await sync(false); scheduleFlush(); }, wait);
 }
 
-async function sync(refetch = true, all = false) {
+// Settings that decide which cards you get (daily numbers, deck, topics, mixing, learn-by dates) take effect at
+// once from the cards on the phone, reachable or not. `refetchDue` is kept until Anki has been asked again, so a
+// change made offline is followed by a full sync as soon as Anki answers, however long that takes.
+let applyN = 0;
+async function settingsApply() {
+  if (cfg.demo || !hasSource()) return;
+  LS.set('refetchDue', true);
+  if (!onLocal()) await planHere().catch((e) => console.warn('could not re-plan', e));
+  const n = ++applyN;
+  while (syncing) { await new Promise((r) => setTimeout(r, 150)); if (n !== applyN) return; }   // a sync already under way finishes first, and only the last change needs its own
+  await sync(true, true, true);
+  // a deck that was never downloaded is the one thing the phone can't do by itself
+  if (!online && !onPhone() && (mirrorOn() ? !Mirror.covers(scopeDecks()) : scopeDecks().length && !deck.length && !ahead.length)) toast('Saved · cards not on this phone yet download when Anki is next reachable');
+}
+
+// Puts a freshly picked day in place of the old one, keeping the card on screen and anything added to today.
+async function takeDeck(got) {
+  const fresh = got.today, pending = new Set(queue.map((a) => a.cardId));
+  ahead = got.ahead.filter((c) => !pending.has(c.id)); saveAhead();   // Anki's own schedule replaces any offline repeats
+  bench = (got.bench || []).filter((c) => !pending.has(c.id)); saveBench(); LS.set('benchDay', ankiDay());
+  if (stats.day !== today()) stats = { day: today(), reviewed: 0, best: 0, correct: 0 };
+  // cards brought in today from a lecture you chose to study (see studyLecture) aren't in Anki's list for
+  // today unless they're due, so keep the ones you haven't answered yet
+  const freshIds = new Set(fresh.map((c) => c.id));
+  const extras = (list) => list.filter((c) => (c.extra === ankiDay() || c.stay === ankiDay()) && !freshIds.has(c.id) && !pending.has(c.id));
+  if (practice) { // refresh the parked review session; leave the practice deck alone
+    const s = practice.saved;
+    s.deck = [...fresh.filter((c) => !pending.has(c.id)), ...extras(s.deck)]; s.cur = null; s.history = [];
+    s.doneCount = Math.min(s.doneCount, stats.reviewed); s.total = s.doneCount + s.deck.length;
+    persist();
+  } else {
+    // The card on screen stays on screen. Anki's list can leave it out even though it's still waiting
+    // (today's review cap counts cards in Anki's order, not ours), so ask about it before letting it go.
+    let keep = cur && fresh.find((c) => c.id === cur.id);
+    if (cur && !keep && !pending.has(cur.id)) {
+      try { keep = (await anki('findCards', { query: `${scopeSp()}cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
+    }
+    if (keep && keep !== true) Object.assign(cur, { topic: keep.topic, lec: keep.lec });   // topics may have changed (decks as topics)
+    const kept = extras(deck).filter((c) => c !== cur);
+    if (cur && (cur.extra === ankiDay() || cur.stay === ankiDay()) && !pending.has(cur.id)) keep = true;
+    deck = [...fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id)), ...kept];
+    if (cur && keep) deck.unshift(cur);
+    doneCount = Math.min(doneCount, stats.reviewed); total = doneCount + deck.length;
+    history = []; persist(); render(true);
+  }
+}
+
+// `here`: settings changed, so with the whole deck on the phone pick today again from the copy before
+// asking Anki anything.
+async function sync(refetch = true, all = false, here = false) {
   if (cfg.demo || syncing || !hasSource()) { setStatus(); return; }
+  const owed = !refetch && !onPhone() && !!LS.get('refetchDue', false);   // settings changed since Anki was last asked
   syncing = true; setStatus();
   // The big loading screen is for when there's nothing on the phone yet, or you asked for more cards;
   // a refresh in the background (back in the app, a new topic) shows a small bar on the done screen instead.
@@ -977,44 +1049,22 @@ async function sync(refetch = true, all = false) {
   try {
     await flush(all);
     await flushTags();
+    let picked = false;   // today already picked from the copy, and nothing newer came
     if (cfg.mirror && !onPhone() && cfg.url) {
+      if (here && mirrorOn()) { await takeDeck(await fetchDeck()); picked = true; }
       // the whole deck on the phone: send what happened here, then bring the copy up to date. With Anki out of
       // reach, study goes on from the copy.
-      const ok = await syncMirror(refetch);
+      const ok = await syncMirror(refetch || owed);
       if (!ok && !mirrorReady) throw new Error('offline');
-      online = ok; if (ok) retryAt = 0; else retryAt = Date.now() + 30000;
-    } else { online = true; retryAt = 0; }
-    if (refetch) {
-      const got = await fetchDeck(), fresh = got.today;
+      online = ok; if (ok) { retryAt = 0; picked = false; } else retryAt = Date.now() + 30000;
+    } else if (!owed) { online = true; retryAt = 0; }
+    if ((refetch && !picked) || (owed && (online || !mirrorOn()))) {
+      const asked = settingsKey(), got = await fetchDeck();
+      if (!mirrorOn()) { online = true; retryAt = 0; }
       lastFetch = Date.now(); fetchDay = ankiDay();
+      if (online && asked === settingsKey()) LS.set('refetchDue', false);
       Search.build();   // refresh the offline search index in the background (at most every 12 hours)
-      const pending = new Set(queue.map((a) => a.cardId));
-      ahead = got.ahead.filter((c) => !pending.has(c.id)); saveAhead();   // Anki's own schedule replaces any offline repeats
-      if (stats.day !== today()) stats = { day: today(), reviewed: 0, best: 0, correct: 0 };
-      // cards brought in today from a lecture you chose to study (see studyLecture) aren't in Anki's list for
-      // today unless they're due, so keep the ones you haven't answered yet
-      const freshIds = new Set(fresh.map((c) => c.id));
-      const extras = (list) => list.filter((c) => (c.extra === ankiDay() || c.stay === ankiDay()) && !freshIds.has(c.id) && !pending.has(c.id));
-      if (practice) { // refresh the parked review session; leave the practice deck alone
-        const s = practice.saved;
-        s.deck = [...fresh.filter((c) => !pending.has(c.id)), ...extras(s.deck)]; s.cur = null; s.history = [];
-        s.doneCount = Math.min(s.doneCount, stats.reviewed); s.total = s.doneCount + s.deck.length;
-        persist();
-      } else {
-        // The card on screen stays on screen. Anki's list can leave it out even though it's still waiting
-        // (today's review cap counts cards in Anki's order, not ours), so ask about it before letting it go.
-        let keep = cur && fresh.find((c) => c.id === cur.id);
-        if (cur && !keep && !pending.has(cur.id)) {
-          try { keep = (await anki('findCards', { query: `${scopeSp()}cid:${cur.id} (is:due OR is:new OR is:learn) -is:suspended -is:buried` })).length > 0; } catch {}
-        }
-        if (keep && keep !== true) Object.assign(cur, { topic: keep.topic, lec: keep.lec });   // topics may have changed (decks as topics)
-        const kept = extras(deck).filter((c) => c !== cur);
-        if (cur && (cur.extra === ankiDay() || cur.stay === ankiDay()) && !pending.has(cur.id)) keep = true;
-        deck = [...fresh.filter((c) => (!cur || c.id !== cur.id) && !pending.has(c.id)), ...kept];
-        if (cur && keep) deck.unshift(cur);
-        doneCount = Math.min(doneCount, stats.reviewed); total = doneCount + deck.length;
-        history = []; persist(); render(true);
-      }
+      await takeDeck(got);
     }
   } catch (e) {
     online = false; retryAt = Date.now() + 30000;
@@ -1023,6 +1073,111 @@ async function sync(refetch = true, all = false) {
   if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
     .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures());
 }
+// the settings that decide today's cards, to tell whether they changed while a sync was running
+const settingsKey = () => JSON.stringify([cfg.newLimit, cfg.revLimit, cfg.deck, cfg.decks, cfg.topicsFrom, cfg.mixNew, cfg.learnBy, cfg.weakFirst, cfg.aheadDays]);
+
+/* ---------- planning the days with Anki out of reach ---------- */
+// The days ahead, picked again from the cards already on the phone by the same rules fetchDeck asks Anki by:
+// which decks, which topics, how many new cards and reviews, mixing and learn-by dates. New cards that don't fit
+// today move to the days after, and come forward when the number goes up. Only the phone's plan changes; the
+// next sync asks Anki afresh.
+async function planHere() {
+  if (cfg.demo || onLocal() || !hasSource()) return;
+  const every = [...(practice ? practice.saved.deck : deck), ...ahead, ...bench];
+  // topics first: which decks are topics can change with the deck or the setting
+  const names = LS.get('decks', []) || [], tags = LS.get('tagList', []) || [];
+  const topics = await findTopicDecks(names, tags, async (d) => every.filter((c) => c.deck === d || (c.deck || '').startsWith(d + '::')).length);
+  if (setDeckTopics(topics)) {
+    const retopic = (c) => {
+      if (byDecks()) { if (c.tagT === undefined) { c.tagT = c.topic || null; c.tagL = c.lec || null; } c.topic = c.deck ? deckTopicOf(c.deck) : null; c.lec = c.deck ? deckLecOf(c.deck, c.topic) : null; }
+      else if (c.tagT !== undefined) { c.topic = c.tagT; c.lec = c.tagL; }
+    };
+    every.forEach(retopic);
+    for (const k of ['pcache', 'lcache']) { const m = await IDB.get(k); if (m) { Object.values(m).forEach(retopic); await IDB.set(k, m); } }
+    LS.set('ptopics', topicKeys(tags).sort(topicOrder));
+  }
+  // (nothing below waits, so no answer can slip in between)
+  const day = ankiDay(), park = practice ? practice.saved : null, list = park ? park.deck : deck, onScreen = park ? null : cur;
+  const inn = (c) => !c.deck || inScope(c.deck);
+  const p = LS.get('dayPlan', null), same = p && p.day === day;
+  const started = queue.filter((a) => a.fresh && ankiDay(a.t) === day).length, intro = (same ? p.intro : 0) + started;
+  // today's cards that stay whatever the numbers say: in their learning steps, coming back, or from a lecture you chose
+  const fixed = (c) => c.learn || c.repeat || c.extra === day || c.stay === day;
+  const out = [], stay = [], revs = [], fresh = [], later = [], seen = new Set();
+  for (const [from, cards] of [['deck', list], ['ahead', ahead], ['bench', bench]]) for (const c of cards) {
+    if (from !== 'deck' && !c.repeat && seen.has(c.id)) continue;
+    seen.add(c.id);
+    const today = from === 'deck' || !c.day || c.day <= day;
+    if (!inn(c)) out.push(c);
+    else if (today && fixed(c)) stay.push(c);
+    else if (c.isNew) fresh.push(c);
+    else if (today) revs.push(c);
+    else later.push(c);
+  }
+  let newCap = Math.max(0, cfg.newLimit - intro);
+  if (same && p.newLeft != null) newCap = Math.min(newCap, Math.max(0, p.newLeft - started));
+  const revCap = Math.max(0, cfg.revLimit), days = dealNew(fresh, newCap);
+  // the card you're looking at isn't taken away because a number went down
+  const first = (l) => (onScreen && l.includes(onScreen) ? [onScreen, ...l.filter((c) => c !== onScreen)] : l);
+  const now = first(days[0]);
+  if (onScreen && onScreen.isNew && inn(onScreen) && !fixed(onScreen) && !now.includes(onScreen)) {
+    for (const d of days) { const i = d.indexOf(onScreen); if (i >= 0) d.splice(i, 1); }
+    now.unshift(onScreen);
+  }
+  const reviews = first(revs), put = (c) => { delete c.day; return c; };
+  const next = [...weave([...stay.filter((c) => c.learn), ...reviews.slice(0, revCap), ...now].map(put)), ...stay.filter((c) => !c.learn)];
+  if (onScreen && next.includes(onScreen)) next.unshift(...next.splice(next.indexOf(onScreen), 1));
+  days.slice(1, -1).forEach((l, i) => l.forEach((c) => { c.day = dayAfter(day, i + 1); later.push(c); }));
+  ahead = later;
+  bench = [...out, ...reviews.slice(revCap).map(put), ...days[days.length - 1].map(put)];
+  if (park) { park.deck = next; park.cur = null; park.history = []; park.total = park.doneCount + next.length; }
+  else {
+    deck = next; total = doneCount + deck.length; history = [];
+    if (cur && !deck.includes(cur)) cur = null;
+  }
+  LS.set('benchDay', day); persist(); saveAhead(); saveBench();
+  if (!park) render(true);
+  setStatus(); updateUndo();
+}
+// New cards dealt out over the days: [today, tomorrow, …, not for now]. Learn-by topics get their share first
+// (goalNew), then the rest in the order they were added, a topic at a time if "Mix topics" is on (pickNewRest).
+function dealNew(cards, cap) {
+  const left = cards.slice().sort((a, b) => a.id - b.id), days = [];
+  const take = (l) => { for (const c of l) left.splice(left.indexOf(c), 1); return l; };
+  const robin = (groups) => { const o = []; for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length) o.push(g[i]); return o; };
+  const S = LS.get('statsData', null) || {}, order = {}, nb = LS.get('newBy', {}), began = (t) => (nb.day === ankiDay() && nb.n[t]) || 0;
+  const goals = activeGoals().map(([t, date]) => {
+    const row = (S.topics || []).find((r) => r.t === t), mine = left.filter((c) => c.topic === t);
+    let sorted = mine;
+    if (cfg.weakFirst) {   // how well each lecture is known, from the last stats: known cards ~95%, learning ~75%
+      const m = new Map();
+      for (const l of S.lectures || []) if (l.t === t && l.total) m.set(l.k, (0.95 * l.known + 0.75 * (l.total - l.unseen - l.known)) / l.total);
+      const lecs = [...new Set(mine.map((c) => c.lec).filter(Boolean))].sort((a, b) => (m.get(a) || 0) - (m.get(b) || 0) || byLec(a, b));
+      sorted = [...lecs.flatMap((k) => mine.filter((c) => c.lec === k)), ...mine.filter((c) => !c.lec)];
+      order[t] = lecs.map((k) => ({ k, m: Math.round((m.get(k) || 0) * 100) }));
+    }
+    // all of the topic's unseen cards count, not only those on the phone
+    const unseen = Math.max(mine.length, row ? row.unseen : 0), n = lbDays(date);
+    return { sorted, first: learnPace(unseen, began(t), n), share: learnPace(unseen, 0, n), until: daysUntil(date) };
+  });
+  if (goals.length) LS.set('lbOrder', order);
+  for (let d = 0; d === 0 || (left.length && cfg.newLimit > 0 && d < 400); d++) {
+    const mine = goals.map((g) => (d < Math.max(1, g.until) ? g.sorted.filter((c) => left.includes(c)).slice(0, d ? g.share : g.first) : []));
+    const got = take(cfg.mixNew !== false ? robin(mine) : mine.flat());
+    let n = Math.max(0, (d ? cfg.newLimit : cap) - got.length);
+    if (n && left.length) {
+      let rest = left;
+      if (cfg.mixNew !== false) {
+        const by = new Map(); for (const c of left) (by.get(c.topic) || by.set(c.topic, []).get(c.topic)).push(c);
+        const none = by.get(null) || by.get(undefined); by.delete(null); by.delete(undefined);
+        rest = robin([...by.values(), ...(none ? [none] : [])]);
+      }
+      got.push(...take(rest.slice(0, n)));
+    }
+    days.push(got);
+  }
+  return [...days, left];
+}
 
 // One sync of the whole deck kept on the phone (mirror.js). True if Anki took everything and the copy is up to date.
 let mirrorPulledAt = 0;
@@ -1030,6 +1185,9 @@ async function syncMirror(full) {
   // a quick sync (answers waiting) only sends; the copy itself is brought up to date on the normal syncs
   try {
     Load.use(MIRROR_PLAN);
+    // A computer that's asleep doesn't refuse, it just never answers, and the sync's own requests wait up to a
+    // minute. The copy is here to study from, so ask once, briefly, before starting.
+    if (mirrorReady) await Mirror.reach(cfg.url, cfg.key);
     const r = await Mirror.sync({ url: cfg.url, key: cfg.key, scope: scopeDecks().join('\n'), track: (k, d, n) => Load.at(k, d, n),
       media: full || !mirrorPulledAt, extras: full && Date.now() - mirrorPulledAt > 6 * 3600e3, pullCards: full || !mirrorReady });
     if (r.pulled) mirrorPulledAt = Date.now();
@@ -1797,10 +1955,10 @@ function updateBadBtn() {
 // Flags apply to the note, so every copy of it (review deck, parked deck, week ahead, practice cache) is updated.
 function markNote(note, card, fn) {
   const mark = (list) => { for (const c of list || []) if (c.note === note) fn(c); };
-  mark(deck); mark(ahead); if (practice) mark(practice.saved.deck); mark(history.map((h) => h.card)); fn(card);
+  mark(deck); mark(ahead); mark(bench); if (practice) mark(practice.saved.deck); mark(history.map((h) => h.card)); fn(card);
   if (curEl && cur && cur.note === note) curEl.querySelector('.rep').classList.toggle('on', !!((cur.reports && cur.reports.length) || cur.bad));
   IDB.get('pcache').then((pc) => { if (pc) { mark(Object.values(pc)); IDB.set('pcache', pc); } });
-  saveAhead();
+  saveAhead(); saveBench();
 }
 
 /* ---------- report a card ---------- */
@@ -1963,7 +2121,7 @@ async function openEdit(c) {
   } catch (e) {
     if (edCard !== c) return;
     $('#edDel').disabled = e.message !== 'gone';   // a card Anki no longer has can still go from the phone
-    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onLocal() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. Editing needs Anki open on your computer.', true);
+    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onLocal() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. To edit cards offline, turn on “Keep the whole deck on this phone” in Settings while Anki is open.', true);
   }
 }
 function closeEdit() {
@@ -1975,11 +2133,11 @@ function closeEdit() {
 // practice cache, search index) shows the new text straight away.
 function edApply(byId, note, fields) {
   const fix = (c) => { const n = c && byId.get(c.id); if (n) { c.q = n.q; c.a = n.a; } };
-  for (const list of [deck, ahead, practice ? practice.saved.deck : [], history.map((h) => h.card)]) for (const c of list || []) fix(c);
+  for (const list of [deck, ahead, bench, practice ? practice.saved.deck : [], history.map((h) => h.card)]) for (const c of list || []) fix(c);
   if (cur) fix(cur);
   if (!cfg.demo) {
     IDB.get('pcache').then((pc) => { if (pc) { Object.values(pc).forEach(fix); IDB.set('pcache', pc); } });
-    persist(); saveAhead();
+    persist(); saveAhead(); saveBench();
     if (note && fields) Search.noteChanged(note, fields);
   }
   if (cur && curEl && byId.has(cur.id)) redrawCur();
@@ -2090,6 +2248,7 @@ function dropCards(ids, note) {
   deck = deck.filter((c) => !gone(c));
   total = Math.max(doneCount, total - (before - deck.length));
   if (ahead.some(gone)) { ahead = ahead.filter((c) => !gone(c)); saveAhead(); }
+  if (bench.some(gone)) { bench = bench.filter((c) => !gone(c)); saveBench(); }
   if (practice) { const s = practice.saved; s.deck = s.deck.filter((c) => !gone(c)); s.total = s.doneCount + s.deck.length; }
   history = history.filter((h) => !gone(h.card));
   queue = queue.filter((a) => !ids.has(a.cardId));
@@ -2162,7 +2321,7 @@ async function openAdd(from) {
   } catch (e) {
     if (!edNew) return;
     edMsg(e.message === 'demo' ? 'The demo deck can’t take new cards. Connect your own deck in Settings to add some.'
-      : onLocal() ? 'Couldn’t open: ' + (e.message || e) : 'Can’t reach Anki right now. Adding a card needs Anki open on your computer.', true);
+      : onLocal() ? 'Couldn’t open: ' + (e.message || e) : 'Can’t reach Anki right now. To add cards offline, turn on “Keep the whole deck on this phone” in Settings while Anki is open.', true);
   }
 }
 $('#edType').onchange = async () => {
@@ -3210,6 +3369,11 @@ $('#done2').onclick = endPractice;
 $('#doneMistakes').onclick = startMistakes;
 $('#pMistakes').onclick = startMistakes;
 
+// new cards started today on this phone, by topic: they count towards a learn-by topic's share for the day (dealNew)
+function countNew(t, by) {
+  let b = LS.get('newBy', null); if (!b || b.day !== ankiDay()) b = { day: ankiDay(), n: {} };
+  b.n[t] = Math.max(0, (b.n[t] || 0) + by); LS.set('newBy', b);
+}
 let uidSeq = Date.now();
 let lastAnswerAt = 0;   // when the last card was graded (to catch grades made by swiping home)
 function answer(ease, dir, px, py) {
@@ -3225,7 +3389,8 @@ function answer(ease, dir, px, py) {
   // (answers still held back for undo haven't reached the copy yet, so they're played first)
   const held = mirrorOn() && !practice ? queue.filter((a) => a.cardId === card.id && !a.suspend).map(({ ease, t, ms }) => ({ ease, t, ms })) : [];
   const mirrorNext = mirrorOn() && !practice ? Mirror.next(card.id, ease, Date.now(), held) : undefined;
-  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs });
+  if (!cfg.demo && !practice && !card.repeat && card.isNew) { h.began = card.topic || ''; countNew(h.began, 1); }
+  if (!cfg.demo && !practice && !card.repeat) queue.push({ uid: h.uid, cardId: card.id, ease, t: Date.now(), ms: tookMs, ...(card.isNew ? { fresh: true } : {}) });
   const at = deck.indexOf(card); deck.splice(at < 0 ? 0 : at, 1);
   closeExplain(true); Interact.hideNote();
 
@@ -3594,6 +3759,7 @@ function undo() {
   if (h.time && appTime[h.time[0]]) {   // an undone answer doesn't count towards the day
     const d = appTime[h.time[0]]; d[0] = Math.max(0, d[0] - h.time[1]); d[1] = Math.max(0, d[1] - 1); LS.set('appTime', appTime);
   }
+  if (h.began != null) countNew(h.began, -1);
   if (h.mistake) dropMistake(h.card.id);
   if (h.gaveWay) { deck.splice(Math.min(h.gaveWay.at, deck.length), 0, h.gaveWay.card); total++; }
   if (h.reinserted) { const i = deck.indexOf(h.reinserted); if (i >= 0) deck.splice(i, 1); }
@@ -4987,9 +5153,15 @@ function closeSheet() {
   if (readEx) readEx.stop();
   if (cardsDirty && hasSource() && !cfg.demo) {   // a sync already under way finishes first, then this one runs
     cardsDirty = false;
-    const go = () => (syncing ? setTimeout(go, 300) : sync(true, true));
-    go();
+    settingsApply();
   }
+}
+// Anki's own daily limit still holds, so a bigger number here does nothing: say so rather than look broken
+function limitMsg() {
+  const p = LS.get('dayPlan', null), el = $('#sNewMsg');
+  const most = p && p.day === ankiDay() && p.newLeft != null && p.unseen > p.newLeft ? p.intro + p.newLeft : Infinity;
+  el.hidden = !!cfg.demo || onPhone() || cfg.newLimit <= most;
+  if (!el.hidden) el.textContent = `Anki's own limit allows ${most} new card${most === 1 ? '' : 's'} today, so that's what you'll get. To have more, raise it in Anki's deck options.`;
 }
 // the one line under each group's name, saying how it's set
 const THEME_NAMES = { lcd: 'LCD' };
@@ -5000,6 +5172,7 @@ function sumUI() {
     : onPhone() ? (phoneN ? `On this phone · ${sd.length ? deckName : phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
     : cfg.url ? `Anki on your computer · ${deckName}` : 'Not set up yet';
   $('#sumDaily').textContent = `${cfg.newLimit} new · up to ${cfg.revLimit} reviews`;
+  limitMsg();
   $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
   const t = cfg.theme && THEMES[cfg.theme] ? cfg.theme : 'classic';
   $('#sumLook').textContent = THEME_NAMES[t] || t[0].toUpperCase() + t.slice(1);
@@ -5047,8 +5220,11 @@ function readSpeedUI() {
   if (!readEx.running) readEx.restart();   // already playing: leave it (opening the group calls this twice)
 }
 $('#sWeb').onchange = (e) => { cfg.ankiweb = e.target.checked; saveCfg(); SFX.pick(e.target.checked); };
-// re-pick today's new cards straight away (only possible while Anki is reachable)
-$('#sAhead').onchange = (e) => { cfg.aheadDays = +e.target.value; saveCfg(); cardsDirty = true; };
+$('#sAhead').onchange = (e) => {
+  const more = +e.target.value > aheadN() + 1;
+  cfg.aheadDays = +e.target.value; saveCfg(); cardsDirty = true;
+  if (more && !online) toast('Saved · the extra days download when Anki is next reachable');
+};
 $('#sMirror').onchange = async (e) => {
   const box = e.target; SFX.pick(box.checked);
   if (box.checked) {
@@ -5070,7 +5246,7 @@ $('#sMirror').onchange = async (e) => {
   box.disabled = false; renderMirrorUI();
   Load.asked = true; sync(true, true);
 };
-$('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); sync(true); };
+$('#sMix').onchange = (e) => { cfg.mixNew = e.target.checked; saveCfg(); SFX.pick(e.target.checked); settingsApply(); };
 $('#sAutoEx').onchange = (e) => { cfg.autoEx = e.target.value; saveCfg(); SFX.pick(); $('#sSkipRow').hidden = cfg.autoEx === 'off'; };
 // theme: applied at once; the <head> script re-applies it before the first paint on the next launch
 // the colour each header looks (its paper texture averaged out), which is also --bar in themes.css (#sbar)
@@ -5299,6 +5475,7 @@ async function loadSaved() {
   queue = (await IDB.get('queue')) || [];
   tagQueue = (await IDB.get('tags')) || [];
   ahead = ((await IDB.get('ahead')) || []).filter((c) => c.deck !== 'Demo');
+  bench = (await IDB.get('bench')) || [];
   mistakes = (await IDB.get('mistakes')) || { day: '', cards: {} };
   const meta = (await IDB.get('meta')) || {};
   doneCount = meta.doneCount || 0; total = meta.total || deck.length; combo = meta.combo || 0;
@@ -5412,7 +5589,8 @@ document.addEventListener('visibilitychange', () => {
   else { persist(); saveAhead(true); if (queue.length) flush(true).catch(() => {}); flushTags().catch(() => {}); }  // leaving the app: push everything
 });
 addEventListener('online', () => sync(!deck.length));
-setInterval(() => { if ((queue.length || tagQueue.length) && document.visibilityState === 'visible' && Date.now() > retryAt) sync(false); }, 60000);
+// (with the whole deck on the phone, answers and changes wait in the copy instead of the queue)
+setInterval(() => { if ((queue.length || tagQueue.length || LS.get('refetchDue', false) || (mirrorWaiting && !online)) && document.visibilityState === 'visible' && Date.now() > retryAt) sync(false); }, 60000);
 
 // Home-screen apps on iOS resume instead of reloading, so they can run an old version for days.
 // Check for an update whenever the app comes back, and reload into it as soon as it's installed.
