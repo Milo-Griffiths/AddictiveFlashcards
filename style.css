@@ -270,10 +270,13 @@ ol.pf .pfn { display: inline-block; width: var(--pad); margin-left: calc(-1 * va
 .dmulti .dnote { margin: 6px 0 8px; font-size: 13px; color: var(--dim); }
 
 #hap { position: fixed; left: -100px; top: -100px; opacity: 0; pointer-events: none; }
-/* invisible native switches over buttons (iPhone only), so a real tap plays the system haptic.
+/* invisible native switches (iPhone only), so a real tap plays the system haptic: straight over the card, and
+   inside a label over buttons, because a switch under the finger stops the list from scrolling (Hap in app.js).
    They must keep their native look (no appearance: none) or iOS won't tick. */
 .hsw { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; z-index: 6; cursor: pointer; }
-.nohap .hsw, button:disabled > .hsw, .card.revealed > .hsw, .card.next > .hsw { display: none; }
+.nohap .hsw, button:disabled > .hsw, .card.revealed > .hsw, .card.next > .hsw { display: none !important; }
+label.hsw { overflow: hidden; }
+label.hsw > input { position: absolute; inset: 0; margin: 0; visibility: hidden; pointer-events: none; }
 [hidden] { display: none !important; }
 
 /* top-right controls */
