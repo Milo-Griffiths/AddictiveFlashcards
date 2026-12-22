@@ -21,7 +21,7 @@ const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks']);
 const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
-const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stLecOpen', 'tab', 'remind', 'backupAt']);
+const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stTopic', 'tab', 'remind', 'backupAt']);
 // set while a backup is being restored, so nothing the app still holds in memory is saved over it before the reload
 let restoring = false;
 const nsKey = (k) => (SHARED.has(k) || cfg.source !== 'phone' ? k : 'phone.' + k);
