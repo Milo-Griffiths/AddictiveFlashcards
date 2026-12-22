@@ -97,7 +97,7 @@ test('term in review', { skip: !chromium && 'Playwright is not installed' }, asy
   await t.test('Stats opens any term, and the one under way is "so far"', async () => {
     const { page } = await fresh('2026-11-05T15:00:00'); await setup(page);
     assert.ok(await page.isHidden('#doneRecap'));                                  // mid-term: not offered
-    await page.evaluate(() => openStats());
+    await page.evaluate(() => openStats()); await page.click('#stTab-history');
     await page.click('[data-recap="2026-autumn"]');
     assert.equal(await page.textContent('#rcTitle'), 'Autumn term 2026 so far');
     assert.match(await text(page, 1), /36 ?days in a row.*still going/);

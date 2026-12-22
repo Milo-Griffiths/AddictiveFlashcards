@@ -122,7 +122,7 @@ test('mirror cards in a session', { skip: !chromium && 'Playwright is not instal
     await grade(page, 3);
     await page.evaluate(() => sync(true, true));
     assert.equal(await page.evaluate(() => deck.filter((c) => c.flip).length), 1);
-    await page.evaluate(() => { const i = deck.findIndex((c) => c.flip); deck.unshift(...deck.splice(i, 1)); cur = null; render(true); reveal(); });
+    await page.evaluate(() => { const i = deck.findIndex((c) => c.flip); warm = { left: 0, at: Date.now() }; deck.unshift(...deck.splice(i, 1)); cur = null; render(true); reveal(); });
     await page.evaluate(() => sync(true, true));
     assert.equal(await page.evaluate(() => !!cur.flip && deck[0] === cur && deck.filter((c) => c.flip).length === 1), true);
     await page.evaluate(() => edApply(new Map([[1001, { id: 1001, q: 'In Haskell, what is currying?', a: 'One argument at a time, each call returning a function.' }]])));

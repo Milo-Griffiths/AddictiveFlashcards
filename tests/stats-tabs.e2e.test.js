@@ -78,7 +78,7 @@ test('stats tabs', { skip: !chromium && 'playwright is not installed' }, async (
   await t.test('History, by arrow key; tapping a day; nothing wider than the screen', async () => {
     await page.focus('#stTab-topics');
     await page.keyboard.press('ArrowRight');
-    assert.deepEqual(await titles(), ['Activity', 'How you grade', 'Records and goals']);
+    assert.deepEqual(await titles(), ['Activity', 'Term in review', 'How you grade', 'Records and goals']);
     await page.click('.bars [data-day] >> nth=20');
     assert.doesNotMatch(await page.textContent('#stDayInfo'), /Tap a day/);
     for (const k of ['now', 'topics', 'history']) {

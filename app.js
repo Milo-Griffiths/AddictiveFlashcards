@@ -131,7 +131,7 @@ const todaysMistakes = () => (mistakes.day === ankiDay() ? Object.values(mistake
 function addMistake(card) {
   if (mistakes.day !== ankiDay()) mistakes = { day: ankiDay(), cards: {} };
   if (mistakes.cards[card.id]) return false;
-  const { why, repeat, notBefore, next, learn, day, ...c } = card;
+  const { why, repeat, notBefore, next, learn, day, echo: _e, ...c } = card;
   mistakes.cards[card.id] = c; IDB.set('mistakes', mistakes);
   return true;
 }
