@@ -280,8 +280,13 @@
   <div class="panel" id="stPanel">
     <div class="grab"></div>
     <div class="head"><div><small id="stWhen"></small><h2>Stats</h2></div><button id="stClose" class="icon" type="button" aria-label="Close stats">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <div id="stBody"></div>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div id="stTabs" class="seg three" role="tablist" hidden>
+        <button type="button" role="tab" id="stTab-now" data-tab="now" aria-controls="stBody">Now</button>
+        <button type="button" role="tab" id="stTab-topics" data-tab="topics" aria-controls="stBody">Topics</button>
+        <button type="button" role="tab" id="stTab-history" data-tab="history" aria-controls="stBody">History</button>
+      </div></div>
+    <div id="stBody" role="tabpanel"></div>
   </div>
 </div>
 

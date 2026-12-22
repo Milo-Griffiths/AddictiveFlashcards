@@ -2,7 +2,9 @@
 /* Stats page and learn-by dates. Loaded after app.js and uses its helpers (anki, cfg, SFX, LS, haptic…).
    Everything comes from Anki's own review log, so reviews done in Anki itself count too, plus the phone's own
    record of what it studied, so a day counts as soon as you study, even before the answers reach Anki.
-   The last result is kept on the phone, so the page opens instantly and still works offline. */
+   The last result is kept on the phone, so the page opens instantly and still works offline.
+   Three tabs: Now (today, what to work on, what's coming), Topics (each with its lectures and learn-by date)
+   and History (activity, grading, records). It always opens on Now. */
 
 const ROLL = 4 * 3600e3;                                       // Anki's day starts at 4am
 const dayKey = (ms) => new Date(ms - ROLL).toLocaleDateString('en-CA');
@@ -154,20 +156,22 @@ function streaks(today, pend) {
   return { cur, best: Math.max(best, cur), doneToday: !!has(today) };
 }
 const BADGES = {
-  reviews: { name: 'Reviews', steps: [100, 500, 1000, 2500, 5000, 10000, 25000], fmt: (n) => fmtN(n) + ' reviews' },
-  streak: { name: 'Day streak', steps: [3, 7, 14, 30, 60, 100, 365], fmt: (n) => `${n}-day streak` },
-  combo: { name: 'Combo', steps: [10, 25, 50, 75, 100, 150, 200], fmt: (n) => `×${n} combo` },
+  reviews: { name: 'Reviews', now: fmtN, steps: [100, 500, 1000, 2500, 5000, 10000, 25000], fmt: (n) => fmtN(n) + ' reviews' },
+  streak: { name: 'Longest streak', now: (n) => `${n} day${n === 1 ? '' : 's'}`, steps: [3, 7, 14, 30, 60, 100, 365], fmt: (n) => `${n}-day streak` },
+  combo: { name: 'Best combo', now: (n) => `×${n}`, steps: [10, 25, 50, 75, 100, 150, 200], fmt: (n) => `×${n} combo` },
 };
 
 /* ---------- page ---------- */
 let S = null, stOpen = false, goalChanged = false, stLoading = false, stFailed = false;
-const stPanel = $('#stPanel'), stBody = $('#stBody');
+let stTab = 'now', stAllHard = false, drawLate = false;
+const stPanel = $('#stPanel'), stBody = $('#stBody'), stTabs = $('#stTabs');
 
 function openStats() {
-  stOpen = true;
+  stOpen = true; stAllHard = drawLate = false; markTab('now');
   $('#stats').hidden = false; stPanel.scrollTop = 0; stPanel.classList.remove('scrolled');
   haptic(1); SFX.open();
   S = cfg.demo ? demoStats() : LS.get('statsData', null);
+  stTabs.hidden = !S;
   if (S) draw(true); else { stBody.innerHTML = '<div class="st-empty"><div class="spin"></div>Reading your review history…</div>'; $('#stWhen').textContent = ''; }
   if (!cfg.demo) refreshStats(!S);
 }
@@ -179,13 +183,33 @@ function closeStats() {
     if (!cfg.demo && !practice) { toast("Today's new cards updated for your learn-by dates"); settingsApply(); }
   }
 }
+function markTab(t) {
+  stTab = t;
+  for (const b of stTabs.children) { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
+  stBody.setAttribute('aria-labelledby', `stTab-${t}`);
+}
+stTabs.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (!b || !S || b.dataset.tab === stTab) return;
+  markTab(b.dataset.tab); stPanel.scrollTop = 0; stPanel.classList.remove('scrolled');
+  SFX.pick(); haptic(1); draw(true, true);
+});
+stTabs.addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!step) return;
+  e.preventDefault(); e.stopPropagation();
+  const all = [...stTabs.children], b = all[(all.findIndex((x) => x.dataset.tab === stTab) + step + all.length) % all.length];
+  b.focus(); b.click();
+});
 async function refreshStats(first) {
   if (stLoading || !hasSource()) { if (!S) stBody.innerHTML = '<div class="st-empty">Connect to Anki in Settings to see your stats.</div>'; return; }
   stLoading = true; $('#stWhen').textContent = S ? 'Updating…' : '';
   try {
     const fresh = await gatherStats();
     LS.set('statsData', fresh); S = fresh; stFailed = false;
-    if (stOpen) draw(first);
+    stTabs.hidden = false;
+    // a date box in use isn't rebuilt under your finger: the new numbers wait until you're done with it
+    if (stOpen) { if (document.activeElement && document.activeElement.closest('#stBody [data-learn]')) drawLate = true; else draw(first); }
   } catch (e) {
     console.warn('stats failed', e); stFailed = true;
     if (!S) stBody.innerHTML = onPhone() ? "<div class=\"st-empty\">Couldn't work out your stats.<br>Try again in a moment.</div>" : "<div class=\"st-empty\">Can't reach Anki right now.<br>Your stats will show the next time it's reachable.</div>";
@@ -197,7 +221,7 @@ function whenLine() {
   $('#stWhen').textContent = S.demo ? 'Demo data' : stLoading ? 'Updating…' : stFailed ? `Offline · from ${ago}` : mins < 1 ? 'Up to date' : `Updated ${ago}`;
 }
 
-function draw(animate) {
+function draw(animate, quiet) {
   const today = dayKey(Date.now());
   // answers still waiting on the phone aren't in Anki's log yet, so add them to today
   const pend = pendingByDay();
@@ -209,15 +233,9 @@ function draw(animate) {
   const todayOk = Math.min(todayN, Math.max(logOk, !S.demo && stats.day === today ? stats.correct || 0 : 0));
   const st = streaks(today, pend);
   const bestCombo = Math.max(records.bestCombo || 0, stats.best || 0, S.bestRun || 0);
-  const html = [
-    secToday(todayN, todayOk, st, today),
-    secActivity(today, pend, dayMs(today)),
-    secTopics(),
-    secLectures(),
-    secForecast(dueAhead(today, todayN)),
-    secStruggle(),
-    secRecords(st, bestCombo, todayN),
-  ].join('');
+  const html = (stTab === 'topics' ? [secTopics()]
+    : stTab === 'history' ? [secActivity(today, pend, dayMs(today)), secGrade(), secRecords(st, bestCombo, todayN)]
+    : [secToday(todayN, todayOk, st, today), secWork(), secForecast(dueAhead(today, todayN))]).join('');
   stBody.innerHTML = html; Interact.plain(stBody);
   whenLine();
   stBody.classList.toggle('still', !animate);
@@ -225,7 +243,7 @@ function draw(animate) {
     stBody.classList.remove('in'); void stBody.offsetWidth;
     requestAnimationFrame(() => stBody.classList.add('in'));
     countUp();
-    setTimeout(() => stOpen && SFX.chart(), 140);
+    if (!quiet) setTimeout(() => stOpen && SFX.chart(), 140);
   } else stBody.classList.add('in');
   badgeCheck(st, bestCombo);
 }
@@ -336,7 +354,7 @@ function lbHint(r) {
 }
 function lbChip(r) {
   const d = (cfg.learnBy || {})[r.t], days = d ? daysUntil(d) : null;
-  if (!d) return '<span class="lb-chip add">+ Learn by</span>';
+  if (!d) return '';
   if (days >= 0 && !r.unseen) return '<span class="lb-chip done">Learned</span>';
   return `<span class="lb-chip${days < 0 ? ' past' : days <= 3 ? ' soon' : ''}">${days < 0 ? 'Date passed' : days === 0 ? 'Learn today' : `Learn by ${fmtDay(d).replace(/^\w+ /, '')}`}</span>`;
 }
@@ -350,30 +368,40 @@ function lbTotal() {
   return `<p class="lb-total warn">${many ? 'Your learn-by dates need' : 'Your learn-by date needs'} about <b>${pace}</b> new cards a day, more than your daily limit of ${lim}, so days will run long.
     ${lim ? `To stay at ${lim} a day, move ${many ? 'them' : 'it'} later: ${many ? 'together they' : 'it'} would be learned by ${fmtDay(addDays(new Date().toLocaleDateString('en-CA'), n))}.` : ''}</p>`;
 }
-function secTopics() {
-  if (!S.topics.length) return sec('Topics', TOPICS_HINT);
-  const rows = S.topics.map((r) => {
-    const learning = r.total - r.unseen - r.known, d = (cfg.learnBy || {})[r.t];
-    return `<div class="trow" data-topic="${esc(r.t)}">
-      <div class="top"><b>${esc(topicName(r.t))}</b>${lbChip(r)}</div>
-      <div class="stack"><i class="k" style="--w:${r.known / r.total}"></i><i class="y" style="--w:${learning / r.total}"></i><i class="u" style="--w:${r.unseen / r.total}"></i></div>
-      <p class="sub">${pct(r.total - r.unseen, r.total)}% seen · ${fmtN(r.known)} known · ${fmtN(learning)} learning · ${fmtN(r.unseen)} new${r.rev >= 5 ? ` · <span class="${r.ok / r.rev < 0.8 ? 'warn' : ''}">${pct(r.ok, r.rev)}% recalled</span>` : ''}</p>
-      <div class="lb-slot">${lbLine(r)}</div>
+// Topics: a bar each, the least you need to compare them. Tapping one opens its counts, learn-by date and lectures.
+const anyGoal = () => S.topics.some((r) => (cfg.learnBy || {})[r.t]);
+function topicRow(r) {
+  const learning = r.total - r.unseen - r.known, d = (cfg.learnBy || {})[r.t], open = LS.get('stTopic', '') === r.t;
+  const lecs = (S.lectures || []).filter((l) => l.t === r.t).sort((a, b) => byLec(a.k, b.k));
+  return `<div class="trow${open ? ' open' : ''}" data-topic="${esc(r.t)}">
+    <button type="button" class="tsum" aria-expanded="${open}">
+      <span class="top"><b>${esc(topicName(r.t))}</b><span class="lb-cslot">${lbChip(r)}</span></span>
+      ${stack(r)}
+      <span class="sub">${pct(r.known, r.total)}% known · ${pct(r.total - r.unseen, r.total)}% seen${r.rev >= 5 ? ` · <span class="${r.ok / r.rev < 0.8 ? 'warn' : ''}">${pct(r.ok, r.rev)}% recalled</span>` : ''}</span>
+    </button>
+    <div class="tmore">
+      <p class="tcount">${fmtN(r.known)} known · ${fmtN(learning)} learning · ${fmtN(r.unseen)} new</p>
       <div class="lb-edit">
         <div class="lb-fields">
           <label>Learn every card by <input type="date" data-learn="${esc(r.t)}" value="${d || ''}" min="${new Date().toLocaleDateString('en-CA')}"></label>
           <button type="button" class="ghost" data-clear="${esc(r.t)}"${d ? '' : ' hidden'}>Remove</button>
         </div>
+        <div class="lb-slot">${lbLine(r)}</div>
         <p class="lb-hint">${lbHint(r)}</p>
       </div>
-    </div>`;
-  }).join('');
-  return sec('Topics', `<div class="key"><span><i class="k"></i>Known</span><span><i class="y"></i>Learning</span><span><i class="u"></i>New</span></div><div class="lb-tslot">${lbTotal()}</div>${rows}
-    <label class="tog lb-weak"><input type="checkbox" id="stWeak"${cfg.weakFirst ? ' checked' : ''}> <span><b>Weakest lecture first</b><small>Learn-by topics start with the lecture you know least, instead of course order.</small></span></label>
-    <p class="muted fine">Tap a topic to set a learn-by date: its new cards are spread evenly so you've seen them all by then. Known: you'll next see it in 3+ weeks. Recalled: reviews you got right in the last 30 days.</p>`, ' id="stTopics"');
+      ${lecs.length ? `<h4>Lectures · tap to practise</h4><div class="llist">${lecs.map((l, i) => lecRow(l, i, false)).join('')}</div>` : ''}
+    </div>
+  </div>`;
+}
+function secTopics() {
+  if (!S.topics.length) return sec('Topics', TOPICS_HINT);
+  return sec('Topics', `<div class="key"><span><i class="k"></i>Known</span><span><i class="y"></i>Learning</span><span><i class="u"></i>New</span></div>
+    <div class="lb-tslot">${lbTotal()}</div>${S.topics.map(topicRow).join('')}
+    <label class="tog lb-weak"${anyGoal() || cfg.weakFirst ? '' : ' hidden'}><input type="checkbox" id="stWeak"${cfg.weakFirst ? ' checked' : ''}> <span><b>Weakest lecture first</b><small>Learn-by topics start with the lecture you know least, instead of course order.</small></span></label>
+    <p class="muted fine">Tap a topic for its lectures, or to set a date to learn it by. Known: next seen in 3+ weeks. Recalled: right in the last 30 days.</p>`, ' id="stTopics"');
 }
 
-// Lectures: how well you know each one, grouped by topic. The weakest few are called out at the top, and
+// Lectures: how well you know each one, inside its topic. The weakest few are called out on the Now tab, and
 // tapping a lecture starts a practice round of just its cards.
 const lecRecall = (r) => (r.rev >= 5 ? r.ok / r.rev : null);
 function lecWeak(r) {          // lower is weaker; only lectures you've mostly started count as weak spots
@@ -381,33 +409,29 @@ function lecWeak(r) {          // lower is weaker; only lectures you've mostly s
   const rc = lecRecall(r);
   return (r.known / r.total) * 0.5 + (rc === null ? 0.5 : rc) * 0.5 - Math.min(r.hard, 5) * 0.06;
 }
+const stack = (r) => `<span class="stack"><i class="k" style="--w:${r.known / r.total}"></i><i class="y" style="--w:${(r.total - r.unseen - r.known) / r.total}"></i><i class="u" style="--w:${r.unseen / r.total}"></i></span>`;
 function lecRow(r, i, showTopic) {
-  const learning = r.total - r.unseen - r.known, rc = lecRecall(r), n = lecNum(r.k);
+  const rc = lecRecall(r), n = lecNum(r.k);
   const seen = r.total - r.unseen;
   const note = !seen ? 'not started' : seen < r.total * 0.5 ? `${seen} of ${r.total} seen${r.hard ? ` · <span class="warn">${r.hard} struggling</span>` : ''}`
     : `${pct(r.known, r.total)}% known${rc !== null ? ` · <span class="${rc < 0.8 ? 'warn' : ''}">${pct(r.ok, r.rev)}% recalled</span>` : ''}${r.hard ? ` · <span class="warn">${r.hard} struggling</span>` : ''}`;
   return `<button type="button" class="lrow${r.unseen === r.total ? ' unstarted' : ''}" data-lec="${esc(r.k)}" style="--d:${i * 30}ms">
-    <span class="ln">${showTopic ? esc(topicName(r.t)) + ' ' : ''}${n < 999 ? 'L' + n : '·'}</span>
+    <span class="ln">${n < 999 ? 'L' + n : '·'}</span>
     <span class="lt">${esc(lecTitle(r.k))}</span>
-    <span class="stack"><i class="k" style="--w:${r.known / r.total}"></i><i class="y" style="--w:${learning / r.total}"></i><i class="u" style="--w:${r.unseen / r.total}"></i></span>
-    <small>${note}</small></button>`;
+    ${stack(r)}
+    <small>${showTopic ? esc(topicName(r.t)) + ' · ' : ''}${note}</small></button>`;
 }
-function secLectures() {
-  const L = S.lectures || [];
-  if (!L.length) return '';
-  const open = LS.get('stLecOpen', []);
-  const weak = L.filter((r) => lecWeak(r) !== null && lecWeak(r) < 0.6).sort((a, b) => lecWeak(a) - lecWeak(b)).slice(0, 3);
-  const top = weak.length ? `<h4 class="first">Needs work</h4><div class="llist">${weak.map((r, i) => lecRow(r, i, true)).join('')}</div>` : '';
-  const groups = S.topics.map((t) => {
-    const rows = L.filter((r) => r.t === t.t).sort((a, b) => byLec(a.k, b.k));
-    if (!rows.length) return '';
-    const started = rows.filter((r) => r.unseen < r.total).length;
-    return `<details class="lgroup" data-topic="${esc(t.t)}"${open.includes(t.t) ? ' open' : ''}>
-      <summary><b>${esc(topicName(t.t))}</b><span>${started} of ${rows.length} started</span></summary>
-      <div class="llist">${rows.map((r, i) => lecRow(r, i, false)).join('')}</div></details>`;
-  }).join('');
-  return sec('Lectures', `<p class="muted fine top">How well you know each lecture. Tap one to practise just its cards.</p>${top}${weak.length ? '<h4>By topic</h4>' : ''}${groups}`, ' id="stLectures"');
+// What to work on: the weakest lectures, and the cards you've pressed Again on most (three, then the rest on request)
+function secWork() {
+  const weak = (S.lectures || []).map((r) => [r, lecWeak(r)]).filter(([, w]) => w !== null && w < 0.6).sort((a, b) => a[1] - b[1]).slice(0, 3).map(([r]) => r);
+  const hard = stAllHard ? S.hard : S.hard.slice(0, 3);
+  if (!weak.length && !hard.length) return sec('Work on next', '<p class="muted">Nothing needs extra work right now. Nice.</p>');
+  return sec(weak.length ? 'Lectures to practise' : 'Cards you keep missing', `${weak.length ? `<div class="llist">${weak.map((r, i) => lecRow(r, i, true)).join('')}</div>` : ''}
+    ${hard.length ? `${weak.length ? '<h4>Cards you keep missing</h4>' : ''}<div class="hlist">${hard.map(hardRow).join('')}</div>
+    ${S.hard.length > hard.length ? `<button type="button" class="st-more" data-allhard>Show all ${S.hard.length}</button>` : ''}` : ''}`, ' id="stWork"');
 }
+const hardRow = (h, i) => `<button type="button" class="hrow" data-card="${h.id}" style="--d:${i * 40}ms">
+      <span class="n">${h.n}×</span><span class="t">${esc(h.text)}</span>${h.topic ? `<small>${esc(topicName(h.topic))}</small>` : ''}</button>`;
 
 function secForecast(ahead) {
   const n = LS.get('stRange', 7), f = S.forecast.slice(0, n), max = Math.max(1, ...f), today = dayKey(Date.now());
@@ -417,17 +441,14 @@ function secForecast(ahead) {
   // 30 days: a few date marks under the bars instead of one per bar
   const marks = n === 30 ? `<div class="flabels">${[0, 7, 14, 21].map((i) => `<span style="left:${(i / 30) * 100}%">${i ? date(i, { day: 'numeric', month: 'short' }) : 'Today'}</span>`).join('')}</div>` : '';
   const total = f.reduce((a, b) => a + b, 0), peak = f.indexOf(max);
-  return sec('Coming up', `
-    <div class="seg two st-range"><button type="button" data-range="7" class="${n === 7 ? 'on' : ''}">7 days</button><button type="button" data-range="30" class="${n === 30 ? 'on' : ''}">30 days</button></div>
+  const parts = ahead ? [ahead.fresh && `${fmtN(ahead.fresh)} due then`, ahead.carry && `${fmtN(ahead.carry)} left from today`, ahead.newN && `${fmtN(ahead.newN)} new`].filter(Boolean) : [];
+  return `<section class="st-sec" id="stAhead"><div class="st-top"><h3>Coming up</h3>
+    <div class="seg two st-range"><button type="button" data-range="7" class="${n === 7 ? 'on' : ''}">7 days</button><button type="button" data-range="30" class="${n === 30 ? 'on' : ''}">30 days</button></div></div>
     <div class="fbars n${n}">${bars}</div>${marks}
-    ${ahead && ahead.total !== ahead.fresh ? `<p class="st-info">Tomorrow: about <b>${fmtN(ahead.total)}</b> cards. ${fmtN(ahead.fresh)} fall due then${ahead.carry ? `, ${fmtN(ahead.carry)} still due today carry over if you don't do them` : ''}${ahead.newN ? `, and ${fmtN(ahead.newN)} new` : ''}.</p>` : ''}
-    <p class="st-info">${fmtN(total)} reviews in the next ${n} days${peak > 0 && max > 1.6 * (total / n) ? ` · busiest: <b>${name(peak)}</b> (${max})` : ''}</p>`);
+    <p class="st-info">${ahead && ahead.total !== ahead.fresh ? `Tomorrow: about <b>${fmtN(ahead.total)}</b> (${parts.join(', ')})<br>` : ''}${fmtN(total)} reviews in the next ${n} days${n === 30 && peak > 0 && max > 1.6 * (total / n) ? `, most on <b>${name(peak)}</b>` : ''}</p></section>`;
 }
 
-function secStruggle() {
-  const list = S.hard.length ? S.hard.map((h, i) => `<button type="button" class="hrow" data-card="${h.id}" style="--d:${i * 40}ms">
-      <span class="n">${h.n}×</span><span class="t">${esc(h.text)}</span>${h.topic ? `<small>${esc(topicName(h.topic))}</small>` : ''}</button>`).join('')
-    : '<p class="muted">No card has been missed 3 or more times. Nice.</p>';
+function secGrade() {
   const [a, h, g, e] = S.buttons, tot = a + h + g + e;
   let note = '';
   if (tot >= 30) {
@@ -439,8 +460,7 @@ function secStruggle() {
   const grade = tot ? `<div class="grade">${[[a, 'again', 'Again'], [h, 'hard', 'Hard'], [g, 'good', 'Good'], [e, 'easy', 'Easy']].map(([v, c]) => `<i class="${c}" style="--w:${v / tot}"></i>`).join('')}</div>
     <div class="glabels">${[[a, 'again', 'Again'], [h, 'hard', 'Hard'], [g, 'good', 'Good'], [e, 'easy', 'Easy']].map(([v, c, n]) => `<span class="${c}"><b>${pct(v, tot)}%</b>${n}</span>`).join('')}</div>
     ${note ? `<p class="st-info">${note}</p>` : ''}` : '<p class="muted">Not enough reviews in the last 30 days yet.</p>';
-  return sec('Struggling cards', `<p class="muted fine top">The cards you've pressed Again on most. Tap one to see it.</p><div class="hlist">${list}</div>`)
-    + sec('How you grade', `<p class="muted fine top">Reviews in the last 30 days</p>${grade}`);
+  return sec('How you grade', `<p class="muted fine top">Reviews in the last 30 days</p>${grade}`);
 }
 
 function badgeState(st, bestCombo) {
@@ -454,16 +474,11 @@ function secRecords(st, bestCombo, todayN) {
   const bestDay = Math.max(todayN, ...Object.keys(S.days).map((k) => dayN(k, {})), ...(S.demo ? [] : Object.values(appTime).map((a) => a[1])), 0);
   const goals = badgeState(st, bestCombo).map(({ b, v, got, next }) => {
     const prev = got.length ? got[got.length - 1] : 0, k = next ? (v - prev) / (next - prev) : 1;
-    return `<div class="goal"><div class="gtop"><b>${b.name}</b><span>${next ? `${fmtN(v)} / ${fmtN(next)}` : 'All done'}</span></div>
+    return `<div class="goal"><div class="gtop"><b>${b.name}</b><span><strong>${v ? b.now(v) : '—'}</strong>${next ? ` · next ${fmtN(next)}` : ' · all done'}</span></div>
       <div class="gbar"><i style="--w:${Math.max(0.02, k)}"></i></div>
       <div class="pips">${b.steps.map((s) => `<i class="${v >= s ? 'on' : ''}" title="${esc(b.fmt(s))}"></i>`).join('')}<small>${got.length} of ${b.steps.length}</small></div></div>`;
   }).join('');
-  return sec('Records', `<div class="st-tiles four">
-      <div class="tile"><small>Best combo</small><b>${bestCombo ? '×' + bestCombo : '—'}</b><span>in a row</span></div>
-      <div class="tile"><small>Longest streak</small><b>${st.best}</b><span>days</span></div>
-      <div class="tile"><small>Best day</small>${num(bestDay)}<span>cards</span></div>
-      <div class="tile"><small>All time</small>${num(S.reviews)}<span>reviews</span></div>
-    </div><h4>Goals</h4>${goals}`);
+  return sec('Records and goals', `${goals}<div class="goal"><div class="gtop"><b>Best day</b><span><strong>${bestDay ? `${fmtN(bestDay)} cards` : '—'}</strong></span></div></div>`);
 }
 
 // A badge you've just earned gets a little celebration the next time you open the page (once).
@@ -497,21 +512,21 @@ stBody.addEventListener('click', async (e) => {
   const range = t.closest('[data-range]');
   if (range) {
     LS.set('stRange', +range.dataset.range);
-    const old = range.closest('.st-sec'); const k = dayKey(Date.now()); old.outerHTML = secForecast(dueAhead(k, dayN(k, pendingByDay())));
+    const old = $('#stAhead'); const k = dayKey(Date.now()); old.outerHTML = secForecast(dueAhead(k, dayN(k, pendingByDay())));
     requestAnimationFrame(() => stBody.querySelectorAll('.fbars').forEach((b) => b.classList.add('grow')));
     SFX.pick(); haptic(1);
     return;
   }
   const clear = t.closest('[data-clear]');
   if (clear) { setGoal(clear.dataset.clear, ''); return; }
-  if (t.closest('.lb-edit')) return;
-  const row = t.closest('.trow');
-  if (row) {
-    const open = !row.classList.contains('open');
-    stBody.querySelectorAll('.trow.open').forEach((r) => r.classList.remove('open'));
-    row.classList.toggle('open', open);
-    if (open) { SFX.open(); const inp = row.querySelector('input'); if (inp && !inp.value && inp.showPicker) try { inp.showPicker(); } catch {} } else SFX.close();
-    haptic(1);
+  if (t.closest('[data-allhard]')) { stAllHard = true; $('#stWork').outerHTML = secWork(); Interact.plain($('#stWork')); SFX.open(); haptic(1); return; }
+  const head = t.closest('.tsum');
+  if (head) {                                                  // one topic open at a time, remembered
+    const row = head.closest('.trow'), open = !row.classList.contains('open'), y = head.getBoundingClientRect().top;
+    for (const r of stBody.querySelectorAll('.trow')) { const on = open && r === row; r.classList.toggle('open', on); r.querySelector('.tsum').setAttribute('aria-expanded', on); }
+    stPanel.scrollTop += head.getBoundingClientRect().top - y;   // closing a long one above doesn't move the one you tapped
+    LS.set('stTopic', open ? row.dataset.topic : '');
+    (open ? SFX.open : SFX.close)(); haptic(1);
     return;
   }
   const lec = t.closest('[data-lec]');
@@ -519,15 +534,6 @@ stBody.addEventListener('click', async (e) => {
   const card = t.closest('[data-card]');
   if (card) openStruggler(+card.dataset.card);
 });
-// opening / closing a topic's lecture list: remembered, with the same sounds as other panels
-stBody.addEventListener('toggle', (e) => {
-  const g = e.target.closest && e.target.closest('.lgroup');
-  if (!g) return;
-  const open = new Set(LS.get('stLecOpen', []));
-  if (g.open) open.add(g.dataset.topic); else open.delete(g.dataset.topic);
-  LS.set('stLecOpen', [...open]);
-  if (stOpen) { (g.open ? SFX.open : SFX.close)(); haptic(1); }
-}, true);
 // A random practice round of one lecture's cards (the Practice tab then shows that lecture picked)
 async function practiseLecture(k) {
   const t = lecTopic(k);
@@ -557,6 +563,7 @@ stBody.addEventListener('change', (e) => {
 });
 stBody.addEventListener('focusout', (e) => {
   const inp = e.target.closest('[data-learn]');
+  if (inp && drawLate) { drawLate = false; setTimeout(() => stOpen && draw(false)); }
   if (!inp || inp.dataset.was === undefined) return;
   const was = inp.dataset.was; delete inp.dataset.was;
   const today = new Date().toLocaleDateString('en-CA');
@@ -571,11 +578,12 @@ function setGoal(topic, date, quiet) {
   saveCfg(); goalChanged = true;
   const row = rowOf(topic), r = S.topics.find((x) => x.t === topic);
   if (row && r) {
-    row.querySelector('.lb-chip').outerHTML = lbChip(r);
+    row.querySelector('.lb-cslot').innerHTML = lbChip(r);
     row.querySelector('.lb-slot').innerHTML = lbLine(r);
     row.querySelector('[data-clear]').hidden = !date;
     if (!date) row.querySelector('[data-learn]').value = '';
     const tot = stBody.querySelector('.lb-tslot'); if (tot) tot.innerHTML = lbTotal();
+    stBody.querySelector('.lb-weak').hidden = !anyGoal() && !cfg.weakFirst;
   }
   if (!quiet) { flashRow(topic); if (date) { SFX.set(); haptic(2); } else { SFX.pick(false); haptic(1); } }
 }
