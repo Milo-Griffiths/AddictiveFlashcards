@@ -213,6 +213,13 @@ Numbered proof lines on a card (`1 Assume p`, `2 Assume ¬p`, `3 ⊥ by ¬ elimi
   - **Hardest:** the cards you've been missing, worst first. Each studied card is scored from its last 12 answers in Anki's review log. Recent answers count most (each older one counts ×0.75), Hard counts as 0.6 of an Again, answers while first learning a card count half, and a card needs several misses to rank high. Cards with no recent misses are left out, and each card shows why it was picked (e.g. "missed 5 of last 6"). The ranking is saved, so this also works offline using the cards already on the device. Since practice isn't sent to Anki, practising a card doesn't lower its score. Answering it well in a real review does.
 - **Today's mistakes:** every card you press Again on today (in reviews or practice) is saved on the phone. Once you're caught up, **Replay today's mistakes · N** appears on the "All caught up" screen, and the same button is in the **Practice** tab. It replays them shuffled, as practice, so nothing is sent to Anki. Undoing an Again takes the card back off the list, and the list empties when Anki's day rolls over at 4am.
 
+## Small touches
+
+- **First try:** a new card you get right (Good or Easy) the very first time you see it carries a tiny *1st* in its footer the next time it comes up, that once. Again or Hard first doesn't earn it, and undoing the answer takes it back.
+- **Unstuck nudge:** after 30 seconds on a card without revealing it, the key words in its question glow faintly, as a reminder that tapping one opens a hint. Opening one, or revealing the card, stops it. Cards with no key word in the question don't change.
+
+Both are kept on the phone and work with no connection (`touches.js`, `touches.css`).
+
 ## Stats and learn-by dates
 
 Tap the **chart icon** at the top (or *See your stats* on the "All caught up" screen). Everything comes from Anki's own review log, so reviews you do in Anki desktop count too. The last result is kept on the device, so the page opens instantly and still works offline (it says how old it is).

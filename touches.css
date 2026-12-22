@@ -1,0 +1,31 @@
+/* ---------- first-try badge (touches.js): a tiny "1st" in the card's footer, in the theme's own lettering ---------- */
+.card .foot .ft {
+  flex-shrink: 0; font-size: 10px; line-height: 1; font-weight: 700; letter-spacing: 0; text-transform: none; font-variant: normal;
+  padding: 3px 5px; border: 1px solid color-mix(in srgb, currentColor 55%, transparent); border-radius: 99px; color: var(--note, var(--accent));
+}
+/* a flipped card's footer needs its room for the interval and buttons: on a small iPhone the topic would vanish */
+.card.revealed .foot .ft { display: none; }
+html[data-theme=paper] .card .foot .ft { font-style: italic; font-size: 12px; padding: 0 0 1px; border-width: 0 0 1px; border-radius: 0; }
+html[data-theme=print] .card .foot .ft { background: #111; color: #fff; border: 0; border-radius: 0; transform: translateY(3px); }
+html[data-theme=terminal] .card .foot .ft { border: 0; padding: 0; font-size: 11px; font-weight: 400; }
+html[data-theme=terminal] .card .foot .ft::before { content: "["; } html[data-theme=terminal] .card .foot .ft::after { content: "]"; }
+html[data-theme=graphite] .card .foot .ft { border-radius: 3px; font-weight: 500; }
+html[data-theme=chalk] .card .foot .ft { font-size: 13px; padding: 1px 6px 2px; border-width: 1.5px; border-radius: 52% 48% 55% 45% / 48% 56% 44% 52%; transform: rotate(-4deg); }
+html[data-theme=blueprint] .card .foot .ft { border-radius: 0; border-style: dashed; font-weight: 400; }
+html[data-theme=riso] .card .foot .ft { border: 0; background: var(--note); color: #fff; }
+html[data-theme=letterpress] .card .foot .ft { font-size: 13px; font-style: italic; font-weight: 400; padding: 0; border: 0; }
+html[data-theme=status] .card .foot .ft { border-radius: 0; text-shadow: 0 0 6px rgba(70,215,255,.6); }
+html[data-theme=lcd] .card .foot .ft { border: 0; border-radius: 0; background: #1e3412; color: #a7c04a; font-weight: 400; }
+html[data-theme=cork] .card .foot .ft { font-size: 12px; padding: 2px 6px; border-width: 1.5px; border-radius: 55% 45% 50% 50% / 50% 55% 45% 50%; transform: rotate(-5deg); }
+
+/* ---------- unstuck nudge (touches.js): the question's key words breathe three times, then stay softly lit ---------- */
+.card.stuck:not(.revealed) .q :is(.gl, [data-note]) { --glow: color-mix(in srgb, currentColor 60%, transparent); text-shadow: 0 0 .22em var(--glow), 0 0 .6em var(--glow); animation: nudge 3.2s ease-in-out 3; }
+@keyframes nudge { 0% { text-shadow: 0 0 .22em transparent, 0 0 .6em transparent; } 50% { text-shadow: 0 0 .3em var(--glow), 0 0 .9em var(--glow); } }
+/* Status's key words already glow, so theirs gets wider; the LCD can't glow, so its word gets more contrast.
+   On light paper the same halo looks heavier, so it's thinner there */
+html[data-theme=status] .card.stuck:not(.revealed) .q :is(.gl, [data-note]) { text-shadow: 0 0 5px #7ff0ff, 0 0 14px #46d7ff, 0 0 26px #46d7ff; animation-name: nudge-status; }
+@keyframes nudge-status { 0% { text-shadow: 0 0 6px rgba(70,215,255,.85), 0 0 14px rgba(70,215,255,.45), 0 0 26px transparent; } 50% { text-shadow: 0 0 6px #7ff0ff, 0 0 18px #46d7ff, 0 0 34px #46d7ff; } }
+html:is([data-theme=paper], [data-theme=print], [data-theme=riso], [data-theme=letterpress], [data-theme=cork]) .card.stuck:not(.revealed) .q :is(.gl, [data-note]) { --glow: color-mix(in srgb, currentColor 38%, transparent); }
+html[data-theme=lcd] .card.stuck:not(.revealed) .q :is(.gl, [data-note]) { text-shadow: none; color: #dcf27a; animation-name: nudge-lcd; }
+@keyframes nudge-lcd { 0% { color: #a7c04a; } 50% { color: #ecffa0; } }
+@media (prefers-reduced-motion: reduce) { html[data-theme] .card.stuck:not(.revealed) .q :is(.gl, [data-note]) { animation: none; } }
