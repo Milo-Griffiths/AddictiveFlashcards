@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="ambient.css">
+<link rel="stylesheet" href="map.css">
 <link rel="stylesheet" href="streak.css">
 <script>
   // apply the saved theme before the first paint, so the app never flashes in the wrong colours
@@ -353,13 +354,14 @@
       </div>
     </div>
     <div id="sResults" hidden></div>
-    <div id="tabs" class="seg two" role="tablist">
-      <button type="button" data-tab="review">Review</button><button type="button" data-tab="practice">Practice</button>
+    <div id="tabs" class="seg three" role="tablist">
+      <button type="button" data-tab="review">Review</button><button type="button" data-tab="practice">Practice</button><button type="button" data-tab="map">Map</button>
     </div>
     <div id="reviewPick">
       <div id="topicList"></div>
       <div id="lecList" hidden></div>
     </div>
+    <div id="mapPick" hidden></div>
     <div id="practicePick">
       <p class="muted" id="pNote">Extra practice that doesn't count: your answers stay on this phone and are never sent to Anki.</p>
       <div id="pMode" class="seg three" role="group" aria-label="Which cards">
@@ -395,6 +397,7 @@
 <script src="ambient.js"></script>
 <script src="season.js"></script>
 <script src="app.js"></script>
+<script src="map.js"></script>
 <script src="share.js"></script>
 <script src="answer.js"></script>
 <script src="streak.js"></script>

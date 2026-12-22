@@ -1073,7 +1073,7 @@ async function sync(refetch = true, all = false, here = false) {
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); await mirrorCount(); setStatus(); updateUndo(); }
   if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
-    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures());
+    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(() => LecMap.save());
 }
 // the settings that decide today's cards, to tell whether they changed while a sync was running
 const settingsKey = () => JSON.stringify([cfg.newLimit, cfg.revLimit, cfg.deck, cfg.decks, cfg.topicsFrom, cfg.mixNew, cfg.learnBy, cfg.weakFirst, cfg.aheadDays]);
@@ -2932,12 +2932,14 @@ function showTab(tab) {
   LS.set('tab', tab);
   for (const b of $('#tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
   $('#reviewPick').hidden = tab !== 'review'; $('#practicePick').hidden = tab !== 'practice';
+  $('#mapPick').hidden = tab !== 'map';
+  if (tab === 'map') LecMap.open();   // map.js
 }
 for (const b of $('#tabs').children) b.onclick = () => { showTab(b.dataset.tab); haptic(1); SFX.pick(); };
 function openTopics() {
   Search.reset();
   $('#tabs').hidden = !!practice;
-  if (practice) $('#reviewPick').hidden = $('#practicePick').hidden = true;
+  if (practice) $('#reviewPick').hidden = $('#practicePick').hidden = $('#mapPick').hidden = true;
   else showTab(LS.get('tab', 'review'));
   $('#practiceNow').hidden = !practice;
   if (practice) {

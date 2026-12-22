@@ -1,0 +1,47 @@
+/* Lecture map (map.js): the Map tab of the topics sheet.
+   --lm-a is a learned tile's colour, --lm-b what it darkens towards as you keep missing its cards. The words sit on
+   both the empty and the filled part, so every colour here has to keep --lm-ink readable (4.5:1 or better). */
+:root { --lm-0: var(--field); --lm-a: #5f4a14; --lm-b: #521023; --lm-ink: var(--text); --lm-r: 12px; --lm-bd: 1px solid var(--line); --lm-tex: none; }
+html[data-theme=paper] { --lm-0: #fbf8f0; --lm-a: #bccde2; --lm-b: #cb8d7c; --lm-r: 2px; --lm-bd: 1.5px solid #1d2740; }
+html[data-theme=print] { --lm-0: #fffdf8; --lm-a: #b4c2f3; --lm-b: #dd6f5a; --lm-r: 0; --lm-bd: 2px solid #111; }
+html[data-theme=terminal] { --lm-a: #5e4300; --lm-b: #521406; --lm-r: 0; --lm-tex: repeating-linear-gradient(rgba(0,0,0,.22) 0 1px, transparent 1px 3px); }
+html[data-theme=graphite] { --lm-0: #121315; --lm-a: #6b3d2e; --lm-b: #451319; --lm-r: 8px; }
+html[data-theme=chalk] { --lm-a: #56683d; --lm-b: #532238; --lm-r: 9px 12px 8px 11px; --lm-bd: 1.5px dashed rgba(236,235,228,.45); --lm-tex: repeating-linear-gradient(115deg, rgba(255,255,255,.045) 0 2px, transparent 2px 6px); }
+html[data-theme=blueprint] { --lm-a: #2f6db3; --lm-b: #4d1836; --lm-r: 0; --lm-tex: repeating-linear-gradient(135deg, rgba(255,255,255,.07) 0 1px, transparent 1px 6px); }
+html[data-theme=riso] { --lm-0: #fbf9f2; --lm-a: #ffc6e4; --lm-b: #ff74ba; --lm-ink: #06306a; --lm-r: 8px; --lm-bd: 2px solid #0078bf; --lm-tex: radial-gradient(rgba(255,255,255,.35) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+html[data-theme=letterpress] { --lm-a: #cbd3b6; --lm-b: #c68f85; --lm-r: 6px; --lm-bd: 1px solid #d6ccb8; }
+html[data-theme=status] { --lm-a: #14508a; --lm-b: #4c1033; --lm-r: 2px; }
+html[data-theme=lcd] { --lm-0: #c3d86e; --lm-a: #a3ba48; --lm-b: #7e9630; --lm-ink: #14260b; --lm-r: 0; --lm-bd: 2px solid #1e3412; --lm-tex: linear-gradient(rgba(255,255,255,.1) 1px, transparent 1px) 0 0 / 3px 3px, linear-gradient(90deg, rgba(255,255,255,.1) 1px, transparent 1px) 0 0 / 3px 3px; }
+html[data-theme=cork] { --lm-0: #fffbe6; --lm-a: #f7dc6c; --lm-b: #df8f58; --lm-r: 2px; --lm-bd: 1px solid #c9ab6a; }
+
+#mapPick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; color: var(--text); }
+#mapPick[hidden] { display: none; }
+#mapPick > .muted { margin: 0; }
+.lmgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; }
+.lmt { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0; height: 88px; padding: 7px 8px 6px; text-align: left;
+  color: var(--lm-ink); background: var(--lm-0); border: var(--lm-bd); border-radius: var(--lm-r); --m: 0%; }
+.lmt[data-shade="1"] { --m: 40%; } .lmt[data-shade="2"] { --m: 70%; } .lmt[data-shade="3"] { --m: 100%; }
+.lmt > i { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--f) * 100%); z-index: -1; transform-origin: bottom; background: var(--lm-tex), color-mix(in srgb, var(--lm-b) var(--m), var(--lm-a)); }
+.in .lmt > i { animation: lmfill .6s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes lmfill { from { transform: scaleY(0); } }
+.lmh { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+.lmh b { font-size: 15px; font-weight: 700; line-height: 1.2; }
+.lmt small { font-size: 11px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lmn { flex: none; margin-top: 2px; font-size: 12px; line-height: 1.22; overflow: hidden; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.lmm { margin-top: auto; font-weight: 600; min-height: 1.2em; }
+.lmt:active { filter: brightness(.93); }
+.lmt.busy { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lmkey { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--text); }
+.lmkey span { display: inline-flex; align-items: center; gap: 7px; }
+.lmk { flex: none; width: 16px; height: 16px; border: var(--lm-bd); border-radius: min(4px, var(--lm-r)); background: linear-gradient(var(--lm-0) 40%, var(--lm-a) 40%); }
+.lmk.dark { background: var(--lm-b); }
+html[data-theme=chalk] .lmm { font-weight: 400; }   /* its font has one weight */
+html[data-theme=chalk] .lmk { border-radius: 4px; }
+html[data-theme=letterpress] .lmt { box-shadow: inset 0 1px 2px rgba(0,0,0,.14), 0 1px 0 rgba(255,255,255,.8); }
+html[data-theme=cork] .lmt { box-shadow: 0 1px 3px rgba(40,20,0,.28); }
+/* the pixel font's 2 and 8 look alike this small, so numbers are in the blockier one */
+html[data-theme=lcd] :is(.lmh b, .lmt small, #mapPick .lechead span) { font-family: "Silkscreen", monospace; font-weight: 400; letter-spacing: -.04em; }
+html[data-theme=lcd] .lmt small { font-size: 10px; }
+html[data-theme=lcd] .in .lmt > i { animation-timing-function: steps(8); }
+@media (prefers-reduced-motion: reduce) { .in .lmt > i { animation: none; } }
