@@ -16,7 +16,7 @@ html[data-theme=riso] .card .foot .ft { border: 0; background: var(--note); colo
 html[data-theme=letterpress] .card .foot .ft { font-size: 13px; font-style: italic; font-weight: 400; padding: 0; border: 0; }
 html[data-theme=status] .card .foot .ft { border-radius: 0; text-shadow: 0 0 6px rgba(70,215,255,.6); }
 html[data-theme=lcd] .card .foot .ft { border: 0; border-radius: 0; background: #1e3412; color: #a7c04a; font-weight: 400; }
-html[data-theme=cork] .card .foot .ft { font-size: 12px; padding: 2px 6px; border-width: 1.5px; border-radius: 55% 45% 50% 50% / 50% 55% 45% 50%; transform: rotate(-5deg); }
+html[data-theme=cork] .card .foot .ft { font-size: 11px; padding: 1px 5px; border-width: 1.5px; border-radius: 55% 45% 50% 50% / 50% 55% 45% 50%; transform: rotate(-5deg); }
 
 /* ---------- unstuck nudge (touches.js): the question's key words breathe three times, then stay softly lit ---------- */
 .card.stuck:not(.revealed) .q :is(.gl, [data-note]) { --glow: color-mix(in srgb, currentColor 60%, transparent); text-shadow: 0 0 .22em var(--glow), 0 0 .6em var(--glow); animation: nudge 3.2s ease-in-out 3; }
