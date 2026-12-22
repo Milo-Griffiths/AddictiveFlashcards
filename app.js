@@ -1247,9 +1247,42 @@ function showReadBtn(el, c) {
   const b = el.querySelector('.rdb'), has = !!Read.linesFor(c, el.classList.contains('revealed'));
   if (b.hidden === has) { b.hidden = !has; if (el === curEl) fit(el); }
 }
+// How far the card's words and pictures run past the bottom of what's showing. The blank space under them (the
+// card's padding, a trailing <br>) doesn't count: scrollHeight includes it, so a card could look finished and
+// still "scroll", which took the swipe up that was meant to grade it.
+function hiddenBelow(body) {
+  if (body.scrollHeight <= body.clientHeight + 2) return 0;
+  let low = -Infinity;
+  const range = document.createRange(), walk = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (n.nodeType === 3 ? !n.data.trim() : !/^(img|svg|video|canvas|table|pre|hr)$/i.test(n.nodeName)) continue;
+    range.selectNode(n);
+    for (const r of range.getClientRects()) if (r.height) low = Math.max(low, r.bottom);
+  }
+  return Math.max(0, low - body.getBoundingClientRect().bottom);
+}
+// Run `measure` with the card as it will be once its animations have settled (the question shrinking, the answer rising in)
+function settled(el, measure) {
+  const running = el.getAnimations({ subtree: true }).map((a) => [a, a.currentTime]);
+  for (const [a] of running) { const end = a.effect && a.effect.getComputedTiming().endTime; if (isFinite(end)) a.currentTime = end; }
+  try { return measure(); } finally { for (const [a, t] of running) a.currentTime = t; }
+}
+// A picture that only just misses fitting is made up to a quarter smaller, so there's no sliver left to scroll.
+// If that isn't enough it keeps its full size and the card scrolls.
+function fitImgs(body) {
+  const imgs = [...body.querySelectorAll('img')].filter((i) => i.offsetHeight > 60).map((i) => [i, i.offsetWidth, i.offsetHeight]);
+  if (!imgs.length || hiddenBelow(body) <= 2) return false;
+  for (let f = .95; f > .74; f -= .05) {
+    for (const [i, w, h] of imgs) { i.classList.add('fitted'); i.style.setProperty('--fw', w * f + 'px'); i.style.setProperty('--fh', h * f + 'px'); }
+    if (hiddenBelow(body) <= 2) return true;
+  }
+  for (const [i] of imgs) i.classList.remove('fitted');
+  return false;
+}
 function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
+  for (const i of body.querySelectorAll('img.fitted')) i.classList.remove('fitted');
   let fs = parseFloat(getComputedStyle(body).fontSize) || 24;   // start from the theme's own size, so every theme shrinks the same way
   // formulas kept whole are measured at the size the text ends up at: shrink first, then let any still too wide wrap
   const shrink = () => { while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; } };
@@ -1263,8 +1296,9 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
     fs -= 1.5; body.style.fontSize = fs + 'px';
   }
   shrink();
-  if (body.scrollHeight > body.clientHeight + 2) body.classList.add('long');
   Ruled.draw(el);
+  if (settled(el, () => fitImgs(body))) Ruled.draw(el);
+  body.classList.toggle('long', settled(el, () => hiddenBelow(body)) > 2);
   // a diagram that hasn't loaded yet has no height, so measure again once it has
   // (also when a loaded image swaps its src later, as themeSvgImg does for diagrams)
   for (const img of body.querySelectorAll('img')) if (!img.fitL) { img.fitL = true; img.addEventListener('load', () => fit(el)); }
@@ -1381,11 +1415,8 @@ const Ruled = (() => {
     }
     el.classList.add('ruled');
     reset(body);
-    // measure the card as it will be once the flip has settled (the question shrinking, the answer rising in),
-    // so it's laid out once, straight away, and nothing moves when the animation ends
-    const running = el.getAnimations({ subtree: true }).map((a) => [a, a.currentTime]);
-    for (const [a] of running) { const end = a.effect && a.effect.getComputedTiming().endTime; if (isFinite(end)) a.currentTime = end; }
-    try { place(el, body, lay); } finally { for (const [a, t] of running) a.currentTime = t; }
+    // laid out once, straight away, as it will be after the flip, so nothing moves when the animation ends
+    settled(el, () => place(el, body, lay));
   }
   function place(el, body, lay) {
     const L = lay.getBoundingClientRect();
@@ -3510,9 +3541,8 @@ stage.addEventListener('pointermove', (e) => {
 
   if (!drag.mode && Math.hypot(dx, dy) > 8) {
     const b = drag.body, vertical = Math.abs(dy) > Math.abs(dx);
-    const scrollable = b.scrollHeight > b.clientHeight + 2;
-    const canScroll = scrollable && ((dy < 0 && b.scrollTop + b.clientHeight < b.scrollHeight - 1) || (dy > 0 && b.scrollTop > 0));
-    drag.mode = vertical && canScroll ? 'scroll' : 'drag';
+    const canScroll = vertical && (dy < 0 ? hiddenBelow(b) > 2 : b.scrollTop > 0);   // only blank space left below: the swipe grades
+    drag.mode = canScroll ? 'scroll' : 'drag';
   }
   if (drag.mode === 'scroll') { drag.body.scrollTop -= stepY; return; }
   if (drag.mode !== 'drag') return;
