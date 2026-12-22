@@ -24,7 +24,7 @@
 const Mirror = (() => {
   const DAY = 86400, TEMP_DECK = 'Flow Cards · moving (safe to delete if empty)';
   const EXTRAS = ['_flowcards_explanations.json', '_flowcards_glosses.json', '_flowcards_readings.json'];
-  let meta = null, ops = [], conn = { url: '', key: '' }, buriedNow = [], changed = () => {}, busy = null;
+  let meta = null, ops = [], conn = { url: '', key: '' }, buriedNow = [], changed = () => {}, busy = null, down = false;   // down: Anki didn't answer last time it was asked
 
   /* ---------- the phone's copy ---------- */
   const hooks = {
@@ -508,7 +508,7 @@ const Mirror = (() => {
     await S.write((s) => { s('notes').put(n); for (const c of cards) s('cards').put(c); s('meta').put(ops, 'ops'); }, ['notes', 'cards', 'meta']);
     changed();
     let sent = false;
-    if (conn.url && !busy) { try { sent = (await sendEdits([n.id], 8000)).includes(n.id); } catch {} }
+    if (conn.url && !busy && !down) { try { sent = (await sendEdits([n.id], 8000)).includes(n.id); } catch {} }
     return { sent };
   }
   // Sends waiting edits (all, or these notes'). If Anki changed the note too since, the newer change wins.
@@ -576,7 +576,7 @@ const Mirror = (() => {
     const o = { add: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), note: { deckName: note.deckName, modelName: m.name, fields, tags }, at: Date.now() };
     ops.push(o); await saveMeta(); changed();
     let sent = false;
-    if (conn.url && !busy) { try { sent = (await sendNotes([o.add], 8000)).includes(o.add); } catch {} }
+    if (conn.url && !busy && !down) { try { sent = (await sendNotes([o.add], 8000)).includes(o.add); } catch {} }
     return { sent };
   }
   async function del(nids) {
@@ -596,7 +596,7 @@ const Mirror = (() => {
     for (const c of cards) { col.cards.delete(c.id); col.revlog.delete(c.id); }
     changed();
     let sent = false;
-    if (conn.url && !busy) { try { const done = await sendNotes(nids, 8000); sent = nids.every((n) => done.includes(n)); } catch {} }
+    if (conn.url && !busy && !down) { try { const done = await sendNotes(nids, 8000); sent = nids.every((n) => done.includes(n)); } catch {} }
     return { sent };
   }
   // Sends waiting deletions and new notes (all, or these: note ids / add keys). Returns those Anki now has.
@@ -624,16 +624,27 @@ const Mirror = (() => {
   }
 
   /* ---------- the whole sync ---------- */
+  // scopes are deck names, one a line ('' = every deck); a deck holds its subdecks
+  const within = (a, b) => !b || (!!a && a.split('\n').every((x) => b.split('\n').some((y) => x === y || x.startsWith(y + '::'))));
+  function widen(have, want) {
+    if (within(want, have)) return have;
+    if (!want) return '';
+    const all = [...new Set([...have.split('\n'), ...want.split('\n')])];
+    return all.filter((x) => !all.some((y) => x !== y && x.startsWith(y + '::'))).join('\n');
+  }
   // Sends, then downloads. Throws if Anki can't be reached or can't keep a copy in step (then nothing changed).
   function sync(opts = {}) { return busy || (busy = run(opts).finally(() => { busy = null; })); }
   async function run({ url, key, scope = '', track = () => {}, full = false, media = true, extras = true, pullCards = true }) {
     await init();
     conn = { url, key: key || '' };
-    if (!meta || meta.url !== url || meta.scope !== scope || full) {
+    // Another deck picked: the copy grows to hold it too, and keeps the ones it has, so you can go back and forth
+    // between them with Anki out of reach. Nothing here is lost or downloaded twice.
+    if (meta && meta.url === url) scope = widen(meta.scope || '', scope);
+    if (!meta || meta.url !== url || full) {
       const kind = await detect();
       if (!kind) throw new Error('unsupported');
-      const fresh = !meta || meta.url !== url || meta.scope !== scope;
-      if (fresh && meta) { try { await push(); } catch (e) { console.warn('could not send the old copy first', e); } }
+      const fresh = !meta || meta.url !== url;
+      if (fresh && meta) await push();                        // if it can't be sent, the old copy stays
       if (fresh) await wipe();
       meta = { ...(meta || {}), mode: kind.mode, fsrs: kind.fsrs, url, scope, roll: (meta && meta.roll) ?? 4, offset: fresh ? null : meta.offset, offsetDay: fresh ? null : meta.offsetDay, moving: fresh ? null : meta.moving };
       await saveMeta();
@@ -642,6 +653,7 @@ const Mirror = (() => {
     const sent = await push();
     if (!pullCards && meta.syncedAt) return { sent, pulled: false };
     const got = await pull(scope, track, full);
+    meta.scope = scope;
     if (media) await pullMedia(track, extras);
     meta.syncedAt = Date.now(); await saveMeta();
     return { ...got, sent, pulled: true };
@@ -684,9 +696,13 @@ const Mirror = (() => {
       nextDayAt: Math.floor(S.dayStart(today + 1) / 1000), now: Math.floor(at / 1000), revlog: r.revlog })
       .map((o) => S.label(o.secs >= DAY ? { queue: 2, ivl: Math.round(o.secs / DAY) } : { queue: 1, wait: o.secs * 1000 }));
   }
+  // Is Anki there? Throws if it doesn't answer within a few seconds.
+  const reach = (url, key) => { if (busy) return busy; conn = { url, key: key || '' }; return legacy('version', {}, 4000).then(() => { down = false; }, (e) => { down = true; throw e; }); };
+  // are these decks ([] = all of them) in the copy?
+  const covers = (scopes) => !!meta && within(scopes.join('\n'), meta.scope || '');
   const ankiweb = () => legacy('sync', {}, 120000);
 
-  return { call: L.call, sync, init, ready, pending, wipe, next, labelsAfter, ankiweb, onChange: (f) => { changed = f; }, info: () => meta, store: S,
+  return { call: L.call, sync, init, ready, pending, wipe, next, labelsAfter, reach, covers, ankiweb, onChange: (f) => { changed = f; }, info: () => meta, store: S,
     // for tests
     _: { L, detect, pull, push, ankiToday, toSched } };
 })();

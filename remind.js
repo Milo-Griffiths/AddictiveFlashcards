@@ -89,9 +89,24 @@ const reminderHours = () => [cfg.rAt1, cfg.rAt2].filter((h) => h >= 0).filter((h
 async function signUp() {
   const sub = await subscribe(), s = snapshot();
   await server('/sub', { sub: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London', at: reminderHours(), day: s.day, met: reminderText(s).met });
-  cfg.rOn = true; cfg.rServer = REMIND_SERVER; cfg.rSent = s.day + ':' + reminderText(s).met; saveCfg();
+  cfg.rDue = false; cfg.rOn = true; cfg.rServer = REMIND_SERVER; cfg.rSent = s.day + ':' + reminderText(s).met; saveCfg();
   return sub;
 }
+// With no connection, a change to the reminders is kept (cfg.rDue) and goes to the server when there is one.
+const offlineErr = (e) => !navigator.onLine || e instanceof TypeError || (e && e.name === 'NetworkError');   // fetch failed before any answer
+function signUpLater() {
+  cfg.rDue = true; saveCfg();
+  drawRemind(signedUp() ? 'Saved. The new times start once this phone is online.' : 'Saved. Reminders start once this phone is online.');
+}
+let rBusy = false;
+async function remindRetry() {
+  if (!cfg.rDue || rBusy || cfg.demo || !navigator.onLine || pushSupport() || Notification.permission !== 'granted') return;
+  rBusy = true;
+  try { await signUp(); if (!$('#sheet').hidden) drawRemind(); } catch (e) { console.warn('reminders still waiting', e); } finally { rBusy = false; }
+}
+addEventListener('online', () => setTimeout(remindRetry, 1500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') remindRetry(); });
+setTimeout(remindRetry, 5000);
 async function currentSub() { const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
 // only when it changes: a new day, or the goal reached
 function reportProgress(day, met) {
@@ -128,6 +143,7 @@ function drawRemind(note, cls) {
   m.className = note ? cls || '' : why ? 'err' : '';
   m.textContent = note || why || (on
     ? `Reminders at ${reminderHours().map(hourName).join(' and ')}, skipped once today's goal is done.`
+    : cfg.rDue ? 'Saved. Reminders start once this phone is online.'
     : cfg.rOn ? 'Reminders have moved to a new server. Tap below to keep getting them.'
     : 'Get a nudge each day with how many cards are due and how your streak is doing.');
   if (typeof sumUI === 'function' && !$('#sheet').hidden) sumUI();
@@ -142,7 +158,7 @@ $('#rGoal').onchange = (e) => { cfg.rGoal = e.target.value; saveCfg(); SFX.pick(
 async function timeChanged() {
   saveCfg(); SFX.pick(); drawRemind();
   if (!signedUp()) return;
-  try { await signUp(); drawRemind(); } catch (e) { drawRemind(`Couldn't update the reminder times: ${e.message || e}`, 'err'); }
+  try { await signUp(); drawRemind(); } catch (e) { if (offlineErr(e)) return signUpLater(); drawRemind(`Couldn't update the reminder times: ${e.message || e}`, 'err'); }
 }
 $('#rAt1').onchange = (e) => { cfg.rAt1 = +e.target.value; timeChanged(); };
 $('#rAt2').onchange = (e) => { cfg.rAt2 = +e.target.value; timeChanged(); };
@@ -157,6 +173,7 @@ $('#rOn').onclick = async () => {
     saveSnap(true); haptic(2); SFX.pick(true);
     drawRemind();
   } catch (e) {
+    if (offlineErr(e)) return signUpLater();
     console.warn('reminder setup failed', e);
     drawRemind(`Couldn't set up reminders: ${e.message || e}`, 'err');
   }
@@ -166,7 +183,7 @@ $('#rOff').onclick = async () => {
     const sub = await currentSub();
     if (sub) { await server('/unsub', { sub: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
   } catch {}
-  cfg.rOn = false; cfg.rServer = ''; saveCfg(); SFX.pick(false);
+  cfg.rDue = false; cfg.rOn = false; cfg.rServer = ''; saveCfg(); SFX.pick(false);
   if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
   drawRemind('Reminders are off.');
 };

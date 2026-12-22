@@ -159,3 +159,45 @@ async function run(t, fsrs, old = false) {
 test('whole deck on the phone, in the app: FSRS', { skip, timeout: 600000 }, (t) => run(t, true));
 test('whole deck on the phone, in the app: SM-2', { skip, timeout: 600000 }, (t) => run(t, false));
 test('whole deck on the phone, in the app: old AnkiConnect', { skip: skip || (!OLD && 'needs ANKI_CONNECT_OLD'), timeout: 600000 }, (t) => run(t, true, true));
+
+// Settings changed with Anki out of reach: the numbers and the deck. The copy grows to hold a newly picked deck
+// without losing what waits on the phone, and keeps the first one.
+async function runDecks(t, old) {
+  const A = await harness(old ? OLD : NEW, old), srv = await serve();
+  const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC', serviceWorkers: 'block' });
+  const page = await ctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+  t.after(async () => { A.stop(); srv.close(); await browser.close(); });
+  const all = await A.ctl(BUILD(true, path.join(os.tmpdir(), `fc-clock-${new URL(A.url).port}`)));
+  A.setTime(START); await page.clock.setFixedTime(START);
+  await page.addInitScript((url) => {
+    if (!localStorage.getItem('fc.cfg')) localStorage.setItem('fc.cfg', JSON.stringify({ url, source: 'anki', deck: 'Course::Part 2', mirror: true, newLimit: 1, sound: false, haptics: false, streakFx: false, autoEx: 'off', ankiweb: false }));
+  }, A.url);
+  await page.goto(`http://127.0.0.1:${srv.address().port}/`);
+  await page.waitForFunction(() => mirrorReady && !syncing && deck.length > 0, null, { timeout: 60000 });
+  const size = () => page.evaluate(async () => (await Mirror.store.load()).cards.size), part = await size();
+  assert.ok(part > 0 && part < all.length);
+  await page.route(A.url + '/**', (r) => r.abort());
+  const news = () => page.evaluate(() => deck.filter((c) => c.isNew).length);
+  assert.equal(await news(), 1);
+  await page.evaluate(() => { cfg.newLimit = 3; saveCfg(); return settingsApply(); });
+  assert.equal(await news(), 3, 'more new cards, Anki closed');
+  // one card done and one left in its learning steps
+  const ids = await page.evaluate(() => [4, 3].map((e) => { const c = deck.find((x) => x.isNew); deck.splice(deck.indexOf(c), 1); deck.unshift(c); cur = null; render(true); answer(e); return c.id; }));
+  await page.evaluate(() => { cfg.deck = 'Course'; saveCfg(); return settingsApply(); });
+  assert.equal(await size(), part, 'nothing is lost by picking another deck offline');
+  assert.match(await page.textContent('#toast'), /not on this phone yet/);
+  await page.unroute(A.url + '/**'); await page.evaluate(() => sync(false));
+  assert.equal(await size(), all.length, 'the rest of the deck comes down by itself');
+  const st = await A.ctl(STATE(ids)), here = await page.evaluate(async (ids) => { const c = await Mirror.store.load(); return ids.map((id) => ({ reps: c.cards.get(id).reps, dirty: !!c.cards.get(id).dirty })); }, ids);
+  assert.equal(st[ids[0]].reps, 1); assert.deepEqual(here.map((x) => x.reps), [1, 1]);
+  assert.ok(here[1].dirty || st[ids[1]].reps === 1, 'the card in its steps is in Anki or still waiting');
+  // back to the first deck, and out again, with Anki closed
+  await page.route(A.url + '/**', (r) => r.abort());
+  for (const [d, only] of [['Course::Part 2', true], ['Course', false]]) {
+    await page.evaluate((d) => { cfg.deck = d; saveCfg(); return settingsApply(); }, d);
+    assert.equal(await page.evaluate(() => deck.filter((c) => c !== cur).every((c) => c.deck === 'Course::Part 2')), only, d);
+  }
+  assert.deepEqual(errors, []);
+}
+test('settings changed offline, whole deck: new AnkiConnect', { skip, timeout: 120000 }, (t) => runDecks(t, false));
+test('settings changed offline, whole deck: old AnkiConnect', { skip: skip || (!OLD && 'needs ANKI_CONNECT_OLD'), timeout: 120000 }, (t) => runDecks(t, true));
