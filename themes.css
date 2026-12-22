@@ -81,6 +81,7 @@ html[data-theme=paper] .card pre.code { line-height: inherit; }
 html[data-theme=paper] .card .body :is(code, b, strong, i, em, u, a, span):not(.frac, .lim, .frac *, .lim *) { line-height: 0; }
 html[data-theme=paper] .card pre.code { padding-top: .5em; padding-bottom: .5em; }
 html[data-theme=paper] .card ul.dl li + li { margin-top: 0; }
+html[data-theme=paper] .card ol.pf { --pf-gap: 0; }
 .card .rsp { display: inline-block; width: 0; height: 0; }
 .card .rules { display: none; }
 html[data-theme=paper] .card .rules { display: block; }

@@ -196,6 +196,10 @@ At the next sync with Anki open, every answer goes back with its real time and t
 - **Editing a card** (the faint pencil on a flipped card) works without Anki too: the card shows the new text straight away and the change goes to Anki at the next sync. If the same note was also changed in Anki after your edit, Anki's change is kept.
 - Turning it off sends anything still waiting first, then removes the copy from the phone.
 
+## Proofs on cards
+
+Numbered proof lines on a card (`1 Assume p`, `2 Assume ¬p`, `3 ⊥ by ¬ elimination on 1, 2`, `4 ¬¬p by ¬ introduction on 2, 3`, each on its own line) are lined up with their numbers on the left, and the lines inside an assumption's scope are indented until the rule that discharges it. The app works this out from the rule names and the line numbers they cite, so the card's text in Anki stays as it is. An assumption that's never discharged counts as a premise and isn't indented.
+
 ## Topics and practice mode
 
 - **Topics** come from note tags of the form `Topic::Name` (e.g. `Topic::Biology`). Tap the **All topics ▾** button at the top to review one topic at a time (it then shows that topic's name). Notes without a topic tag still appear under *All topics*.

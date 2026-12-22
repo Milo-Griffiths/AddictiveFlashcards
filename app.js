@@ -1216,6 +1216,7 @@ function makeCard(c, isNext) {
   el.querySelector('.q').innerHTML = c.q;
   el.querySelector('.a').innerHTML = c.a;
   dashList(el.querySelector('.q')); dashList(el.querySelector('.a'));
+  proofList(el.querySelector('.q')); proofList(el.querySelector('.a'));
   formatCode(el.querySelector('.body'), langOf(c), true);
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
   Interact.plain(el.querySelector('.body'));
@@ -1597,6 +1598,110 @@ function dashList(root) {
   }
 }
 
+// Numbered proof lines ("1 Assume p<br>2 Assume ¬p<br>3 ⊥ by ¬ elimination on 1, 2<br>4 ¬¬p by ¬ introduction on 2, 3")
+// are set out the way a natural-deduction proof is written: line numbers in a column on the left, and every line
+// inside an assumption's scope indented, until the rule that discharges the assumption steps back out.
+// "¬ introduction on 2, 3", "implication elim", or the short "⇒I 1-3" / "(∧E)"; a letter alone counts as I or E only
+// beside line numbers or in a reason, so the formula ∀e. P(e) isn't read as ∀ elimination
+const PF_SYM = '¬\\s*¬|~\\s*~|[¬~⇒→⊃∧∨∀∃⇔↔⊥]';
+const PF_RULE = new RegExp(`(${PF_SYM}|double negation|negation|implication|conditional|conjunction|disjunction|universal|existential|\\band|\\bor|\\bnot)[\\s-]*(introduction|intro|elimination|elim)(?![a-z])`
+  + `|(${PF_SYM})[\\s-]*([IE])(?=[\\s,:.([]*\\d)|(?:\\bby |[(\\[])(${PF_SYM})\\s*([IE])(?=[)\\]]|$)`, 'gi');
+const PF_CONTRA = /\b(?:RAA|PBC|reductio(?: ad absurdum)?|(?:proof )?by contradiction)\b/i;
+// what one proof line does: `opens` a scope (an assumption, or an arbitrary x), and the `rule` it uses with the lines it cites
+function proofLine(t) {
+  const out = { opens: /^(?:assume|suppose|assumption)\b/i.test(t) || /\bassumption\)?[.\]]?$/i.test(t) ? 'assume' : /^(?:let|take|fix|consider)\b/i.test(t) ? 'any' : '', rule: '', cites: [] };
+  if (out.opens === 'assume') return out;
+  let m = null; for (const x of t.matchAll(PF_RULE)) m = x;
+  const c = m ? null : t.match(PF_CONTRA);
+  if (!m && !c) return out;
+  if (m) {
+    const op = (m[1] || m[3] || m[5]).toLowerCase().replace(/\s/g, ''), kind = (m[2] || m[4] || m[6])[0].toLowerCase() === 'i' ? 'I' : 'E';
+    out.rule = (/^(¬¬|~~|double)/.test(op) ? '¬¬' : /^([¬~]|neg|not)/.test(op) ? '¬' : /^([⇒→⊃]|imp|cond)/.test(op) ? '⇒' : /^(∨|disj|or)/.test(op) ? '∨' : /^(∀|univ)/.test(op) ? '∀' : /^(∃|exis)/.test(op) ? '∃' : '·') + kind;
+  } else out.rule = /^⊥/.test(t) ? '·' : 'RAA';
+  const at = m || c, nums = t.slice(at.index + at[0].length).matchAll(/(\d+)(?:\s*[-–—]\s*(\d+))?/g);
+  for (const [, a, b] of nums) for (let k = +a; k <= Math.min(+(b || a), +a + 99); k++) out.cites.push(k);
+  return out;
+}
+// how far in each line of a proof sits: the number of assumptions it is inside that get discharged further down.
+// An assumption that is never discharged is just a premise, so it doesn't indent anything. null: not a proof
+function proofDepths(texts) {
+  const L = texts.map(proofLine), n = L.length, open = [], scopes = [], top = [];
+  if (!L.some((l) => l.rule) || !L.some((l) => l.opens === 'assume' || l.cites.length)) return null;
+  // close the scope opened at line `a` (and anything left open inside it); its last line is `end`
+  const close = (a, end) => { scopes.push([a, end]); open.length = open.indexOf(a); };
+  for (let i = 0; i < n; i++) {
+    const { rule, opens } = L[i], cites = L[i].cites.map((c) => c - 1).filter((c) => c >= 0 && c < i);
+    if (/^(⇒I|¬I|RAA|∀I)$/.test(rule)) {
+      const can = open.filter((a) => L[a].opens === (rule === '∀I' ? 'any' : 'assume'));
+      const a = can.filter((x) => cites.includes(x)).pop() ?? (rule === '∀I' && cites.length ? can.filter((x) => cites.some((c) => c > x)).pop() : can[can.length - 1]);
+      if (a != null) close(a, i - 1);
+    } else if (rule === '∨E' || rule === '∃E') {
+      // the cases: assumptions made after the ∨ (or ∃) being used, cited themselves or by the line each case ends on
+      const from = Math.min(...cites), used = new Set(cites.filter((c) => c > from).map((c) => (open.includes(c) ? c : top[c])));
+      const as = open.filter((a) => a > from && L[a].opens === 'assume' && used.has(a));
+      if (rule === '∃E' && as.length) close(as[as.length - 1], i - 1);
+      if (rule === '∨E' && as.length >= 2) { const [a, b] = as.slice(-2); close(b, i - 1); close(a, b - 1); }
+    }
+    if (opens) open.push(i);
+    top[i] = open[open.length - 1];
+  }
+  return texts.map((_, i) => scopes.filter(([a, b]) => i >= a && i <= b).length);
+}
+function proofList(root) {
+  if (!root) return;
+  const BLOCK = /^(DIV|P)$/;
+  for (const box of [root, ...root.querySelectorAll('div, p, li, td, blockquote')]) {
+    if (box.closest('pre, code, svg, .pf')) continue;
+    // the box's lines, each with the <br> that ends it; a <div> or <p> is a line of its own (how Anki's editor saves them)
+    const lines = []; let line = null;
+    const start = () => { line = { nodes: [], end: null, block: null }; lines.push(line); };
+    for (const n of [...box.childNodes]) {
+      if (n.nodeType === 1 && BLOCK.test(n.nodeName)) { lines.push({ nodes: [n], end: null, block: n }); line = null; continue; }
+      if (!line && n.nodeType === 3 && !n.data.trim()) continue;
+      if (!line) start();
+      if (n.nodeName === 'BR') { line.end = n; line = null; } else line.nodes.push(n);
+    }
+    const parsed = lines.map((l) => {
+      if (l.nodes.some((n) => n.nodeType === 1 && (n.matches('pre, table, ul, ol, img, svg') || n.querySelector('pre, table, ul, ol, img, svg, div, p')))) return null;
+      if (l.block && [...l.block.querySelectorAll('br')].some((b) => b.nextSibling)) return null;   // several lines: looked at as a box of its own
+      const m = l.nodes.map((n) => n.textContent).join('').match(/^\s*(\d{1,2})[.):]?\s+(?=\S)/);
+      return m && { n: +m[1], skip: m[0].length, label: m[0].trim(), text: l.nodes.map((n) => n.textContent).join('').slice(m[0].length).replace(/\s+/g, ' ').trim() };
+    });
+    for (let i = 0; i < lines.length; i++) {
+      if (!parsed[i] || parsed[i].n !== 1) continue;
+      let j = i + 1; while (j < lines.length && parsed[j] && parsed[j].n === j - i + 1) j++;
+      const depths = j - i >= 2 && proofDepths(parsed.slice(i, j).map((p) => p.text));
+      if (!depths) continue;
+      const ol = document.createElement('ol'); ol.className = 'pf' + (j - i > 9 ? ' pf2' : '');
+      lines[i].nodes[0].before(ol);
+      for (let k = i; k < j; k++) {
+        const li = document.createElement('li'), no = document.createElement('span'), src = lines[k].block;
+        no.className = 'pfn'; no.textContent = parsed[k].label + ' ';
+        li.style.setProperty('--in', depths[k - i]);
+        li.append(...(src ? src.childNodes : lines[k].nodes));
+        if (src) src.remove();
+        if (li.lastChild && li.lastChild.nodeName === 'BR') li.lastChild.remove();
+        // take the number out of the text (it may sit in a <b> of its own)
+        const tw = document.createTreeWalker(li, NodeFilter.SHOW_TEXT); let cut = parsed[k].skip;
+        while (cut > 0 && tw.nextNode()) { const t = tw.currentNode, c = Math.min(cut, t.data.length); t.data = t.data.slice(c); cut -= c; }
+        // "on 2, 3" stays together when a long line wraps
+        const tw2 = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+        while (tw2.nextNode()) tw2.currentNode.data = tw2.currentNode.data.replace(/\b(?:on|from|lines?) \d+(?:(?:, ?| and |, and | ?[-–] ?)\d+){0,2}(?!\d)/g, (s) => s.replace(/ /g, '\u00a0'));
+        // and neither does a line end in the middle of a range like 2–3
+        const tw3 = document.createTreeWalker(li, NodeFilter.SHOW_TEXT), rs = [];
+        while (tw3.nextNode()) if (/\d[-–]\d/.test(tw3.currentNode.data)) rs.push(tw3.currentNode);
+        for (const t of rs) t.replaceWith(...t.data.split(/(\d+[-–]\d+)/).filter(Boolean).map((x) => {
+          if (!/^\d+[-–]\d+$/.test(x)) return x;
+          const sp = document.createElement('span'); sp.className = 'nb'; sp.textContent = x; return sp;
+        }));
+        li.prepend(no); ol.append(li);
+        if (lines[k].end) lines[k].end.remove();
+      }
+      i = j - 1;
+    }
+  }
+}
+
 // Key-word notes: key words in the question can be tapped before you answer; the answer gets the rest,
 // so a word that's already noted in the question isn't highlighted a second time
 function glossCard(q, a, list) {
@@ -1622,6 +1727,7 @@ function openExplain(c, auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
     recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
     dashList(recap.firstChild); dashList(recap.lastChild);
+    proofList(recap.firstChild); proofList(recap.lastChild);
     formatCode(recap, lang, true);
     glossCard(recap.firstChild, recap.lastChild, glOf(c));
     wrapTables(recap);
@@ -1629,6 +1735,7 @@ function openExplain(c, auto) {
   $('#exBody').innerHTML = c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>';
   $('#ex h2').textContent = c.ex ? 'Explanation' : 'Card';
   $('#exBad').hidden = !c.ex;
+  proofList($('#exBody'));
   formatCode($('#exBody'), lang, false);
   wrapTables($('#exBody'));
   Interact.setup($('#exBody'));   // step-through diagrams and switches
@@ -2653,7 +2760,7 @@ function unglueWide(root) {
     let w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     // a list grows to fit what it holds, so measure against the card, less the list's own indent
     const li = g.closest('li'), ul = li && li.parentElement;
-    if (li && ul && box.contains(ul)) w -= li.getBoundingClientRect().left - ul.getBoundingClientRect().left;
+    if (li && ul && box.contains(ul)) w -= li.getBoundingClientRect().left - ul.getBoundingClientRect().left + parseFloat(getComputedStyle(li).paddingLeft);
     if (w > 0 && g.getBoundingClientRect().width > w - 4) { g.classList.add('mnb-off'); off.push(g); }
   }
   return off;
