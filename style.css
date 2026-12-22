@@ -169,8 +169,27 @@ ol.pf .pfn { display: inline-block; width: var(--pad); margin-left: calc(-1 * va
   position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   text-align: center; padding: 24px; z-index: 5;
 }
+/* clear of the header, and it scrolls when a short screen can't hold it all */
+#done { justify-content: safe center; padding-top: calc(var(--safe-t) + 66px); padding-bottom: calc(var(--safe-b) + 20px); overflow-y: auto; overscroll-behavior: contain; }
+#done > * { flex: none; }
 #done .big { font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
 #doneStats { color: var(--dim); font-size: 15px; }
+#doneStats:empty { display: none; }
+/* the day's receipt (showReceipt in app.js); each theme's own stock and lettering is in themes.css */
+#receipt { position: relative; width: min(272px, 100%); padding: 14px 18px 12px; text-align: left; color: var(--text);
+  background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 36px -18px var(--shadow);
+  animation: rcPrint .55s .1s cubic-bezier(.2,.8,.2,1) both; }
+.rcH { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.rcT::before { content: attr(data-t); }
+.rcT { font-size: 15px; font-weight: 700; white-space: nowrap; }
+.rcH time { font-size: 13px; white-space: nowrap; }
+#receipt dl { margin: 6px 0 0; }
+#receipt dl > div { display: flex; justify-content: space-between; align-items: baseline; height: 32px; line-height: 32px; }
+#receipt dt { font-size: 15px; }
+#receipt dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@keyframes rcPrint { from { clip-path: inset(-10px -40px 100% -40px); transform: translateY(-8px); } to { clip-path: inset(-40px); transform: none; } }
+@media (prefers-reduced-motion: reduce) { #receipt { animation: none; } }
+@media (max-height: 600px) { #done { gap: 9px; } #done .big { font-size: 25px; } #receipt dl > div { height: 27px; line-height: 27px; } }
 /* Loading bar: while cards download from Anki (see Load in app.js) */
 #load {
   position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;

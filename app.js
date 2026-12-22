@@ -1659,6 +1659,23 @@ function updateBar() {
   $('#bar b').style.width = Math.min(100, pct) + '%';
 }
 
+// The receipt on the done screen: how the day's study (or a practice round) went, as a small card in the theme's
+// own style. s = { reviewed, correct, best, day? }. The date is the day the numbers belong to, which after midnight
+// can still be yesterday.
+function showReceipt(s, n = s.reviewed) {
+  const el = $('#receipt');
+  el.hidden = !s.reviewed;
+  if (el.hidden) return;
+  el.classList.toggle('prac', !!practice);
+  el.querySelector('.rcT').dataset.t = practice ? 'Practice receipt' : 'Study receipt';
+  const day = s.day || today(), t = el.querySelector('time');
+  t.dateTime = day;
+  t.textContent = new Date(day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  el.querySelector('.rcN').textContent = n;
+  el.querySelector('.rcP').textContent = Math.round((s.correct / s.reviewed) * 100) + '%';
+  el.querySelector('.rcB').textContent = '×' + s.best;
+}
+
 function showDone() {
   $('#done2').hidden = !practice;
   const nm = todaysMistakes().length, replaying = practice && practice.mode === 'mistakes';
@@ -1669,11 +1686,13 @@ function showDone() {
     const s = practice.stats;
     $('#refresh').textContent = 'Practice again';
     $('#refresh').hidden = replaying;
-    $('#doneStats').textContent = `${practice.size} cards · ${s.reviewed ? Math.round((s.correct / s.reviewed) * 100) : 0}% recalled · best combo ×${s.best}`;
+    showReceipt(s, practice.size);
+    $('#doneStats').textContent = '';
     if (!practice.cheered) { practice.cheered = true; celebrate(1); }
     return;
   }
   $('#refresh').hidden = false;
+  showReceipt(stats);
   const waiting = view().filter((c) => c.notBefore > Date.now());
   if (waiting.length) {
     const mins = Math.max(1, Math.ceil((Math.min(...waiting.map((c) => c.notBefore)) - Date.now() - 20 * 60e3) / 60e3));
@@ -1686,11 +1705,11 @@ function showDone() {
   if (others) { $('#doneStats').textContent = `No ${cfg.lecture ? lecName(cfg.lecture) : topicName(cfg.topic)} cards left · ${others} in other topics`; return; }
   // what's already on the phone for tomorrow, so you know you can study without the Mac
   const tmr = ahead.filter((c) => c.day === dayAfter(ankiDay(), 1)).length;
-  const later = tmr ? ` · ${tmr} card${tmr === 1 ? '' : 's'} ready for tomorrow` : '';
+  const later = tmr ? `${tmr} card${tmr === 1 ? '' : 's'} ready for tomorrow` : '';
   $('#doneStats').textContent = stats.reviewed
-    ? `${stats.reviewed} reviewed today · ${Math.round((stats.correct / stats.reviewed) * 100)}% recalled · best combo ×${stats.best}${later}`
+    ? later
     : onPhone() && !phoneCards && !cfg.demo ? 'Import a deck in Settings to start.'
-    : (hasSource() || cfg.demo ? 'Nothing due right now.' + later : 'Connect to AnkiConnect in settings to start.');
+    : (hasSource() || cfg.demo ? 'Nothing due right now.' + (later && ' · ' + later) : 'Connect to AnkiConnect in settings to start.');
   if (stats.reviewed && !showDone.shown) { showDone.shown = true; celebrate(1); }
 }
 
