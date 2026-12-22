@@ -137,6 +137,13 @@ body.demo #statsBtn { display: none; }
 .card ul, .card ol { text-align: left; display: inline-block; margin: 6px 0; }
 .card ul.dl { display: table; margin: 4px auto; padding-left: 1.1em; }
 .card ul.dl li + li { margin-top: .2em; }
+/* a numbered proof (proofList): line numbers in a column, each line indented by the assumptions it is inside (--in),
+   and a wrapped line carries on under its own text */
+:is(.card, #exBody, #exCard) ol.pf { --no: 1.3em; display: table; margin: var(--pf-gap, 4px) auto; padding: 0; list-style: none; text-align: left; }
+:is(.card, #exBody, #exCard) ol.pf2 { --no: 1.9em; }
+#exBody ol.pf { margin: 8px 0; }
+:is(.card, #exBody, #exCard) ol.pf li { --pad: calc(var(--no) + var(--in, 0) * 1.25em); margin: 0; padding-left: var(--pad); }
+ol.pf .pfn { display: inline-block; width: var(--pad); margin-left: calc(-1 * var(--pad)); white-space: nowrap; opacity: .55; font-variant-numeric: tabular-nums; }
 .card table { margin: 0 auto; border-collapse: collapse; font-size: .8em; }
 .card td, .card th { border: 1px solid var(--line); padding: 4px 8px; }
 .card .foot { display: flex; justify-content: space-between; padding: 0 22px 16px; font-size: 13px; color: var(--dim); }
@@ -526,7 +533,7 @@ body.drained #stage, body.drained #top { filter: saturate(.08) brightness(.75); 
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
   overflow-wrap: break-word;
 }
-code .nb { white-space: nowrap; }
+code .nb, .pf .nb { white-space: nowrap; }
 /* maths in card text (formatMath): a sum's limits stacked over and under the sign; short bracketed expressions kept whole */
 .mnb { white-space: nowrap; }
 .mnb.mnb-off { white-space: normal; }   /* too wide for its line at the final text size (unglueWide) */
