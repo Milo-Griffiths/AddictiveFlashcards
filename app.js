@@ -51,11 +51,13 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: true, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: false, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
   LS.get('cfg', {})
 );
-if (cfg.v !== 2) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
+if (!(cfg.v >= 2)) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
+// wear and tear used to be on by default and saved as on for everyone: turn it off once, then it's your choice
+if (cfg.v < 3) { cfg.wear = false; cfg.v = 3; }
 // streak milestone effects, the card's heat border and the streak-lost effects (Settings → Streak effects)
 const streakFx = () => cfg.streakFx !== false;
 // demo is never saved, so reopening the app always starts on your own deck
@@ -4959,7 +4961,7 @@ $('#sTopicsFrom').onchange = (e) => { cfg.topicsFrom = e.target.value; saveCfg()
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = cfg.wear !== false; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sAhead').value = String(aheadN() + 1);
   renderMirrorUI();
@@ -5286,7 +5288,7 @@ function startDemo() {
   if (!cfg.demo) { persist(); saveAhead(true); }   // save your real deck as it is before the demo replaces it in memory
   cfg.demo = true; document.body.classList.add('demo'); syncDemoBtn();
   // a spread of histories, so the demo shows worn cards and Status's card names
-  deck = DEMO.map((c, i) => ({ topic: null, ex: null, reps: [30, 6, 14, 2, 18, 40][i % 6], lapses: [0, 1, 4, 0, 7, 0][i % 6], ivl: [45, 6, 9, 3, 2, 200][i % 6],
+  deck = DEMO.map((c, i) => ({ topic: null, ex: null, reps: [130, 30, 70, 2, 90, 160][i % 6], lapses: [0, 1, 4, 0, 7, 0][i % 6], ivl: [45, 6, 9, 3, 2, 200][i % 6],
     ...c, id: i + 1, deck: 'Demo', isNew: false, next: ['1m', '2d', '4d', '9d'] }));
   queue = []; history = []; cur = null; doneCount = 0; combo = 0; total = deck.length; online = false; showDone.shown = false;
   closeSheet(); render(true); showCombo(); updateUndo(); setStatus();
