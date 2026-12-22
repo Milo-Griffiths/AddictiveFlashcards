@@ -129,6 +129,7 @@ body.demo #statsBtn { display: none; }
 .card .a::before { content: ""; display: block; width: 36px; height: 2px; margin: 18px auto; background: var(--line); border-radius: 2px; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 .card img { max-width: 100%; max-height: 38vh; height: auto; border-radius: 12px; }
+.card img.fitted { max-width: var(--fw); max-height: var(--fh); }   /* a touch smaller so the whole card shows: fitImgs() in app.js */
 /* a diagram under the answer gets its own line, with breathing room above it */
 .card .a img { display: block; margin: 20px auto 4px; }
 .card .a img:first-child { margin-top: 4px; }
