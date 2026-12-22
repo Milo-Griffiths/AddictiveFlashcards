@@ -123,7 +123,7 @@ const Search = (() => {
 
   async function open(r) {
     haptic(1);
-    const same = (x) => (r.n != null ? x.note === r.n : x.id === r.c);
+    const same = (x) => !x.flip && (r.n != null ? x.note === r.n : x.id === r.c);   // (the card itself, not its mirror)
     const mine = [...deck, ...ahead, ...bench, ...(practice ? practice.saved.deck : []), ...history.map((h) => h.card)].find(same);
     let c = mine;
     if (!c && cfg.demo) { const i = DEMO.findIndex((_, j) => j + 1 === r.c); if (i >= 0) c = { topic: null, ex: null, ...DEMO[i], id: r.c, deck: 'Demo' }; }

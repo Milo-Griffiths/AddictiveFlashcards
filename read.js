@@ -47,6 +47,7 @@ const Read = (() => {
   const isMaths = (c) => /math/i.test(`${c.topic || ''} ${c.deck || ''}`);
   // the written reading if there is one, else one worked out from the symbols (null if neither)
   function linesFor(c, revealed) {
+    if (c.flip) return null;   // a mirror card's sides are swapped, so its readings would give the term away
     const rd = rdOf(c);
     if (rd) {
       const l = rd.filter((x) => x && Array.isArray(x.p) && (revealed || x.s === 'q'));

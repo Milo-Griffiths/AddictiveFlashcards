@@ -582,7 +582,7 @@ function setGoal(topic, date, quiet) {
 async function openStruggler(id) {
   if (!id) { toast('Demo card'); return; }
   haptic(1);
-  let c = deck.find((x) => x.id === id) || (practice && practice.saved.deck.find((x) => x.id === id));
+  let c = deck.find((x) => x.id === id && !x.flip) || (practice && practice.saved.deck.find((x) => x.id === id));
   if (!c) { const pc = (await IDB.get('pcache')) || {}; c = pc[id]; }
   if (!c) {
     try { c = (await buildCards(await cardsInfo([id]), exAll || (await IDB.get('ex')) || {}))[0]; }
