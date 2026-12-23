@@ -35,6 +35,7 @@ const Search = (() => {
     const all = [...demo, ...deck, ...ahead, ...(practice ? practice.saved.deck : []), ...history.map((h) => h.card), ...Object.values(pc)];
     const seen = new Set(), out = [], ex = exAll || (await IDB.get('ex')) || {};
     for (const c of all) {
+      if (c.flip) continue;   // a mirror card's text is the card's own, turned round
       const k = c.note != null ? 'n' + c.note : 'c' + c.id;
       if (seen.has(k)) continue; seen.add(k);
       out.push({ n: c.note, c: c.id, t: c.topic, qh: c.q, ah: c.a, e0: c.ex });

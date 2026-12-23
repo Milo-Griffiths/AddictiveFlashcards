@@ -142,13 +142,15 @@ const Reverse = (() => {
     const n = deck.length; deck = deck.filter((c) => !(c.flip && c.id === id)); total -= n - deck.length;
     const log = LS.get('flips', {}); delete log[id]; LS.set('flips', log);
   }
+  // yesterday's leave with their day, before the real card can come round again
+  const expire = () => clear((c) => c.flip !== ankiDay());
   // switched off in Settings: the ones still waiting leave
-  function clear() {
-    const list = practice ? practice.saved : null, was = list ? list.deck : deck, left = was.filter((c) => !c.flip);
+  function clear(which = () => true) {
+    const list = practice ? practice.saved : null, was = list ? list.deck : deck, left = was.filter((c) => !(c.flip && which(c)));
     if (left.length === was.length) return;
-    if (list) { list.deck = left; list.total -= was.length - left.length; if (list.cur && list.cur.flip) list.cur = null; }
-    else { deck = left; total -= was.length - left.length; if (cur && cur.flip) cur = null; render(!cur); }
+    if (list) { list.deck = left; list.total -= was.length - left.length; if (list.cur && list.cur.flip && which(list.cur)) list.cur = null; }
+    else { deck = left; total -= was.length - left.length; if (cur && cur.flip && which(cur)) cur = null; render(!cur); }
     persist();
   }
-  return { of, on, after, undo, clear, GAP, A_DAY, REST };
+  return { of, on, after, undo, clear, expire, GAP, A_DAY, REST };
 })();
