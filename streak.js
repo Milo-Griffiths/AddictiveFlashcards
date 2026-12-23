@@ -308,14 +308,113 @@ const StreakFX = (() => {
   };
   const beside = (pts, d) => ribbon(pts, d * 2, d * 2).slice(0, pts.length);
 
+  // ---------- things that move as they would in the world ----------
+  const clamp01 = (k) => Math.min(1, Math.max(0, k));
+  // how far something crossing the screen has got: it gathers a little speed at the start and then keeps it (easing out brakes it to a crawl)
+  const cruise = (k) => { k = clamp01(k); return k < 0.2 ? (k * k) / 0.36 : (k - 0.1) / 0.9; };
+  // the stretch of a line just behind a point `f` of the way along it, from there backwards: a comet's tail
+  const behind = (ln, f, len, n = 18) => Array.from({ length: n + 1 }, (_, i) => at(ln, Math.max(0, f - len * (i / n))).slice(0, 2));
+  /* A paper aeroplane's flight, worked out from the forces on it: lift grows with the square of its speed and bends its path, gravity
+     slows it as it climbs and speeds it up as it dives, and drag wears it down. Thrown hard it loops, slowing over the top; then it
+     swoops and climbs again, a little less each time, as it settles into a glide. Gives [x, y, angle] for every 1/120 s until it's off the right of the screen; `v0` is the
+     throw (1 is its natural gliding speed) and `s` scales the whole flight. */
+  function glider(v0, dir, s = 1) {
+    const V = 190 * s, g = 560 * s, L = g / (V * V), D = L / 13, dt = 1 / 120, out = [];
+    let x = -30, y = 0, v = V * v0, a = dir;   // a is the angle of climb
+    for (let i = 0; i < 1200 && x < innerWidth + 40; i++) {
+      out.push([x, y, -a]);
+      const lift = Math.min(1, 0.12 + (i * dt / 0.34) ** 2);   // it leaves the hand nearly straight, and the air takes hold of it over the first third of a second
+      a += ((L * lift * v * v - g * Math.cos(a)) / v) * dt; v = Math.max(V * 0.25, v - (g * Math.sin(a) + D * v * v) * dt);
+      x += v * Math.cos(a) * dt; y -= v * Math.sin(a) * dt;
+    }
+    return out;
+  }
+  /* A bolt that strikes from (x0, y0) to (x1, y1): flat, kinked shapes, thick at the top and pointed where it lands, with forks.
+     strike() shoots it down in a tenth of a second, blinks it once as lightning does, holds it and lets it fade: draw(c, shape, alpha) */
+  const boltShapes = (x0, y0, x1, y1, w, forks = 2) => {
+    const n = Math.max(3, Math.min(6, Math.round(Math.hypot(x1 - x0, y1 - y0) / 62))), sp = [], sd = Math.random() < 0.5 ? 1 : -1;
+    for (let i = 0; i <= n; i++) { const k = i / n, j = i && i < n ? 1 : 0; sp.push([x0 + (x1 - x0) * k + j * sd * (i % 2 ? 1 : -1) * w * rnd(0.6, 1.05), y0 + (y1 - y0) * (k + j * (i % 2 ? 0.035 : -0.035))]); }
+    const half = (i) => (w / 2) * (1 - (i / n) * 0.75) * (i === n ? 0 : 1), out = [[...sp.map(([px, py], i) => [px - half(i), py]), ...sp.map(([px, py], i) => [px + half(i), py]).reverse()]];
+    for (let f = 0; f < forks; f++) {
+      const i = 2 + f * 2; if (i >= n) break;
+      const [px, py] = sp[i], d = Math.sign(px - (sp[i - 1][0] + sp[i + 1][0]) / 2) || 1, l = w * rnd(1.5, 2.2), q = w * 0.24;
+      out.push([[px - q, py - q], [px + d * l * 0.55, py + l * 0.35], [px + d * l * 0.45, py + l * 0.6], [px + d * l, py + l * 1.35], [px + d * l * 0.2, py + l * 0.66], [px + d * l * 0.3, py + l * 0.46], [px - q, py + q]]);
+    }
+    return out;
+  };
+  function strike(x0, y0, x1, y1, w, dur, draw, o = {}) {
+    const B = boltShapes(x0, y0, x1, y1, w, o.forks);
+    timed(dur, (c, k, t) => {
+      if (t > 0.13 && t < 0.18) return;
+      if (t < 0.1) { c.beginPath(); c.rect(-99, y0 - 20, innerWidth + 198, (y1 - y0 + 20) * Math.max(0.2, t / 0.1)); c.clip(); }
+      const a = k > 0.6 ? (1 - k) / 0.4 : 1;
+      for (let i = B.length - 1; i >= 0; i--) draw(c, B[i], a);
+    }, o.delay || 0);
+  }
+  /* A firework, as it really goes: the rocket climbs slowing down, and the stars burst out fast, are braked by the air and then sink.
+     draw(c, stars, alpha, t) gets each star's place now (x, y) and a moment ago (px, py), with its index i and its own size z. */
+  function firework(x, y, o, draw, rise) {
+    const { n = 14, v = 230, dur = 1.35, delay = 0, up = 0.42, ring = 0, sink = 120 } = o, K = 3.4, H = innerHeight;
+    const st = Array.from({ length: n }, (_, i) => ({ i, a: (i / n) * TAU + (ring ? 0 : rnd(-0.1, 0.1)), v: ring ? v : v * rnd(0.72, 1.08), z: rnd(0.7, 1.2) }));
+    const put = (s, t) => { const q = (1 - Math.exp(-K * Math.max(0, t))) / K; return [x + Math.cos(s.a) * s.v * q, y + Math.sin(s.a) * s.v * q + (sink * (Math.max(0, t) - q)) / K * 2]; };
+    let lit = 0;
+    timed(up + dur, (c, k, t) => {
+      if (t < up) { const q = 1 - Math.pow(1 - t / up, 2), q0 = 1 - Math.pow(1 - Math.max(0, t / up - 0.22), 2); if (rise) rise(c, x, H + 10 - (H + 10 - y) * q, H + 10 - (H + 10 - y) * q0, t); return; }
+      if (!lit) { lit = 1; sfx('pop'); if (o.hit) o.hit(x, y); }
+      const u = t - up; for (const s of st) { [s.x, s.y] = put(s, u); [s.px, s.py] = put(s, u - 0.16); }
+      draw(c, st, u > dur * 0.6 ? 1 - (u - dur * 0.6) / (dur * 0.4) : 1, u);
+    }, delay);
+  }
+  /* Meteors: each falls along a slant, speeding up, and lands on the screen. draw(c, x, y, angle, length) paints one, its tail `length`
+     long behind it; hit(x, y, i) is where it lands. */
+  function meteorRain(n, gap, draw, hit) {
+    const W = innerWidth, H = innerHeight, slots = Array.from({ length: n }, (_, i) => (i * 0.618 + 0.2) % 1);   // spread over the width, never two in a row side by side
+    slots.forEach((u, i) => {
+      const x1 = W * (0.08 + 0.84 * u), y1 = H * rnd(0.56, 0.93), dx = 0.5, x0 = x1 + dx * (y1 + 50), T = 0.62, ang = Math.atan2(y1 + 50, x1 - x0); let done = 0;
+      timed(T + 0.4, (c, k, t) => {
+        const q = t / T; if (q >= 1) { if (!done) { done = 1; hit(x1, y1, i); } return; }
+        const f = 0.7 * q + 0.3 * q * q; draw(c, x0 + (x1 - x0) * f, -50 + (y1 + 50) * f, ang, 110 * Math.min(1, q * 3), i);
+      }, i * gap);
+    });
+  }
+  // a meteor's tail: wide at the head, drawn out to a point
+  const taper = (x, y, a, len, w) => { const cs = Math.cos(a), sn = Math.sin(a), b = (d, u) => [x - cs * d - sn * u, y - sn * d + cs * u]; return [b(0, -w), b(len * 0.45, -w * 0.42), b(len, 0), b(len * 0.45, w * 0.42), b(0, w)]; };
+
   const S = {};   // S[theme][kind]({ x, y, p }) : x, y is the number's centre, p the lap's power (1 for 5–50)
   const TEAR = {};   // TEAR[theme][kind](cardEl): a theme that takes the answered card itself for a lost streak
   const L = {};   // L[theme][kind]({ x, y, n }) : a streak of n lost (see comboBreak in app.js); L[theme].names can rename the moments
 
-  /* ================= CLASSIC: light in the dark (only the ×25 here; Classic's other shows are FX in app.js) ================= */
+  /* ================= CLASSIC: light in the dark (only the ×25 and ×35 here; Classic's other shows are FX in app.js) ================= */
   {
     const CORE = 'rgb(255,236,200)', GOLD = 'rgb(255,201,77)', PINK = 'rgb(255,122,217)', VIOLET = 'rgb(196,156,255)', BLUE = 'rgb(92,200,255)', WHITE = 'rgb(255,255,255)';
     S.classic = {
+      // ×35: a real fire. Heat rises cell by cell from the bottom of the screen, spreading and cooling unevenly as it goes (so it breaks
+      // into tongues), on a small grid that's stretched smoothly over the screen: a few thousand cells, cheap even on a phone.
+      inferno({ p }) {
+        const W = innerWidth, H = innerHeight, q = Math.max(5, W / 80), GW = Math.ceil(W / q) + 2, GH = Math.ceil((H * 0.62) / q);
+        let heat = new Float32Array(GW * GH), next = new Float32Array(GW * GH), last = -1;
+        const cv = document.createElement('canvas'); cv.width = GW; cv.height = GH; const cx = cv.getContext('2d'), img = cx.createImageData(GW, GH);
+        // the unevenness: smooth noise that drifts up with the flames
+        const NH = 64, grain = Array.from({ length: NH * GW }, () => Math.random()), noise = new Float32Array(NH * GW);
+        for (let y = 0; y < NH; y++) for (let x = 0; x < GW; x++) { let s = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) s += grain[((y + j + NH) % NH) * GW + ((x + i + GW) % GW)]; noise[y * GW + x] = clamp01((s / 25 - 0.5) * 4 + 0.5); }
+        const STOPS = [[0, 60, 8, 12], [0.3, 200, 34, 18], [0.55, 255, 112, 26], [0.78, 255, 196, 70], [1, 255, 248, 214]], PAL = new Uint8ClampedArray(256 * 4);
+        for (let i = 0; i < 256; i++) { const v = i / 255, j = Math.max(1, STOPS.findIndex((s) => s[0] >= v)), a = STOPS[j - 1], b = STOPS[j], f = (v - a[0]) / (b[0] - a[0]); for (let m = 0; m < 3; m++) PAL[i * 4 + m] = a[m + 1] + (b[m + 1] - a[m + 1]) * f; PAL[i * 4 + 3] = 255 * clamp01((v - 0.05) * 2.8); }
+        timed(2.6, (c, k, t) => {
+          const step = Math.floor(t * 60); let todo = Math.min(4, step - last); last = step;
+          while (todo-- > 0) {
+            const n = step - todo, src = k < 0.6 ? Math.min(1, 0.55 + t * 1.4) : Math.max(0, 1 - (k - 0.6) / 0.14);
+            for (let x = 0; x < GW; x++) { const u = 0.72 + 0.28 * Math.sin(x * 0.33 + n * 0.05) * Math.sin(x * 0.13 - n * 0.037 + 2); heat[(GH - 1) * GW + x] = heat[(GH - 2) * GW + x] = src * u * rnd(0.85, 1.1); }
+            for (let y = 0; y < GH - 2; y++) { const ny = ((y + n) % NH) * GW; for (let x = 0; x < GW; x++) { const l = x ? x - 1 : 0, r = x < GW - 1 ? x + 1 : x, b = (y + 1) * GW;
+              next[y * GW + x] = Math.max(0, (heat[b + l] + heat[b + x] * 2 + heat[b + r] + heat[b + GW + x]) * 0.2 - (0.001 + 0.032 * noise[ny + x]) / (0.9 + 0.1 * p)); } }
+            next.copyWithin((GH - 2) * GW, 0, 0); for (let x = 0; x < GW * 2; x++) next[(GH - 2) * GW + x] = heat[(GH - 2) * GW + x];
+            [heat, next] = [next, heat];
+          }
+          for (let i = 0; i < GW * GH; i++) { const v = Math.min(255, (heat[i] * 255) | 0) * 4; img.data[i * 4] = PAL[v]; img.data[i * 4 + 1] = PAL[v + 1]; img.data[i * 4 + 2] = PAL[v + 2]; img.data[i * 4 + 3] = PAL[v + 3]; }
+          cx.putImageData(img, 0, 0); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(cv, -q, H - GH * q + q, GW * q, GH * q);
+        });
+        for (let i = 0; i < 70 * p; i++) later(rnd(150, 1700), () => P({ x: rnd(0, W), y: H - rnd(40, 200), vx: rnd(-0.6, 0.6), vy: -rnd(3, 7), g: -0.02, drag: 0.985, s: rnd(0.9, 2), decay: rnd(0.009, 0.016), cs: ['#fff1b8', '#ffc94d', '#ff7a2e', '#a83020'], glow: true, wob: rnd(0.1, 6), trail: 1.5 }));
+        flash('fire'); quake(1);
+      },
       // ×25: a jump through hyperspace into deep space, where a galaxy far bigger than the screen gathers out of falling stars. A second
       // galaxy dives in from the corner, pulling tidal tails out of the first, and the two cores collide in a white flash; then the
       // merged galaxy flings itself apart in streaks of light.
@@ -385,29 +484,30 @@ const StreakFX = (() => {
       if (kind === 'dots') later(delay * 1000 + 230, () => rays.forEach((ln) => { const [px, py] = ln[ln.length - 1]; P({ x: px, y: py, c: col, s: 2.6, g: 0, drag: 1, decay: 0.022, blend: 'multiply' }); }));
       later(delay * 1000, () => sfx('pop'));
     };
-    // a paper plane on a pencil loop
-    const plane = (c, x, y, a, s = 1.6) => {
-      c.save(); c.translate(x, y); c.rotate(a); c.scale(s, s);
-      c.globalCompositeOperation = 'source-over'; c.lineJoin = 'round';
-      c.fillStyle = '#fbf8f0'; c.strokeStyle = NAVY; c.lineWidth = 1.3 / s;
-      trace(c, [[14, 0], [-12, -9], [-6, 0], [-12, 9]], true); c.fill(); c.stroke();
-      c.beginPath(); c.moveTo(14, 0); c.lineTo(-6, 0); c.stroke();
-      c.fillStyle = 'rgba(29,39,64,.12)'; trace(c, [[14, 0], [-6, 0], [-12, 9]], true); c.fill();
+    // a folded paper dart seen from the side and a little above, nose to the right; roll tips its wings
+    const plane = (c, x, y, a, s = 1.6, roll = 0) => {
+      const far = [[18, 0], [-15, -10 - roll * 6], [-9, -1]], near = [[18, 0], [-17, 6 - roll * 5], [-9, -1]], keel = [[18, 0], [-9, -1], [-12, 9]];
+      c.save(); c.globalCompositeOperation = 'source-over'; c.lineJoin = 'round';
+      c.save(); c.translate(x + 7 * s, y + 13 * s); c.rotate(a); c.scale(s, s); c.fillStyle = 'rgba(29,39,64,.1)'; trace(c, [[18, 0], far[1], [-9, -1], near[1]], true); c.fill(); c.restore();   // its shadow on the card
+      c.translate(x, y); c.rotate(a); c.scale(s, s); c.strokeStyle = NAVY; c.lineWidth = 1.25 / s;
+      for (const [pts, col] of [[far, '#f3eee1'], [keel, '#d9d6cf'], [near, '#fffdf7']]) { c.fillStyle = col; trace(c, pts, true); c.fill(); c.stroke(); }
       c.restore();
     };
     S.paper = {
+      // ×5: a paper aeroplane, thrown across the card. It flies as a real one does (see glider): thrown hard, it loops, hanging at the
+      // top and rushing at the bottom, then settles into a long glide, leaving a pencilled dotted line that fades behind it.
       comet({ y, p }) {
-        const W = innerWidth;
-        for (let n = 0; n < p; n++) later(n * 300, () => {
-          const y0 = y - rnd(120, 170), path = mk(G.jit([...G.wave(-40, W * 0.42, y0, 14, 260, 0, 24), ...G.arc(W * 0.5, y0 - 34, 36, Math.PI * 0.5, Math.PI * 2.5, 30).map(([px, py]) => [px - 0, py]),
-            ...G.wave(W * 0.58, W + 60, y0 + 6, 18, 240, 1, 24)], 1.2));
-          effect(1.25, (c, k) => {
-            const f = eo(k / 0.9), tr = sub(path, f);
-            c.globalCompositeOperation = 'multiply'; c.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1;
-            c.strokeStyle = 'rgba(58,60,72,.6)'; c.lineWidth = 1.3; c.setLineDash([5, 5]); c.lineCap = 'round'; trace(c, tr); c.stroke(); c.setLineDash([]);
-            const [px, py, a] = at(path, f); plane(c, px, py, a);
+        const s = Math.min(2.2, Math.max(0.82, innerWidth / 390));
+        for (let n = 0; n < p; n++) later(n * 650, () => {
+          const fl = glider(n % 2 ? 2 : 2.6, n % 2 ? 0.1 : -0.1, s), top = Math.min(...fl.map((q) => q[1])), y0 = Math.max(76, y - 225 * Math.min(s, 1.2)) - top, T = fl.length / 120;
+          // the dotted line: a dash every 10 px along the flight, each with the moment it was passed
+          const dash = []; let gone = 0;
+          for (let i = 1; i < fl.length; i++) { const d = Math.hypot(fl[i][0] - fl[i - 1][0], fl[i][1] - fl[i - 1][1]); if (((gone + d) / 10 | 0) > (gone / 10 | 0)) dash.push([fl[i][0], fl[i][1] + y0, fl[i][2], i / 120]); gone += d; }
+          timed(T + 1.1, (c, k, t) => {
+            c.globalCompositeOperation = 'multiply'; c.strokeStyle = 'rgb(58,60,72)'; c.lineWidth = 1.4; c.lineCap = 'round';
+            for (const [dx, dy, a, at0] of dash) { const age = t - at0 - 0.07; if (age < 0 || age > 1.3) continue; c.globalAlpha = 0.6 * (1 - age / 1.3); c.beginPath(); c.moveTo(dx - Math.cos(a) * 2.5, dy - Math.sin(a) * 2.5); c.lineTo(dx + Math.cos(a) * 2.5, dy + Math.sin(a) * 2.5); c.stroke(); }
+            c.globalAlpha = 1; const i = Math.min(fl.length - 1, (t * 120) | 0), [px, py, a] = fl[i]; if (t < T) plane(c, px, py + y0, a, 1.5 * Math.min(s, 1.25), Math.sin(t * 2.3) * 0.35);
           });
-          later(400, () => flecks(W * 0.5, y0 - 34, 6));
         });
       },
       fireworks({ x, y, p }) {
@@ -420,19 +520,18 @@ const StreakFX = (() => {
       },
       lightning({ x, y, p }) {
         for (let i = 0; i < 1 + p; i++) {
-          const bx = x + (i ? (i % 2 ? -1 : 1) * rnd(90, 130) : 0), by = y - (i ? 40 : 70), s = i ? 46 : 70, rot = i ? rnd(-0.3, 0.3) : 0.12;
-          const B = G.jit(G.bolt(bx, by, s, rot), 0.8), d = i * 0.12;
-          drawn([B], { dur: 1.4, inn: 0.16, out: 0.3, delay: d, pen: ink(RED, 2.6) });
-          // hatching inside the outline, drawn just after it
+          const sd = i % 2 ? -1 : 1, tx = x + (i ? sd * rnd(104, 124) : 12), ty = y + (i ? rnd(30, 60) : -52), x0 = tx + (i ? sd * -30 : 46), d = i * 0.16;
+          const B = boltShapes(x0, -14, tx, ty, i ? 24 : 36, 0)[0], hat = []; for (let h = -14; h < ty + 60; h += 6) hat.push(h);
+          drawn([G.jit(B.concat([B[0]]), 0.8)], { dur: 1.4, inn: 0.16, out: 0.3, delay: d, pen: ink(RED, 2.6) });
+          // hatching inside the outline, scribbled down it just afterwards
           effect(1.2, (c, k) => {
             c.save(); trace(c, B, true); c.clip();
-            c.globalCompositeOperation = 'multiply'; c.globalAlpha = Math.min(1, k * 6) * (k > 0.7 ? (1 - k) / 0.3 : 1) * 0.75; c.strokeStyle = RED; c.lineWidth = 1.2;
-            c.beginPath(); for (let h = -s * 2; h < s * 2; h += 6) { c.moveTo(bx + h - s, by - s * 1.2); c.lineTo(bx + h + s, by + s * 1.2); } c.stroke(); c.restore();
+            c.globalCompositeOperation = 'multiply'; c.globalAlpha = (k > 0.7 ? (1 - k) / 0.3 : 1) * 0.75; c.strokeStyle = RED; c.lineWidth = 1.2;
+            c.beginPath(); for (const h of hat.slice(0, Math.ceil(hat.length * Math.min(1, k * 4)))) { c.moveTo(Math.min(x0, tx) - 60, h - 40); c.lineTo(Math.max(x0, tx) + 60, h + 40); } c.stroke(); c.restore();
           }, d + 0.2);
-          // little zap marks at the tip
-          const [tx, ty] = B[4], zaps = [-0.5, 0.4, 1.4].map((a) => [[tx + Math.cos(a + 1) * 10, ty + Math.sin(a + 1) * 10], [tx + Math.cos(a + 1) * 22, ty + Math.sin(a + 1) * 22]]);
-          drawn(zaps, { dur: 1, inn: 0.15, delay: d + 0.22, pen: ink(NAVY, 1.8) });
-          later(d * 1000 + 60, () => { sfx('zap', p); if (!i) quake(1); });
+          // little zap marks where it lands
+          drawn([-0.5, 0.55, 1.57, 2.6, 3.6].map((a) => [[tx + Math.cos(a) * 9, ty + 4 + Math.sin(a) * 9], [tx + Math.cos(a) * 21, ty + 4 + Math.sin(a) * 21]]), { dur: 1, inn: 0.15, delay: d + 0.22, pen: ink(NAVY, 1.8) });
+          later(d * 1000 + 200, () => { sfx('zap', p); flecks(tx, ty, 8); if (!i) quake(1); });
         }
       },
       supernova({ x, y, p }) {
@@ -519,27 +618,24 @@ const StreakFX = (() => {
         for (let i = 0; i < 30 * p; i++) later(rnd(0, 1600), () => P({ x: rnd(0, W), y: H - rnd(0, 60), vx: rnd(-0.6, 0.6), vy: -rnd(2, 5), g: -0.02, drag: 0.98, c: pick([RED, ORANGE, GOLD]), s: rnd(1.2, 2.4), decay: rnd(0.012, 0.02), wob: rnd(0, 6), blend: 'multiply' }));
       },
       storm({ x, y, p }) {
-        const W = innerWidth, cl = G.jit(G.cloud(x, y - 175, Math.min(270, W * 0.68)), 1.4);
+        const W = innerWidth, cy = Math.max(120, y - 175), cl = G.jit(G.cloud(x, cy, Math.min(270, W * 0.68)), 1.4);
         drawn([cl, G.jit(cl, 2.4)], { dur: 2.3, inn: 0.18, out: 0.2, pen: ink(NAVY, (i) => (i ? 1.2 : 2.2)) });
         for (let i = 0; i < 2 + p * 2; i++) later(380 + i * rnd(220, 340), () => {
-          const sx = x + rnd(-110, 110), B = G.zig(sx, y - 140, sx + rnd(-60, 60), y + rnd(40, 160), 4, 0.5);
+          const sx = x + rnd(-110, 110), B = G.zig(sx, cy + 35, sx + rnd(-60, 60), y + rnd(40, 160), 4, 0.5);
           drawn([B], { dur: 0.7, inn: 0.12, out: 0.4, pen: ink(RED, 2.6) }); sfx('zap', p + 1); if (i % 2 === 0) quake(1);
         });
-        for (let i = 0; i < 70 * p; i++) later(rnd(250, 2100), () => P({ x: x + rnd(-150, 150), y: y - 140, vx: 1.2, vy: rnd(7, 10), g: 0, drag: 1, c: BLUE, s: 1.2, trail: 1.6, decay: 0.022, blend: 'multiply' }));
+        for (let i = 0; i < 70 * p; i++) later(rnd(250, 2100), () => P({ x: x + rnd(-150, 150), y: cy + 35, vx: 1.2, vy: rnd(7, 10), g: 0, drag: 1, c: BLUE, s: 1.2, trail: 1.6, decay: 0.022, blend: 'multiply' }));
       },
       meteors({ p }) {
-        const W = innerWidth, H = innerHeight;
-        for (let i = 0; i < 9 + p * 4; i++) later(i * 150 + rnd(0, 80), () => {
-          const col = pick([NAVY, BLUE, RED, NAVY]), floor = H * rnd(0.5, 0.9), sp = rnd(8, 11);
-          P({ x: rnd(W * 0.2, W * 1.3), y: -20, vx: -sp * 0.55, vy: sp, g: 0.04, drag: 1, s: rnd(3.5, 5.5), c: col, trail: 4, decay: 0.002, blend: 'multiply', step: (q) => {
-            if (q.y < floor) return;
-            // the ink drop splats: a blob with spikes, droplets thrown round it
-            const bx = q.x, by = q.y, r = rnd(8, 13), blob = G.arc(bx, by, r, 0, TAU, 22).map(([px, py], j) => { const s = j % 3 ? rnd(0.85, 1.1) : rnd(1.3, 1.8); return [bx + (px - bx) * s, by + (py - by) * s]; });
-            effect(1, (c, k) => { c.globalCompositeOperation = 'multiply'; c.globalAlpha = 0.9 * (k > 0.6 ? (1 - k) / 0.4 : 1); c.fillStyle = col; trace(c, blob, true); c.fill(); });
-            for (let j = 0; j < 9; j++) { const a = rnd(Math.PI, TAU), v = rnd(1.5, 4.5); P({ x: bx, y: by, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c: col, s: rnd(1.2, 2.4), g: 0.3, drag: 0.96, decay: 0.03, blend: 'multiply' }); }
-            if (Math.random() < 0.35) sfx('thud');
-            return false;
-          } });
+        // drops of ink flicked across the page: a round head drawn out behind, and a splat where each one lands
+        const cols = Array.from({ length: 40 }, () => pick([NAVY, BLUE, RED, NAVY]));
+        meteorRain(10 + p * 4, 0.14, (c, x, y, a, len, i) => {
+          c.globalCompositeOperation = 'multiply'; c.globalAlpha = 0.92; c.fillStyle = cols[i % 40]; trace(c, taper(x, y, a, len * 0.62, 5.5), true); c.fill(); c.beginPath(); c.arc(x, y, 6, 0, TAU); c.fill();
+        }, (bx, by, i) => {
+          const col = cols[i % 40], r = rnd(9, 15), m = 26, blob = Array.from({ length: m }, (_, j) => { const a = (j / m) * TAU, s = j % 3 ? rnd(0.85, 1.05) : rnd(1.35, 2); return [Math.cos(a) * r * s, Math.sin(a) * r * s * 0.8]; });
+          pop(bx, by, 1.1, (c, a) => { c.globalCompositeOperation = 'multiply'; c.globalAlpha = 0.9 * a; c.fillStyle = col; trace(c, blob, true); c.fill(); }, { inn: 0.09, from: 0.3, ease: eo, out: 0.4 });
+          for (let j = 0; j < 10; j++) { const a = rnd(Math.PI, TAU), v = rnd(2, 5.5); P({ x: bx, y: by, vx: Math.cos(a) * v - 0.8, vy: Math.sin(a) * v, c: col, s: rnd(1.2, 2.8), g: 0.3, drag: 0.97, decay: 0.026, blend: 'multiply' }); }
+          if (Math.random() < 0.35) sfx('thud');
         });
       },
       legend({ x, y, p }) {
@@ -642,18 +738,16 @@ const StreakFX = (() => {
       else { const left = i % 2, a = left ? rnd(-1.35, -0.95) : rnd(-2.2, -1.8), v = rnd(9, 16); P({ ...base, x: left ? -5 : W + 5, y: H * 0.8, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.22 }); }
     } };
     S.print = {
+      // ×5: a poster comet: a red star with three flat flames streaming behind it along its curve, each on a hard black shadow
       comet({ y, p }) {
         const W = innerWidth;
-        for (let n = 0; n < p; n++) later(n * 260, () => {
-          const y0 = y - rnd(130, 170) + n * 50, y1 = y0 + rnd(60, 110), hist = [];
-          effect(1.1, (c, k) => {
-            const f = eo(k / 0.8), hx = -60 + (W + 160) * f, hy = y0 + (y1 - y0) * f;
-            hist.push([hx, hy]); if (hist.length > 26) hist.shift();
-            const a = k > 0.8 ? (1 - k) / 0.2 : 1; c.globalAlpha = a;
-            // halftone trail: dots shrinking away from the head
-            hist.forEach(([px, py], i) => { const s = (i / hist.length) * 9; c.fillStyle = K; for (const off of [-14, 0, 14]) { c.beginPath(); c.arc(px, py + off * (1 - i / hist.length * 0.3), s * (off ? 0.55 : 1), 0, TAU); c.fill(); } });
-            c.save(); c.translate(5, 5); c.fillStyle = K; c.beginPath(); c.arc(hx, hy, 17, 0, TAU); c.fill(); c.restore();
-            c.fillStyle = RED; c.beginPath(); c.arc(hx, hy, 17, 0, TAU); c.fill();
+        for (let n = 0; n < p; n++) later(n * 380, () => {
+          const y0 = Math.max(178, y - 92) + n * 30, path = mk(Array.from({ length: 41 }, (_, i) => { const u = i / 40; return [-50 + (W + 330) * u, y0 - Math.sin(u * 2.75 + 0.1) * 96]; })); let shed = 0;
+          timed(1.9, (c, k, t) => {
+            const f = cruise(k), [hx, hy] = at(path, f), L = Math.min(f, 200 / path.len), flick = (i) => 1 + 0.12 * Math.sin(t * 26 + i * 2);
+            [[RED, 1, 30], [ORANGE, 0.74, 21], [YEL, 0.46, 12]].forEach(([col, l, w], i) => slab(c, ribbon(behind(path, f, L * l * flick(i), 14), w, 1), col, i ? 0 : 5, i ? 0 : 2));
+            slab(c, G.star(hx, hy, 25, 11, 5, t * 3.4), RED, 4, 2.5);
+            if (t > shed) { shed = t + 0.05; dots(hx - 60, hy + rnd(-8, 8), 1, pick([K, RED, ORANGE]), [0.4, 1.6]); }
           });
         });
       },
@@ -669,9 +763,10 @@ const StreakFX = (() => {
       },
       lightning({ x, y, p }) {
         for (let i = 0; i < 1 + p; i++) {
-          const bx = x + (i ? (i % 2 ? -1 : 1) * rnd(95, 130) : 18), by = y - (i ? 30 : 60), s = i ? 50 : 78, rot = i ? rnd(-0.3, 0.3) : 0.15, d = i * 0.14;
-          pop(bx, by, 1.5, (c, a) => { c.globalAlpha = a; slab(c, G.bolt(0, 0, s, rot), YEL, 7, 3); }, { delay: d, inn: 0.1, from: 1.6, ease: eo, steps: 3 });
-          later(d * 1000 + 90, () => { sfx('zap', p); dots(bx, by + s, 22); if (!i) quake(1); });
+          const sd = i % 2 ? -1 : 1, tx = x + (i ? sd * rnd(108, 128) : 14), ty = y + (i ? rnd(34, 64) : -50), d = i * 0.2;
+          strike(tx + (i ? -sd * 34 : 54), -20, tx, ty, i ? 34 : 50, 1.35, (c, B, a) => { c.globalAlpha = a; slab(c, B, YEL, 6, 3); }, { delay: d, forks: 1 });
+          pop(tx, ty, 0.8, (c, a) => { c.globalAlpha = a; slab(c, G.star(0, 0, i ? 26 : 34, 13, 9), '#fff', 4, 2.5); }, { delay: d + 0.09, inn: 0.16, from: 0.3, out: 0.3 });
+          later(d * 1000 + 100, () => { sfx('zap', p); dots(tx, ty, 22); if (!i) quake(1); });
         }
       },
       supernova({ x, y, p }) {
@@ -759,25 +854,26 @@ const StreakFX = (() => {
         quake(1);
       },
       storm({ x, y, p }) {
-        const W = innerWidth;
-        for (let i = 0; i < 2 + p * 2; i++) later(150 + i * rnd(240, 360), () => {
-          const bx = x + rnd(-130, 130), s = rnd(44, 66);
-          pop(bx, y - rnd(20, 90), 0.75, (c, a) => { c.globalAlpha = a; slab(c, G.bolt(0, 0, s, rnd(-0.25, 0.25)), i % 2 ? BLUE : K, 6, 0); }, { inn: 0.12, from: 1.5, ease: eo, steps: 2, out: 0.25 });
-          sfx('zap', p + 1); if (i % 2 === 0) quake(1);
+        const W = innerWidth, cl = G.cloud(0, 0, Math.min(300, W * 0.78)), cy = Math.max(124, y - 178);
+        for (let i = 0; i < 2 + p * 2; i++) later(320 + i * rnd(270, 350), () => {
+          const sd = i % 2 ? 1 : -1, sx = x + sd * rnd(84, 108), tx = x + sd * Math.min(W / 2 - 24, rnd(112, 150)), ty = y + rnd(60, 190);
+          strike(sx, cy + 20, tx, ty, 28, 0.7, (c, B, a) => { c.globalAlpha = a; slab(c, B, i % 2 ? YEL : RED, 5, 2.5); });
+          later(90, () => dots(tx, ty, 14)); sfx('zap', p + 1); if (i % 2 === 0) quake(1);
         });
-        for (let i = 0; i < 70 * p; i++) later(rnd(0, 2000), () => P({ kind: 'rect', x: rnd(-W * 0.2, W), y: -12, vx: 3, vy: rnd(13, 17), g: 0, drag: 1, s: rnd(3, 5), rot: Math.atan2(16, 3), c: K, decay: 0.02, flat: true }));
+        // heavy rain, in hard slanted strokes that all fall together
+        const drops = Array.from({ length: 34 + p * 12 }, () => [rnd(-0.1, 1.15), rnd(0, 1), rnd(0.85, 1.25)]);
+        timed(2.4, (c, k, t) => { const H = innerHeight, span = H - cy; c.globalAlpha = 1; c.strokeStyle = BLUE; c.lineWidth = 3; c.lineCap = 'butt'; c.beginPath();
+          for (const [u, v, s] of drops) { const d = (v + t * 1.25 * s) % 1, yy = cy + d * span; if (t < d / (1.25 * s) || t > 2.4 - (1 - d) * 0.5) continue; const xx = u * W - d * 70; c.moveTo(xx, yy); c.lineTo(xx - 3.5, yy + 20); } c.stroke(); });
+        pop(x, cy, 2.4, (c, a, k, t) => { c.globalAlpha = a; c.translate(Math.sin(t * 2.2) * 5, 0); slab(c, cl, '#fff', 7, 3); c.save(); trace(c, cl, true); c.clip(); c.fillStyle = K; for (let gx = -150; gx <= 150; gx += 9) for (let gy = -4; gy <= 60; gy += 9) { c.beginPath(); c.arc(gx + (((gy + 4) / 9) % 2) * 4.5, gy, Math.min(4.2, 1 + (gy + 4) * 0.1), 0, TAU); c.fill(); } c.restore(); }, { inn: 0.09, out: 0.14 });
       },
       meteors({ p }) {
-        const W = innerWidth, H = innerHeight;
-        for (let i = 0; i < 9 + p * 4; i++) later(i * 150 + rnd(0, 60), () => {
-          const floor = H * rnd(0.5, 0.9), sp = rnd(9, 12);
-          P({ x: rnd(W * 0.25, W * 1.3), y: -20, vx: -sp * 0.55, vy: sp, g: 0.04, drag: 1, s: rnd(5, 7), c: K, trail: 3.5, decay: 0.002, flat: true, step: (q) => {
-            if (q.y < floor) return;
-            const bx = q.x, by = q.y, r = rnd(22, 32), rot = rnd(0, 1);
-            pop(bx, by, 0.6, (c, a) => { c.globalAlpha = a; slab(c, G.star(0, 0, r, r * 0.5, 9, rot), pick([RED, ORANGE, YEL]), 4, 2.5); }, { inn: 0.25, from: 0.2, out: 0.35 });
-            if (Math.random() < 0.35) sfx('thud');
-            return false;
-          } });
+        meteorRain(10 + p * 4, 0.14, (c, x, y, a, len) => {
+          slab(c, taper(x, y, a, len, 13), RED, 4, 2); slab(c, taper(x, y, a, len * 0.62, 8), YEL, 0);
+          slab(c, G.arc(x, y, 12, 0, TAU, 9).map(([px, py], j) => [px + (j % 2 ? 2 : -1), py]), K, 0);
+        }, (bx, by, i) => {
+          const r = rnd(28, 42), rot = rnd(0, 1), col = [ORANGE, YEL, RED][i % 3];
+          pop(bx, by, 0.75, (c, a) => { c.globalAlpha = a; slab(c, G.star(0, 0, r, r * 0.52, 10, rot), col, 5, 2.5); slab(c, G.star(0, 0, r * 0.5, r * 0.25, 8, rot), '#fff', 0, 2); }, { inn: 0.2, from: 0.2, out: 0.35 });
+          dots(bx, by, 9); if (Math.random() < 0.35) { sfx('thud'); quake(1); }
         });
       },
       legend({ x, y, p }) {
@@ -878,14 +974,28 @@ const StreakFX = (() => {
       for (let yy = 0; yy < innerHeight; yy += 4) c.fillRect(0, yy, innerWidth, 2);
     }, delay);
     S.terminal = {
+      // ×5: on a roll, so `sl`: the little ASCII steam train that catches you out when you mistype ls. It chugs across a character at a
+      // time, its rods turning, puffing smoke that drifts back over its wagons.
       comet({ y, p }) {
-        const W = innerWidth;
-        for (let n = 0; n < p; n++) later(n * 260, () => {
-          const y0 = y - rnd(120, 170), y1 = y0 + rnd(70, 120), fr = 52;
-          glyph({ t: '@', size: 26, w: 700, c: AMB, x: -30, y: y0, vx: (W + 60) / fr, vy: (y1 - y0) / fr, g: 0, drag: 1, decay: 1 / (fr + 6), step: (q) => {
-            if (q.f % 2) glyph({ t: pick(['=', '-', '~', '*', '.']), size: rnd(13, 18), c: pick([AMB, AMB, ORG, TXT]), x: q.x - q.vx * 1.5, y: q.y + rnd(-6, 6), vx: -q.vx * 0.1, vy: rnd(-0.3, 0.6), g: 0.02, drag: 0.95, decay: rnd(0.025, 0.04) });
-          } });
-        });
+        const W = innerWidth, px = Math.max(10, Math.min(13, W / 32)), CW = px * 0.6, LH = px * 1.16, T = 2.7;
+        const ENG = ['      ++      _____ ', '      ||      |[_]| ', '  /---------- |   | ', ' |  =======  ||   |_', ' |___________||___|_'], ROD = ['//(O)==(O)==(O) o-o ', '//(O)--(O)--(O) o-o '];
+        const CAR = (s) => [' ____________ ', ` |${' '.repeat(10)}| `, ` |${s.padStart(5 + Math.ceil(s.length / 2)).padEnd(10)}| `, ` |${' '.repeat(10)}|_`, ' |__________|_', '  (o)    (o)  '];
+        const rows = ENG.concat(['']), cars = [CAR(`x${combo || 5}`), CAR('FLOW')], full = rows.map((r, i) => i < 5 ? r + cars.map((k) => k[i]).join('') : ''), len = full[0].length;
+        for (let n = 0; n < p; n++) {
+          const top = Math.max(100, y - 178) + n * 12, puffs = []; let puffed = -1;
+          timed(T + 0.9, (c, k, t) => {
+            const steps = (W + len * CW + 20) / CW, st = Math.floor(clamp01(t / T) * steps), x0 = W + 10 - st * CW;
+            c.globalCompositeOperation = 'lighter'; c.font = MONO(px, 700); c.textAlign = 'left'; c.textBaseline = 'middle';
+            if (t < T) {
+              c.globalAlpha = 1; c.fillStyle = AMB; full.forEach((r, i) => c.fillText(r.slice(0, 20), x0, top + i * LH));
+              c.fillStyle = TXT; c.fillText(ROD[(st >> 1) % 2], x0, top + 5 * LH); cars.forEach((r, j) => { c.fillStyle = [CYN, GRN][j]; r.forEach((ln, i) => c.fillText(ln, x0 + (20 + j * 14) * CW, top + i * LH)); });
+              if (((st / 7) | 0) !== puffed) { puffed = (st / 7) | 0; puffs.push({ x: x0 + 6.5 * CW, y: top - LH * 0.8, t }); }
+            }
+            c.textAlign = 'center';
+            for (const q of puffs) { const age = t - q.t; if (age > 1.1) continue; const i = Math.min(5, (age * 5.5) | 0); c.globalAlpha = (1 - age / 1.1) * 0.8; c.fillStyle = TXT; c.fillText(['(@@)', '(  @)', '( @ )', '(  )', 'O', '.'][i], q.x + age * 34, q.y - LH * Math.floor(eo(age) * 3)); }
+          }, n * 0.9);
+        }
+        later(300, () => sfx('whoosh'));
       },
       fireworks({ x, y, p }) {
         const H = innerHeight, PALS = [[AMB, ORG], [GRN, TXT], [CYN, TXT], [RED, AMB], [PUR, CYN]];
@@ -1012,8 +1122,8 @@ const StreakFX = (() => {
         const W = innerWidth, H = innerHeight;
         for (let i = 0; i < 12 + p * 5; i++) later(i * 120 + rnd(0, 60), () => {
           const floor = H * rnd(0.55, 0.93), sp = rnd(8, 12);
-          glyph({ t: 'O', size: 20, w: 700, c: AMB, x: rnd(W * 0.2, W * 1.3), y: -20, vx: -sp * 0.55, vy: sp, g: 0.04, drag: 1, decay: 0.002, step: (q) => {
-            glyph({ t: '\\', size: 15, c: pick([ORG, RED, AMB]), x: q.x + 6, y: q.y - 10, vx: 0, vy: 0, g: 0, decay: 0.06 });
+          glyph({ t: 'O', size: 20, w: 700, c: AMB, x: W * rnd(0.08, 0.94) + 0.55 * (floor + 20), y: -20, vx: -sp * 0.55, vy: sp, g: 0, drag: 1, decay: 0.002, step: (q) => {
+            glyph({ t: '/', size: 15, c: pick([ORG, RED, AMB]), x: q.x + 6, y: q.y - 10, vx: 0, vy: 0, g: 0, decay: 0.06 });
             if (q.y < floor) return;
             sprayG(q.x, q.y, 14, [AMB, ORG, RED, TXT], ['*', '.', '#', '\''], [2, 6], { g: 0.3 });
             if (Math.random() < 0.4) { sfx('thud'); quake(1); }
@@ -1115,10 +1225,31 @@ const StreakFX = (() => {
       c.fillStyle = col; c.beginPath(); c.arc(hx, hy, 2.4, 0, TAU); c.fill();
     }, delay);
     S.graphite = {
-      comet({ y, p }) { const W = innerWidth; for (let i = 0; i < p; i++) streak(-20, y - 150 + i * 30, W + 20, y - 60 + i * 30, TX, 1.1, i * 0.25); },
+      // ×5: a comet in hairlines: a point of light on a long shallow arc, its tail a fan of fine lines that trail along the curve
+      comet({ y, p }) {
+        const W = innerWidth;
+        for (let n = 0; n < p; n++) {
+          const y0 = Math.max(172, y - 88) + n * 26, path = mk(Array.from({ length: 49 }, (_, i) => { const u = i / 48; return [-20 + (W + 260) * u, y0 - Math.sin(u * 2.6 + 0.25) * 92]; }));
+          const fan = Array.from({ length: 11 }, (_, i) => ({ u: (i - 5) / 5, l: rnd(0.6, 1), col: i % 4 === 1 ? GLD : i % 4 === 3 ? ACC : TX }));
+          timed(2.1, (c, k, t) => {
+            const f = cruise(k), [hx, hy] = at(path, f), L = Math.min(f, 210 / path.len); c.lineCap = 'round'; c.lineWidth = 1;
+            for (const s of fan) {
+              const pts = behind(path, f, L * s.l, 14); let [ax, ay] = pts[0];
+              for (let i = 1; i <= 14; i++) { const [bx, by] = pts[i], q = i / 14, off = s.u * 24 * Math.pow(q, 1.3) + Math.sin(q * 7 - t * 9 + s.u * 4) * 1.6 * q; c.globalAlpha = 0.85 * (1 - q) * (1 - Math.abs(s.u) * 0.35); c.strokeStyle = s.col; c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by + off); c.stroke(); ax = bx; ay = by + off; }
+            }
+            c.globalAlpha = 0.16; c.fillStyle = GLD; c.beginPath(); c.arc(hx, hy, 10, 0, TAU); c.fill(); c.globalAlpha = 1; c.fillStyle = '#fff'; c.beginPath(); c.arc(hx, hy, 3.2, 0, TAU); c.fill();
+          }, n * 0.35);
+        }
+      },
       fireworks({ x, y, p }) {
         const cols = [ACC, BLU, GRN, GLD, VIO];
-        spots(3 + p, x, y).forEach(([bx, by], i) => { const d = i * 0.2; ring(bx, by, 46, cols[i % 5], 1.1, d, 1.2, 12); ring(bx, by, 26, cols[i % 5], 0.8, d + 0.08, 1); later(d * 1000, () => sfx('pop')); });
+        spots(3 + p, x, y).forEach(([bx, by], i) => { const col = cols[i % 5];
+          firework(bx, by, { n: 26, v: rnd(210, 260), delay: i * 0.2, sink: 95 }, (c, st, a, t) => {
+            c.lineCap = 'round'; c.lineWidth = 1.1; c.strokeStyle = col; c.globalAlpha = a * 0.85; c.beginPath(); for (const s of st) { c.moveTo(s.px, s.py); c.lineTo(s.x, s.y); } c.stroke();
+            c.globalAlpha = a; c.fillStyle = TX; c.beginPath(); for (const s of st) { c.moveTo(s.x + 1.3 * s.z, s.y); c.arc(s.x, s.y, 1.3 * s.z, 0, TAU); } c.fill();
+            if (t < 0.5) { c.globalAlpha = (1 - t / 0.5) * 0.6; c.beginPath(); c.arc(bx, by, 6 + eo(t / 0.5) * 30, 0, TAU); c.stroke(); }
+          }, (c, rx, ry, r0) => { const g = c.createLinearGradient(0, ry, 0, r0 + 1); g.addColorStop(0, TX); g.addColorStop(1, 'rgba(232,232,230,0)'); c.strokeStyle = g; c.lineWidth = 1.2; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx, r0); c.stroke(); });
+        });
       },
       lightning({ x, y, p }) {
         for (let i = 0; i < 1 + p; i++) { const tx = x + (i ? rnd(-80, 80) : 0), ty = y - 46, d = i * 0.14, B = G.zig(innerWidth * rnd(0.2, 0.8), -10, tx, ty, 6, 0.4);
@@ -1164,15 +1295,32 @@ const StreakFX = (() => {
         });
       },
       inferno({ p }) {
-        const W = innerWidth, H = innerHeight;
-        effect(2.2, (c, k) => { const a = Math.sin(k * Math.PI) * 0.14, g = c.createLinearGradient(0, H, 0, H * 0.6); g.addColorStop(0, `rgba(240,120,88,${a})`); g.addColorStop(1, 'rgba(240,120,88,0)'); c.fillStyle = g; c.fillRect(0, H * 0.6, W, H * 0.4); });
-        for (let i = 0; i < 80 * p; i++) later(rnd(0, 1700), () => P({ x: rnd(0, W), y: H + 4, vx: rnd(-0.3, 0.3), vy: -rnd(2, 4.5), g: -0.01, drag: 0.99, wob: rnd(0, 6), c: pick([ACC, GLD, ACC]), s: rnd(1, 1.8), decay: rnd(0.008, 0.014) }));
+        // flames in hairlines: each a few nested outlines, swaying and licking up out of a low warm glow, with embers over them
+        const W = innerWidth, H = innerHeight, n = 6 + p, fl = Array.from({ length: n }, (_, i) => ({ x: W * ((i + 0.5) / n) + rnd(-8, 8), w: (W / n) * 1.55, h: rnd(130, 235), ph: rnd(0, 6) }));
+        timed(2.4, (c, k, t) => {
+          const a = env(k, 0.18, 0.68), g = c.createLinearGradient(0, H, 0, H * 0.6); g.addColorStop(0, `rgba(240,120,88,${0.24 * a})`); g.addColorStop(1, 'rgba(240,120,88,0)'); c.fillStyle = g; c.fillRect(0, H * 0.6, W, H * 0.4);
+          const grow = eo(k / 0.32) * (k > 0.68 ? 1 - eo((k - 0.68) / 0.32) : 1); c.lineWidth = 1.1; c.lineJoin = 'round';
+          for (const f of fl) for (let j = 0; j < 4; j++) {
+            const s = 1 - j * 0.22, h = f.h * grow * s * (1 + 0.09 * Math.sin(t * 7 + f.ph + j)), lean = Math.sin(t * 3.4 + f.ph + j * 0.5) * 15 * s; if (h < 5) continue;
+            c.globalAlpha = 0.8 - j * 0.1; c.strokeStyle = [ACC, ACC, GLD, TX][j]; trace(c, G.flame(f.x, H + 4, f.w * s, h, lean, 1.7)); c.stroke();
+          }
+        });
+        for (let i = 0; i < 50 * p; i++) later(rnd(200, 1700), () => P({ x: rnd(0, W), y: H - rnd(0, 120), vx: rnd(-0.3, 0.3), vy: -rnd(2, 4.5), g: -0.01, drag: 0.99, wob: rnd(0, 6), c: pick([ACC, GLD, TX]), s: rnd(0.9, 1.7), decay: rnd(0.008, 0.014) }));
       },
       storm({ x, y, p }) {
-        const W = innerWidth;
-        for (let i = 0; i < 2 + p; i++) later(200 + i * 420, () => { const B = G.zig(W * rnd(0.2, 0.8), -10, x + rnd(-100, 100), y + rnd(-20, 120), 6, 0.4);
-          effect(0.6, (c, k) => { c.globalAlpha = k < 0.1 ? 1 : k < 0.18 ? 0.2 : (1 - k) * 1.2; c.strokeStyle = VIO; c.lineWidth = 1.3; trace(c, B); c.stroke(); }); sfx('zap', p + 1); });
-        for (let i = 0; i < 90 * p; i++) later(rnd(0, 2000), () => P({ x: rnd(-W * 0.2, W), y: -10, vx: 1.6, vy: rnd(11, 15), g: 0, drag: 1, s: 0.9, c: 'rgba(200,205,215,.4)', trail: 1.6, decay: 0.02 }));
+        const W = innerWidth, H = innerHeight;
+        for (let i = 0; i < 3 + p; i++) later(180 + i * 440, () => {
+          const sd = i % 2 ? -1 : 1, B = G.zig(x + sd * rnd(20, 90), -10, x + sd * rnd(80, 150), H * rnd(0.6, 0.74), 6, 0.36), forks = [14, 27, 38].map((j) => { const [fx, fy] = B[j + ((Math.random() * 5) | 0)], s = Math.random() < 0.5 ? -1 : 1; return G.zig(fx, fy, fx + s * rnd(35, 85), fy + rnd(50, 120), 4, 0.4); }), [ex, ey] = B[B.length - 1];
+          timed(0.75, (c, k) => {
+            const a = k < 0.1 ? 1 : k < 0.17 ? 0.15 : Math.pow(1 - k, 1.3) * 1.25; c.lineJoin = 'round';
+            c.globalAlpha = a * 0.05; c.fillStyle = VIO; c.fillRect(0, 0, W, H);   // the sky lights up, faintly
+            c.strokeStyle = VIO; c.globalAlpha = a * 0.22; c.lineWidth = 6; trace(c, B); c.stroke();
+            c.strokeStyle = '#efeaff'; c.globalAlpha = Math.min(1, a); c.lineWidth = 1.7; trace(c, B); c.stroke(); c.lineWidth = 0.9; c.globalAlpha *= 0.75; for (const f of forks) { trace(c, f); c.stroke(); }
+          });
+          ring(ex, ey, 44, VIO, 0.9, 0.04); sfx('zap', p + 1);
+        });
+        // rain, and the little rings it makes where it lands
+        for (let i = 0; i < 80 * p; i++) later(rnd(0, 1900), () => { const fy = H * rnd(0.72, 0.97); P({ x: rnd(-W * 0.1, W), y: -10, vx: 1.6, vy: rnd(14, 18), g: 0, drag: 1, s: 1, c: 'rgba(200,205,215,.55)', glow: false, trail: 1.7, decay: 0.005, step: (q) => { if (q.y < fy) return; if (Math.random() < 0.5) effect(0.45, (c, k) => { c.globalAlpha = (1 - k) * 0.6; c.strokeStyle = TX; c.lineWidth = 0.8; c.beginPath(); c.ellipse(q.x, fy, 2 + k * 10, 0.8 + k * 3.2, 0, 0, TAU); c.stroke(); }); return false; } }); });
       },
       meteors({ p }) {
         const W = innerWidth, H = innerHeight;
@@ -1252,9 +1400,9 @@ const StreakFX = (() => {
       comet({ y, p }) {
         const W = innerWidth;
         for (let n = 0; n < p; n++) later(n * 300, () => {
-          const path = mk(G.arc(W / 2, y + 260, W * 0.95, Math.PI * 1.14, Math.PI * 1.86, 60));
-          effect(1.3, (c, k, t) => {
-            const f = eo(k / 0.85), a = k > 0.8 ? (1 - k) / 0.2 : 1, [hx, hy] = at(path, f);
+          const path = mk(G.arc(W / 2, y - 110 + W * 0.95, W * 0.95, Math.PI * 1.14, Math.PI * 1.86, 60));
+          timed(1.9, (c, k, t) => {
+            const f = cruise(k / 0.92), a = k > 0.86 ? (1 - k) / 0.14 : 1, [hx, hy] = at(path, f);
             for (let j = -1; j <= 1; j++) { c.save(); c.translate(0, j * 7); chalk(j ? YEL : WH, j ? 2.5 : 3.5, { dust: 0 })(c, sub(path, f).slice(-18), a * (j ? 0.6 : 1), 0, false); c.restore(); }
             c.save(); chalk(YEL, 3.5, { close: true, dust: 0 })(c, G.star(hx, hy, 20, 9, 5, t * 3), a, 0, false); c.restore();
             if (Math.random() < 0.6) dust(hx, hy, 1);
@@ -1342,19 +1490,19 @@ const StreakFX = (() => {
         for (let i = 0; i < 40 * p; i++) later(rnd(0, 1700), () => dust(rnd(0, W), H - rnd(20, 120), 1, { g: -0.02, vy: -rnd(1, 2.5), c: pick(['rgba(246,178,107,.8)', 'rgba(244,215,122,.8)', 'rgba(244,154,176,.7)']) }));
       },
       storm({ x, y, p }) {
-        const W = innerWidth, cl = G.jit(G.cloud(x, y - 175, Math.min(270, W * 0.68)), 1.6);
+        const W = innerWidth, cy = Math.max(120, y - 175), cl = G.jit(G.cloud(x, cy, Math.min(270, W * 0.68)), 1.6);
         drawn([cl], { dur: 2.3, inn: 0.2, out: 0.2, pen: chalk(WH, 4.5, { close: true }) });
         for (let i = 0; i < 2 + p * 2; i++) later(400 + i * rnd(220, 340), () => {
-          const sx = x + rnd(-110, 110); drawn([G.zig(sx, y - 140, sx + rnd(-60, 60), y + rnd(40, 160), 4, 0.5)], { dur: 0.7, inn: 0.12, out: 0.4, pen: chalk(YEL, 4.5) });
+          const sx = x + rnd(-110, 110); drawn([G.zig(sx, cy + 35, sx + rnd(-60, 60), y + rnd(40, 160), 4, 0.5)], { dur: 0.7, inn: 0.12, out: 0.4, pen: chalk(YEL, 4.5) });
           sfx('zap', p + 1); if (i % 2 === 0) quake(1);
         });
-        for (let i = 0; i < 70 * p; i++) later(rnd(250, 2100), () => P({ x: x + rnd(-150, 150), y: y - 140, vx: 1.2, vy: rnd(7, 10), g: 0, drag: 1, c: 'rgba(159,211,242,.7)', s: 1.6, trail: 1.6, decay: 0.022 }));
+        for (let i = 0; i < 70 * p; i++) later(rnd(250, 2100), () => P({ x: x + rnd(-150, 150), y: cy + 35, vx: 1.2, vy: rnd(7, 10), g: 0, drag: 1, c: 'rgba(159,211,242,.7)', s: 1.6, trail: 1.6, decay: 0.022 }));
       },
       meteors({ p }) {
         const W = innerWidth, H = innerHeight;
         for (let i = 0; i < 9 + p * 4; i++) later(i * 150 + rnd(0, 80), () => {
           const floor = H * rnd(0.5, 0.9), sp = rnd(8, 11), col = pick([WH, ORG, YEL]), rock = chalk(col, 3, { close: true, dust: 0 }), tail = chalk(col, 2, { dust: 0 });
-          const m = { x: rnd(W * 0.2, W * 1.3), y: -20 };
+          const m = { x: W * rnd(0.08, 0.94) + 0.55 * (floor + 20), y: -20 };
           effect(3, (c, k, t) => {
             if (m.done) return; m.x -= sp * 0.55; m.y += sp;
             rock(c, G.arc(m.x, m.y, 9, 0, TAU, 12), 1, 0, false);
@@ -1440,29 +1588,41 @@ const StreakFX = (() => {
     };
     const arrow = (c, x0, y0, x1, y1, col) => { const a = Math.atan2(y1 - y0, x1 - x0); c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); trace(c, [[x1, y1], [x1 - Math.cos(a - 0.35) * 9, y1 - Math.sin(a - 0.35) * 9], [x1 - Math.cos(a + 0.35) * 9, y1 - Math.sin(a + 0.35) * 9]], true); c.fill(); };
     S.blueprint = {
+      // ×5: a projectile, worked through. A ball is thrown in from the left and bounces across a datum line under gravity: its path is
+      // plotted behind it, its horizontal velocity arrow never changes, and its vertical one shrinks, flips and grows.
       comet({ y, p }) {
-        const W = innerWidth;
-        for (let n = 0; n < p; n++) later(n * 300, () => {
-          const y0 = y - 120 - n * 40, path = mk(G.arc(W / 2, y0 + 300, W * 0.8, Math.PI * 1.1, Math.PI * 1.9, 60));
-          drawn([path.pts], { dur: 1.3, inn: 0.5, out: 0.3, pen: line(CY, 1, [6, 4]) });
-          effect(1.3, (c, k) => {
-            const f = eo(k / 0.75), [hx, hy, a] = at(path, f), al = k > 0.8 ? (1 - k) / 0.2 : 1;
-            c.globalAlpha = al; c.strokeStyle = WH; c.lineWidth = 1.6; c.beginPath(); c.arc(hx, hy, 8, 0, TAU); c.stroke();
-            c.lineWidth = 1; c.beginPath(); c.moveTo(hx - 13, hy); c.lineTo(hx + 13, hy); c.moveTo(hx, hy - 13); c.lineTo(hx, hy + 13); c.stroke();
-            arrow(c, hx + Math.cos(a) * 14, hy + Math.sin(a) * 14, hx + Math.cos(a) * 48, hy + Math.sin(a) * 48, YEL);
-          });
-          label(W / 2, y0 - 28, 'TRAJ. A', CY, 1.3, 0.3);
-        });
+        const W = innerWidth, T = 2.2, g = 1250, e = 0.74;
+        for (let n = 0; n < p; n++) {
+          const gy = Math.max(136, y - 92) + n * 14, h0 = Math.max(48, Math.min(118, gy - 104)), vx = (W + 60) / T, tb = [Math.sqrt((2 * h0) / g)], vb = [Math.sqrt(2 * g * h0)];
+          // each bounce comes up at 74% of the speed it landed with; once that's next to nothing the ball just rolls
+          while (tb[tb.length - 1] < T) { const v = vb[vb.length - 1] * e; if (v < 70) { vb.push(0); tb.push(Infinity); } else { vb.push(v); tb.push(tb[tb.length - 1] + (2 * v) / g); } }
+          const pos = (t) => { const i = tb.findIndex((b) => t < b); if (i === 0) return [-30 + vx * t, gy - h0 + (g * t * t) / 2, g * t]; const u = t - tb[i - 1], v = vb[i]; if (!v) return [-30 + vx * t, gy, 0]; return [-30 + vx * t, gy - v * u + (g * u * u) / 2, -v + g * u]; };
+          const R = 9, path = Array.from({ length: 133 }, (_, i) => { const [px, py] = pos((i / 133) * T); return [px, py - R]; }); let hits = 0;
+          timed(T + 0.5, (c, k, t) => {
+            const al = k > 0.84 ? (1 - k) / 0.16 : 1, d = eo(t / 0.35); c.globalAlpha = al;
+            c.strokeStyle = WH; c.lineWidth = 1.4; c.beginPath(); c.moveTo(0, gy); c.lineTo(W * d, gy); c.stroke(); c.lineWidth = 0.8; c.globalAlpha = al * 0.6; c.beginPath(); for (let xx = 8; xx < W * d; xx += 12) { c.moveTo(xx, gy); c.lineTo(xx - 6, gy + 6); } c.stroke();
+            c.globalAlpha = al; c.strokeStyle = CY; c.lineWidth = 1; c.setLineDash([6, 4]); trace(c, path.slice(0, Math.max(1, Math.ceil((t / T) * 133)))); c.stroke(); c.setLineDash([]);
+            while (hits < tb.length && t > tb[hits]) { const [bx] = pos(tb[hits] - 1e-4); effect(0.5, (c2, q) => { c2.globalAlpha = 1 - q; c2.strokeStyle = YEL; c2.lineWidth = 1.2; c2.beginPath(); c2.ellipse(bx, gy, 6 + eo(q) * 22, 2 + eo(q) * 5, 0, 0, TAU); c2.stroke(); }); hits++; }
+            if (t >= T) return;
+            const [bx, by0, vy] = pos(t), by = by0 - R; c.lineWidth = 1.6; c.strokeStyle = WH; c.fillStyle = '#1b4583'; c.beginPath(); c.arc(bx, by, R, 0, TAU); c.fill(); c.stroke();
+            c.lineWidth = 1; c.beginPath(); const rr = t * 9; for (const q of [rr, rr + Math.PI / 2]) { c.moveTo(bx - Math.cos(q) * R, by - Math.sin(q) * R); c.lineTo(bx + Math.cos(q) * R, by + Math.sin(q) * R); } c.stroke();
+            arrow(c, bx + R + 2, by, bx + R + 32, by, YEL); if (Math.abs(vy) > 60) { const s = Math.sign(vy); arrow(c, bx, by + s * (R + 2), bx, by + s * (R + 8) + vy * 0.075, ORG); }
+            c.font = 'italic 500 11px "IBM Plex Mono", monospace'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = YEL; c.fillText('vx', bx + R + 35, by); if (Math.abs(vy) > 160) { c.fillStyle = ORG; c.fillText('vy', bx + 7, by + Math.sign(vy) * (R + 12) + vy * 0.06); }
+          }, n * 0.45);
+          label(W - 34, gy - h0 - 24, 'g = 9.81 m/s²', CY, 2.2, 0.25, 'right');
+        }
       },
       fireworks({ x, y, p }) {
+        // shells, plotted: a dashed climb with its height marked, a set-out centre, then every star's falling path drawn as a curve
         const cols = [WH, YEL, GRN, ORG, VIO];
         spots(3 + p, x, y).forEach(([bx, by], i) => {
-          const d = i * 0.22, r = rnd(30, 44), col = cols[i % 5];
-          cross(bx, by, r + 14, CY, 1.2, d); compass(bx, by, r, col, 1.2, d + 0.05); compass(bx, by, r * 0.55, col, 1.1, d + 0.12);
-          const sp = []; for (let j = 0; j < 12; j++) { const a = (j / 12) * TAU; sp.push([[bx + Math.cos(a) * r * 0.55, by + Math.sin(a) * r * 0.55], [bx + Math.cos(a) * r, by + Math.sin(a) * r]]); }
-          drawn(sp, { dur: 1, inn: 0.3, delay: d + 0.2, pen: line(col, 1) });
-          label(bx + r + 6, by - r - 6, `R${Math.round(r)}`, CY, 1.1, d + 0.25, 'left');
-          later(d * 1000 + 100, () => sfx('pop'));
+          const col = cols[i % 5], d = i * 0.22, v = rnd(225, 275), hist = [];
+          firework(bx, by, { n: 14, v, delay: d, ring: 1, sink: 150, dur: 1.45 }, (c, st, a, t) => {
+            hist.push(st.map((s) => [s.x, s.y])); c.globalAlpha = a * 0.75; c.strokeStyle = CY; c.lineWidth = 1; c.setLineDash([4, 3]); c.beginPath(); for (let j = 0; j < st.length; j++) { c.moveTo(bx, by); for (const h of hist) c.lineTo(h[j][0], h[j][1]); } c.stroke(); c.setLineDash([]);
+            c.globalAlpha = a; c.strokeStyle = col; c.lineWidth = 1.5; c.beginPath(); for (const s of st) { c.moveTo(s.x + 3.4, s.y); c.arc(s.x, s.y, 3.4, 0, TAU); } c.stroke();
+            const r = (v / 3.4) * (1 - Math.exp(-3.4 * t)); c.globalAlpha = a * 0.6; c.lineWidth = 1; c.beginPath(); c.arc(bx, by, r * 0.55, 0, TAU); c.moveTo(bx - 9, by); c.lineTo(bx + 9, by); c.moveTo(bx, by - 9); c.lineTo(bx, by + 9); c.stroke();
+          }, (c, rx, ry) => { c.strokeStyle = CY; c.lineWidth = 1; c.setLineDash([6, 4]); c.beginPath(); c.moveTo(rx, innerHeight); c.lineTo(rx, ry); c.stroke(); c.setLineDash([]); arrow(c, rx, ry + 16, rx, ry, col); });
+          label(Math.min(innerWidth - 44, bx + 58), by - 58, `R${Math.round(v / 3.4)}`, CY, 1.1, d + 0.6, 'left');
         });
       },
       lightning({ x, y, p }) {
@@ -1676,14 +1836,16 @@ const StreakFX = (() => {
     // a halftone disc: dots shrinking towards the edge
     const halftone = (c, x, y, r, col, grid = 8) => { c.fillStyle = col; for (let gx = -r; gx <= r; gx += grid) for (let gy = -r; gy <= r; gy += grid) { const d = Math.hypot(gx, gy) / r; if (d > 1) continue; c.beginPath(); c.arc(x + gx, y + gy, (grid / 2) * (1 - d * 0.85), 0, TAU); c.fill(); } };
     S.riso = {
+      // ×5: a comet in three inks: ribbons of yellow, pink and blue stream along its curve and overprint where they cross
       comet({ y, p }) {
         const W = innerWidth;
-        for (let n = 0; n < p; n++) later(n * 280, () => {
-          const y0 = y - rnd(130, 170), y1 = y0 + rnd(60, 110), hist = [];
-          effect(1.15, (c, k) => {
-            const f = eo(k / 0.8), hx = -60 + (W + 160) * f, hy = y0 + (y1 - y0) * f; hist.push([hx, hy]); if (hist.length > 22) hist.shift();
-            c.globalAlpha = k > 0.8 ? (1 - k) / 0.2 : 1;
-            two(c, (c2, col) => { hist.forEach(([px, py], i) => { c2.fillStyle = col; c2.beginPath(); c2.arc(px, py, (i / hist.length) * 11, 0, TAU); c2.fill(); }); c2.beginPath(); c2.arc(hx, hy, 20, 0, TAU); c2.fill(); }, [5, 4]);
+        for (let n = 0; n < p; n++) later(n * 380, () => {
+          const y0 = Math.max(180, y - 90) + n * 30, path = mk(Array.from({ length: 41 }, (_, i) => { const u = i / 40; return [-50 + (W + 340) * u, y0 - Math.sin(u * 2.7 + 0.15) * 96]; }));
+          timed(1.95, (c, k, t) => {
+            const f = cruise(k), [hx, hy] = at(path, f), L = Math.min(f, 230 / path.len); ink(c);
+            [[YEL, -9, 26, 1], [PNK, 7, 22, 0.9], [BLU, 0, 13, 0.72]].forEach(([col, off, w, l], i) => { const pts = behind(path, f, L * l, 18).map(([px, py], j) => [px, py + off * (j / 18) * 1.6 + Math.sin(j * 0.55 - t * 13 + i * 2) * j * 0.3]); c.globalAlpha = 0.88; c.fillStyle = col; trace(c, ribbon(pts, w, 1), true); c.fill(); });
+            c.globalAlpha = 0.9; c.fillStyle = YEL; c.beginPath(); c.arc(hx - 3, hy - 2, 19, 0, TAU); c.fill(); c.fillStyle = PNK; trace(c, G.star(hx, hy, 23, 12, 8, t * 3), true); c.fill(); halftone(c, hx + 3, hy + 2, 17, BLU, 6);
+            for (let j = 1; j < 9; j++) { const [qx, qy] = at(path, Math.max(0, f - L * j * 0.13)); c.fillStyle = j % 2 ? BLU : PNK; c.globalAlpha = 0.8; c.beginPath(); c.arc(qx, qy + (j % 2 ? 1 : -1) * (14 + j * 2.4), 3.6 - j * 0.35, 0, TAU); c.fill(); }
           });
         });
       },
@@ -1699,13 +1861,12 @@ const StreakFX = (() => {
       },
       lightning({ x, y, p }) {
         for (let i = 0; i < 1 + p; i++) {
-          const bx = x + (i ? (i % 2 ? -1 : 1) * rnd(95, 130) : 16), by = y - (i ? 32 : 62), s = i ? 50 : 76, rot = i ? rnd(-0.3, 0.3) : 0.14, d = i * 0.14, B = G.bolt(bx, by, s, rot);
-          effect(1.5, (c, k, t) => {
-            const a = k < 0.06 ? k / 0.06 : k > 0.7 ? (1 - k) / 0.3 : 1, off = [4 + Math.sin(t * 9) * 3, 3 + Math.cos(t * 7) * 2];
-            c.globalAlpha = a; two(c, (c2, col) => { c2.fillStyle = col; trace(c2, B, true); c2.fill(); }, off, [YEL, PNK], 0.95);
-            c.globalAlpha = a; two(c, (c2, col) => { c2.strokeStyle = col; c2.lineWidth = 3; trace(c2, B, true); c2.stroke(); }, [-3, -2], [BLU], 0.9);
-          }, d);
-          later(d * 1000 + 60, () => { sfx('zap', p); dotsP(bx, by + s, 14); if (!i) quake(1); });
+          const sd = i % 2 ? -1 : 1, tx = x + (i ? sd * rnd(106, 126) : 14), ty = y + (i ? rnd(34, 64) : -50), d = i * 0.2;
+          strike(tx + (i ? -sd * 32 : 52), -20, tx, ty, i ? 32 : 48, 1.35, (c, B, a) => {
+            c.globalAlpha = a; two(c, (c2, col) => { c2.fillStyle = col; trace(c2, B, true); c2.fill(); }, [6, 4], [YEL, PNK], 0.95);
+            c.globalAlpha = a * 0.9; ink(c); c.strokeStyle = BLU; c.lineWidth = 3; c.lineJoin = 'miter'; c.save(); c.translate(-3, -2); trace(c, B, true); c.stroke(); c.restore();
+          }, { delay: d, forks: 1 });
+          later(d * 1000 + 100, () => { sfx('zap', p); dotsP(tx, ty, 16); if (!i) quake(1); });
         }
       },
       supernova({ x, y, p }) {
@@ -1764,20 +1925,28 @@ const StreakFX = (() => {
         for (let i = 0; i < 30 * p; i++) later(rnd(0, 1600), () => P({ x: rnd(0, W), y: H - rnd(0, 80), vx: rnd(-0.5, 0.5), vy: -rnd(2, 4), g: -0.02, drag: 0.98, c: pick([PNK, BLU]), s: rnd(2, 3.5), decay: 0.014, blend: 'multiply', wob: rnd(0, 6) }));
       },
       storm({ x, y, p }) {
-        const W = innerWidth;
-        effect(2.3, (c, k) => { c.globalAlpha = env(k, 0.15, 0.8) * 0.9; two(c, (c2, col) => halftone(c2, x, y - 190, 110, col, 9), [5, 4], [BLU, BLU], 0.6); });
-        for (let i = 0; i < 2 + p * 2; i++) later(350 + i * rnd(240, 340), () => {
-          const bx = x + rnd(-110, 110), B = G.bolt(bx, y - rnd(20, 70), rnd(44, 62), rnd(-0.3, 0.3));
-          effect(0.7, (c, k) => { c.globalAlpha = k < 0.1 ? 1 : (1 - k) * 1.1; two(c, (c2, col) => { c2.fillStyle = col; trace(c2, B, true); c2.fill(); }, [5, 3], [PNK, YEL], 0.95); });
-          sfx('zap', p + 1); if (i % 2 === 0) quake(1);
+        const W = innerWidth, cw = Math.min(310, W * 0.8), cl = G.cloud(0, 0, cw), cy = Math.max(124, y - 176), H = innerHeight;
+        const drops = Array.from({ length: 40 + p * 14 }, () => [rnd(-0.05, 1.12), rnd(0, 1), rnd(0.85, 1.2)]);
+        timed(2.4, (c, k, t) => { const span = H - cy; ink(c); for (const [col, o] of [[PNK, 3], [BLU, 0]]) { c.globalAlpha = 0.75; c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath();
+          for (const [u, v, s] of drops) { const d = (v + t * 1.2 * s) % 1; if (t < d / (1.2 * s) || t > 2.4 - (1 - d) * 0.5) continue; const xx = u * W - d * 40 + o, yy = cy + 10 + d * span + o * 0.6; c.moveTo(xx, yy); c.lineTo(xx - 1.6, yy + 14); } c.stroke(); } });
+        for (let i = 0; i < 2 + p * 2; i++) later(320 + i * rnd(270, 350), () => {
+          const sd = i % 2 ? 1 : -1, tx = x + sd * Math.min(W / 2 - 24, rnd(112, 150)), ty = y + rnd(60, 190);
+          strike(x + sd * rnd(84, 108), cy + 24, tx, ty, 28, 0.75, (c, B, a) => { c.globalAlpha = a; two(c, (c2, col) => { c2.fillStyle = col; trace(c2, B, true); c2.fill(); }, [5, 3], [YEL, PNK], 0.95); });
+          later(90, () => dotsP(tx, ty, 9)); sfx('zap', p + 1); if (i % 2 === 0) quake(1);
         });
-        for (let i = 0; i < 70 * p; i++) later(rnd(250, 2100), () => P({ x: x + rnd(-160, 160), y: y - 120, vx: 1, vy: rnd(7, 10), g: 0, drag: 1, c: BLU, s: 2.2, trail: 1.4, decay: 0.022, blend: 'multiply' }));
+        // the cloud: flat pink under blue halftone, which thickens towards its base
+        pop(x, cy, 2.4, (c, a, k, t) => {
+          c.translate(Math.sin(t * 2.2) * 5, 0); ink(c); c.globalAlpha = a * 0.5; c.fillStyle = PNK; c.save(); c.translate(5, 4); trace(c, cl, true); c.fill(); c.restore();
+          c.globalAlpha = a * 0.92; c.save(); trace(c, cl, true); c.clip(); c.fillStyle = BLU; c.beginPath(); for (let gx = -cw; gx <= cw; gx += 9) for (let j = -9; j <= 9; j++) { const gy = j * 8, r = Math.min(6.4, 2.6 + (gy + 60) * 0.045); c.moveTo(gx + (j & 1) * 4.5 + r, gy); c.arc(gx + (j & 1) * 4.5, gy, r, 0, TAU); } c.fill(); c.restore();
+        }, { inn: 0.09, out: 0.14 });
       },
       meteors({ p }) {
-        const W = innerWidth, H = innerHeight;
-        for (let i = 0; i < 9 + p * 4; i++) later(i * 150 + rnd(0, 80), () => {
-          const floor = H * rnd(0.5, 0.9), sp = rnd(8, 11), x0 = rnd(W * 0.2, W * 1.3);
-          for (const [col, dx] of [[PNK, 4], [BLU, 0]]) P({ x: x0 + dx, y: -20 + dx * 0.6, vx: -sp * 0.55, vy: sp, g: 0.04, drag: 1, s: 6, c: col, trail: 3.5, decay: 0.002, blend: 'multiply', alpha: 0.85, step: (q) => { if (q.y < floor) return; if (col === BLU) { dotsP(q.x, q.y, 10, [1.5, 5], { g: 0.25 }); if (Math.random() < 0.35) sfx('thud'); } return false; } });
+        meteorRain(10 + p * 4, 0.14, (c, x, y, a, len) => {
+          ink(c); c.globalAlpha = 0.9; c.fillStyle = YEL; trace(c, taper(x - 4, y - 1, a, len, 13), true); c.fill(); c.fillStyle = PNK; trace(c, taper(x + 3, y + 2, a, len * 0.78, 10), true); c.fill(); c.fillStyle = BLU; c.beginPath(); c.arc(x, y, 9, 0, TAU); c.fill();
+        }, (bx, by) => {
+          const r = rnd(26, 40), rot = rnd(0, 1);
+          pop(bx, by, 0.85, (c, a) => { c.globalAlpha = a; two(c, (c2, col) => { c2.fillStyle = col; trace(c2, G.star(0, 0, r, r * 0.55, 11, rot), true); c2.fill(); }, [4, 3], [YEL, PNK], 0.95); c.globalAlpha = a; ink(c); halftone(c, 0, 0, r * 0.55, BLU, 6); }, { inn: 0.2, from: 0.2, out: 0.4 });
+          dotsP(bx, by, 7, [1.5, 5], { g: 0.25 }); if (Math.random() < 0.35) sfx('thud');
         });
       },
       legend({ x, y, p }) {
@@ -1859,19 +2028,37 @@ const StreakFX = (() => {
         const W = innerWidth;
         for (let n = 0; n < p; n++) later(n * 300, () => {
           const y0 = y - 140 + n * 36, path = mk(G.wave(-30, W + 30, y0, 14, W * 1.1, 0.3, 60));
-          effect(1.3, (c, k) => {
-            const f = eo(k / 0.8), a = k > 0.78 ? (1 - k) / 0.22 : 1, tr = sub(path, f), [hx, hy] = at(path, f);
+          timed(2.1, (c, k) => {
+            const f = cruise(k / 0.85), a = k > 0.85 ? (1 - k) / 0.15 : 1, tr = sub(path, f), [hx, hy] = at(path, f);
             c.globalAlpha = a; press(c, (c2, cl) => { c2.strokeStyle = cl; c2.lineWidth = 3; trace(c2, tr); c2.stroke(); c2.lineWidth = 1; c2.save(); c2.translate(0, 6); trace(c2, tr); c2.stroke(); c2.restore(); }, GOLD);
             press(c, (c2, cl) => { c2.fillStyle = cl; trace(c2, G.star(hx, hy, 13, 5, 8, k * 6), true); c2.fill(); }, RED);
           });
         });
       },
-      fireworks({ x, y, p }) { const cols = [RED, NAVY, GOLD, GREEN]; spots(3 + p, x, y).forEach(([bx, by], i) => { rosette(bx, by, rnd(28, 40), cols[i % 4], i * 0.22, 10 + (i % 3) * 2); later(i * 220, () => sfx('pop')); }); },
+      fireworks({ x, y, p }) {
+        // printer's flowers that open: diamonds fly out in two rings, turning with their rays, and sink as they fade
+        const cols = [RED, NAVY, GOLD, GREEN];
+        spots(3 + p, x, y).forEach(([bx, by], i) => {
+          const col = cols[i % 4], n = 12 + (i % 2) * 2;
+          firework(bx, by, { n: n * 2, v: rnd(200, 235), delay: i * 0.22, ring: 1, sink: 70, dur: 1.4 }, (c, st, a, t) => {
+            c.globalAlpha = a;
+            press(c, (c2, cl) => {
+              c2.fillStyle = cl; c2.strokeStyle = cl; c2.lineWidth = 1.1; c2.beginPath();
+              for (const s of st) { const inner = s.i % 2, m = inner ? 0.56 : 1, sx = bx + (s.x - bx) * m, sy = by + (s.y - by) * m, l = (inner ? 4.5 : 8) * (0.6 + 0.4 * eo(t / 0.3)), w = inner ? 2.2 : 3.4, cs = Math.cos(s.a), sn = Math.sin(s.a);
+                c2.moveTo(sx + cs * l, sy + sn * l); c2.lineTo(sx - sn * w, sy + cs * w); c2.lineTo(sx - cs * l, sy - sn * l); c2.lineTo(sx + sn * w, sy - cs * w); c2.closePath(); }
+              c2.fill(); c2.beginPath(); for (const s of st) if (s.i % 2 === 0) { const q0 = 0.3, q1 = 0.46; c2.moveTo(bx + (s.x - bx) * q0, by + (s.y - by) * q0); c2.lineTo(bx + (s.x - bx) * q1, by + (s.y - by) * q1); } c2.stroke();
+              c2.beginPath(); c2.arc(bx, by + (st[0].y - by) * 0, 3.4, 0, TAU); c2.fill();
+            }, col);
+          }, (c, rx, ry, r0) => press(c, (c2, cl) => { c2.strokeStyle = cl; c2.fillStyle = cl; c2.lineWidth = 1.2; c2.setLineDash([1, 4]); c2.lineCap = 'round'; c2.beginPath(); c2.moveTo(rx, r0); c2.lineTo(rx, ry); c2.stroke(); c2.setLineDash([]); trace(c2, [[rx, ry - 7], [rx + 3.2, ry], [rx, ry + 7], [rx - 3.2, ry]], true); c2.fill(); }, col));
+        });
+      },
       lightning({ x, y, p }) {
         for (let i = 0; i < 1 + p; i++) {
-          const bx = x + (i ? (i % 2 ? -1 : 1) * rnd(95, 130) : 16), by = y - (i ? 32 : 62), s = i ? 48 : 74, rot = i ? rnd(-0.3, 0.3) : 0.14, d = i * 0.15;
-          pop(bx, by, 1.5, (c, a) => { c.globalAlpha = a; const B = G.bolt(0, 0, s, rot); press(c, (c2, cl) => { c2.strokeStyle = cl; c2.lineWidth = 2; c2.lineJoin = 'miter'; trace(c2, B, true); c2.stroke(); engrave(c2, B, cl, 3.2); }, i ? NAVY : RED); }, { delay: d, inn: 0.1, from: 1.12, ease: eo });
-          later(d * 1000 + 60, () => { sfx('zap', p); if (!i) quake(1); });
+          const sd = i % 2 ? -1 : 1, tx = x + (i ? sd * rnd(106, 126) : 14), ty = y + (i ? rnd(34, 64) : -50), d = i * 0.2, col = i ? NAVY : RED;
+          strike(tx + (i ? -sd * 32 : 52), -20, tx, ty, i ? 30 : 46, 1.4, (c, B, a) => { c.globalAlpha = a; c.fillStyle = '#f4efe4'; trace(c, B, true); c.fill(); press(c, (c2, cl) => { c2.strokeStyle = cl; c2.lineWidth = 2; c2.lineJoin = 'miter'; trace(c2, B, true); c2.stroke(); }, col); engrave(c, B, col, 3.2); }, { delay: d, forks: 1 });
+          // engraved rays where it strikes
+          drawn(Array.from({ length: 11 }, (_, j) => { const a = (j / 11) * TAU + 0.2, r = j % 2 ? 24 : 34; return [[tx + Math.cos(a) * 13, ty + Math.sin(a) * 13], [tx + Math.cos(a) * r, ty + Math.sin(a) * r]]; }), { dur: 0.95, inn: 0.14, out: 0.4, delay: d + 0.1, pen: inkLine(GOLD, 1.3) });
+          later(d * 1000 + 100, () => { sfx('zap', p); if (!i) quake(1); });
         }
       },
       supernova({ x, y, p }) {
@@ -1950,12 +2137,16 @@ const StreakFX = (() => {
         quake(1);
       },
       storm({ x, y, p }) {
-        const W = innerWidth, cl = G.cloud(x, y - 175, Math.min(290, W * 0.75));
-        pop(0, 0, 2.3, (c, a) => { c.globalAlpha = a; press(c, (c2, cl2) => { c2.strokeStyle = cl2; c2.lineWidth = 2; trace(c2, cl, true); c2.stroke(); engrave(c2, cl, cl2, 5); }, NAVY); }, { inn: 0.08, from: 1, out: 0.2 });
-        for (let i = 0; i < 2 + p * 2; i++) later(420 + i * rnd(240, 340), () => { const bx = x + rnd(-100, 100), s = rnd(40, 56);
-          pop(bx, y - rnd(30, 80), 0.75, (c, a) => { c.globalAlpha = a; press(c, (c2, cl2) => { c2.fillStyle = cl2; trace(c2, G.bolt(0, 0, s, rnd(-0.2, 0.2)), true); c2.fill(); }, RED); }, { inn: 0.1, from: 1.12, ease: eo, out: 0.3 });
-          sfx('zap', p + 1); if (i % 2 === 0) quake(1); });
-        for (let i = 0; i < 60 * p; i++) later(rnd(250, 2100), () => P({ x: x + rnd(-140, 140), y: y - 130, vx: 0, vy: rnd(7, 10), g: 0, drag: 1, c: NAVY, s: 1, trail: 2, decay: 0.022 }));
+        const W = innerWidth, cl0 = Math.max(120, y - 175), cl = G.cloud(x, cl0, Math.min(290, W * 0.75));
+        // engraved rain: fine slanted pairs of lines, all falling together
+        const H = innerHeight, cy = cl0 + 15, drops = Array.from({ length: 36 + p * 12 }, () => [rnd(-0.05, 1.1), rnd(0, 1), rnd(0.85, 1.2)]);
+        timed(2.4, (c, k, t) => { c.globalAlpha = 0.75; c.strokeStyle = NAVY; c.lineWidth = 1.1; c.beginPath(); for (const [u, v, s] of drops) { const d = (v + t * 1.1 * s) % 1; if (t < d / (1.1 * s) || t > 2.4 - (1 - d) * 0.5) continue; const xx = u * W - d * 40, yy = cy + d * (H - cy); c.moveTo(xx, yy); c.lineTo(xx - 2, yy + 17); c.moveTo(xx + 3, yy + 3); c.lineTo(xx + 1.6, yy + 13); } c.stroke(); });
+        for (let i = 0; i < 2 + p * 2; i++) later(340 + i * rnd(270, 350), () => {
+          const sd = i % 2 ? 1 : -1, tx = x + sd * Math.min(W / 2 - 24, rnd(112, 150)), ty = y + rnd(60, 190);
+          strike(x + sd * rnd(84, 108), cl0 + 29, tx, ty, 26, 0.8, (c, B, a) => { c.globalAlpha = a; press(c, (c2, cl2) => { c2.fillStyle = cl2; trace(c2, B, true); c2.fill(); }, RED); engrave(c, B, 'rgba(247,242,232,.8)', 4); });
+          sfx('zap', p + 1); if (i % 2 === 0) quake(1);
+        });
+        pop(0, 0, 2.4, (c, a) => { c.globalAlpha = a; c.fillStyle = '#f4efe4'; trace(c, cl, true); c.fill(); press(c, (c2, cl2) => { c2.strokeStyle = cl2; c2.lineWidth = 2; trace(c2, cl, true); c2.stroke(); }, NAVY); engrave(c, cl, NAVY, 4); }, { inn: 0.08, from: 1, out: 0.16 });
       },
       meteors({ p }) {
         const W = innerWidth, H = innerHeight;
@@ -2058,11 +2249,24 @@ const StreakFX = (() => {
     const brackets = (c, x, y, w, h, l, col) => { c.strokeStyle = col; c.beginPath();
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const px = x + sx * w / 2, py = y + sy * h / 2; c.moveTo(px - sx * l, py); c.lineTo(px, py); c.lineTo(px, py - sy * l); } glowStroke(c, 2.5); };
     S.status = {
+      // ×5: a fighter crosses the scanner, banking through an S on its afterburner, with a tracking bracket and its speed locked to it
       comet({ y, p }) {
-        const W = innerWidth;
-        for (let n = 0; n < p; n++) later(n * 260, () => { const y0 = y - rnd(120, 170), y1 = y0 + rnd(50, 90), fr = 44;
-          P({ kind: 'sq', x: -30, y: y0, vx: (W + 60) / fr, vy: (y1 - y0) / fr, s: 9, rot: 0.785, c: WH, g: 0, drag: 1, decay: 1 / (fr + 6), glow: true, trail: 6, step: (q) => { dia(q.x, q.y, 2, [CY, TL, WH], [0.3, 1.5]); } });
-        });
+        const W = innerWidth, T = 2;
+        for (let n = 0; n < p; n++) {
+          const y0 = Math.max(126, y - 142) + n * 34, path = mk(Array.from({ length: 61 }, (_, i) => { const u = i / 60; return [-40 + (W + 100) * u, y0 - Math.sin(u * TAU * 0.95) * 44]; }));
+          timed(T + 0.45, (c, k, t) => {
+            const f = t / T, h = Math.min(1, f), fade = f > 1 ? 1 - (t - T) / 0.45 : 1; c.globalCompositeOperation = 'lighter'; c.lineCap = 'round'; c.lineJoin = 'round';
+            // two vapour trails off the wingtips, fading back along the path
+            const L = Math.min(h, 0.52); for (const off of [-7, 7]) { const pts = behind(path, h, L, 26); for (let i = 1; i <= 26; i++) { const q = i / 26; c.globalAlpha = 0.75 * (1 - q) * fade; c.strokeStyle = off < 0 ? CY : TL; c.lineWidth = 2.4 * (1 - q) + 0.5; c.beginPath(); c.moveTo(pts[i - 1][0], pts[i - 1][1] + off); c.lineTo(pts[i][0], pts[i][1] + off); c.stroke(); } }
+            if (f >= 1) return;
+            const [hx, hy, a] = at(path, f), bank = Math.cos(f * TAU * 0.95 + 0.6);
+            c.save(); c.translate(hx, hy); c.rotate(a);
+            const fl = 20 + Math.sin(t * 60) * 5; c.globalAlpha = 0.9; c.fillStyle = CY; trace(c, [[-9, -4], [-9 - fl, 0], [-9, 4]], true); c.fill(); c.fillStyle = WH; trace(c, [[-9, -2], [-9 - fl * 0.5, 0], [-9, 2]], true); c.fill();
+            c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; const w = 13 * (0.62 + 0.38 * Math.abs(bank)); const ship = [[20, 0], [2, -4], [-12, -w], [-8, -3], [-10, 0], [-8, 3], [-12, w], [2, 4]]; c.fillStyle = '#0d2a4f'; trace(c, ship, true); c.fill(); c.strokeStyle = WH; c.globalCompositeOperation = 'lighter'; glowStroke(c, 1.6); c.restore();
+            if (f > 0.12) { const q = eo((f - 0.12) / 0.14), s = 118 - 58 * q; c.globalAlpha = 0.55 + 0.45 * q; brackets(c, hx, hy, s, s * 0.8, 9, q < 1 ? CY : GD);
+              const right = hx < W - 130; c.globalAlpha = q; c.font = '600 11px "Chakra Petch", sans-serif'; c.textBaseline = 'middle'; c.textAlign = right ? 'left' : 'right'; c.fillStyle = GD; c.fillText(`MACH ${(4 + f * 1.4).toFixed(1)}`, hx + (right ? 38 : -38), hy - 28); }
+          }, n * 0.4);
+        }
         sweep(0.9, CY, 0.1);
       },
       fireworks({ x, y, p }) {
@@ -2131,14 +2335,20 @@ const StreakFX = (() => {
         later(WARP * 1000, () => { slices(0.4, CY, 8); sweep(0.6); hexRing(x, y, Math.max(W, H) * 0.6, CY, 0.8); quake(1); });
       },
       aurora({ y, p }) {
-        // an aura: light columns rising from the floor, motes drifting up
-        const W = innerWidth, H = innerHeight, n = 7 + p * 2, cols = Array.from({ length: n }, (_, i) => ({ x: W * ((i + 0.5) / n), w: rnd(14, 30), h: rnd(0.45, 0.8), col: pick([[94, 194, 255], [108, 242, 194], [176, 140, 255]]), ph: rnd(0, 6) }));
-        effect(2.5, (c, k, t) => {
-          const a = env(k, 0.2, 0.72); c.globalCompositeOperation = 'lighter';
-          for (const cl of cols) { const top = H - H * cl.h * eo(k / 0.4), g = c.createLinearGradient(0, H, 0, top), [r, gg, b] = cl.col, al = a * (0.35 + 0.2 * Math.sin(t * 5 + cl.ph));
-            g.addColorStop(0, `rgba(${r},${gg},${b},${al})`); g.addColorStop(1, `rgba(${r},${gg},${b},0)`); c.fillStyle = g; c.fillRect(cl.x - cl.w / 2, top, cl.w, H - top); }
+        // curtains of light: rays standing on slow waves across the top of the screen, each its own height, rippling along; motes sink out of them
+        const W = innerWidth, step = 8, n = Math.ceil(W / step) + 1, SETS = [[[108, 242, 194], 0, 0], [[94, 194, 255], 2.1, 46], [[176, 140, 255], 4.4, 92], [[108, 242, 194], 5.6, 130]].slice(0, 2 + p);
+        const base = Math.max(210, y - 95);
+        timed(2.5, (c, k, t) => {
+          const a = env(k, 0.2, 0.7); c.globalCompositeOperation = 'lighter';
+          SETS.forEach(([[r, g, b], ph, dy], j) => {
+            const L = 190, gr = c.createLinearGradient(0, -L, 0, 0); gr.addColorStop(0, `rgba(${r},${g},${b},0)`); gr.addColorStop(0.75, `rgba(${r},${g},${b},.42)`); gr.addColorStop(0.97, `rgba(${r},${g},${b},.95)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`); c.fillStyle = gr;
+            for (let i = 0; i < n; i++) {
+              const xx = i * step, yy = base - 118 + dy + Math.sin(xx * 0.013 + t * 0.9 + ph) * 26 + Math.sin(xx * 0.031 - t * 1.4 + ph) * 9, lum = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(xx * 0.045 - t * 2.6 + ph * 2 + Math.sin(xx * 0.012) * 3), 1.5), sc = 0.55 + 0.45 * Math.sin(xx * 0.021 + t * 1.1 + ph) ** 2;
+              c.globalAlpha = a * lum * 0.8; c.save(); c.translate(xx, yy); c.scale(1, sc * eo(k / 0.3)); c.fillRect(0, -L, 4, L); c.restore();
+            }
+          });
         });
-        for (let i = 0; i < 60 * p; i++) later(rnd(0, 1800), () => P({ kind: 'sq', x: rnd(0, W), y: H + 4, vy: -rnd(3, 6), vx: 0, s: rnd(2.5, 4.5), rot: 0.785, c: pick([CY, TL, VI, WH]), g: -0.02, drag: 0.99, decay: rnd(0.008, 0.014), glow: true }));
+        for (let i = 0; i < 34 * p; i++) later(rnd(200, 1700), () => P({ kind: 'sq', x: rnd(0, W), y: base - rnd(0, 130), vy: rnd(0.4, 1.4), vx: rnd(-0.2, 0.2), s: rnd(2.5, 4.5), rot: 0.785, c: pick([CY, TL, VI, WH]), g: 0.01, drag: 0.99, decay: rnd(0.012, 0.02), glow: true }));
       },
       inferno({ p }) {
         const W = innerWidth, H = innerHeight;
@@ -2157,10 +2367,13 @@ const StreakFX = (() => {
         for (let i = 0; i < 110 * p; i++) later(rnd(0, 2000), () => P({ x: rnd(-W * 0.2, W), y: -10, vx: 2.5, vy: rnd(14, 19), g: 0, drag: 1, s: 1, c: 'rgba(94,194,255,.55)', trail: 1.4, decay: 0.02, glow: true }));
       },
       meteors({ p }) {
-        const W = innerWidth, H = innerHeight;
-        for (let i = 0; i < 12 + p * 6; i++) later(i * 110 + rnd(0, 60), () => { const floor = H * rnd(0.5, 0.92), sp = rnd(9, 13), col = pick([CY, GD, TL]);
-          P({ kind: 'sq', x: rnd(W * 0.2, W * 1.4), y: -30, vx: -sp * 0.55, vy: sp, s: 6, rot: 0.785, c: WH, g: 0.03, drag: 1, decay: 0.002, glow: true, trail: 5, step: (q) => {
-            if (q.y < floor) return; dia(q.x, q.y, 12, [col, WH], [1.5, 5], { g: 0.1 }); hexRing(q.x, q.y, 34, col, 0.5); if (Math.random() < 0.35) { sfx('thud'); quake(1); } return false; } });
+        meteorRain(10 + p * 5, 0.13, (c, x, y, a, len, i) => {
+          const col = i % 3 ? CY : GD; c.globalCompositeOperation = 'lighter'; c.fillStyle = col; c.globalAlpha = 0.25; trace(c, taper(x, y, a, len * 1.3, 9), true); c.fill(); c.globalAlpha = 0.75; trace(c, taper(x, y, a, len, 4.5), true); c.fill(); c.globalAlpha = 1; c.fillStyle = WH; trace(c, taper(x, y, a, len * 0.5, 2.5), true); c.fill();
+          c.save(); c.translate(x, y); c.rotate(Math.PI / 4 + i); c.fillRect(-4.5, -4.5, 9, 9); c.restore();
+        }, (bx, by, i) => {
+          const col = i % 3 ? CY : GD; hexRing(bx, by, 42, col, 0.7); hexRing(bx, by, 22, WH, 0.45); dia(bx, by, 9, [col, WH], [2, 6], { g: 0.18 });
+          effect(0.35, (c, k) => { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 1 - k; c.fillStyle = col; const w = 70 * (1 - k * 0.4); trace(c, [[bx - w, by], [bx, by - 2.5], [bx + w, by], [bx, by + 2.5]], true); c.fill(); });
+          if (Math.random() < 0.35) { sfx('thud'); quake(1); }
         });
       },
       legend({ x, y, p }) {
@@ -2294,11 +2507,21 @@ const StreakFX = (() => {
       if (s <= R) for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; set(x + Math.cos(a) * (r + 2), y + Math.sin(a) * (r + 2), 2); } };
     const ROCK = ['.XX.', 'XXXX', 'XX+X', '.XX.'], CROWN = ['X..X..X', 'XX.X.XX', 'XXXXXXX', 'X+X+X+X', 'XXXXXXX'], CLOUD = ['.....XXX.......', '....XXXXX.XXX..', '..XXXXXXXXXXXX.', '.XXXXXXXXXXXXXX', 'XXXXXXXXXXXXXXX', 'XXXXXXXXXXXXXXX', '.XXXXXXXXXXXXX.'];
     S.lcd = {
+      // ×5: on a roll, so a game of snake. It winds in from the left, eats three pellets, a block longer each time, and winds off the screen.
       comet({ p }) {
-        lcd(1.4, (s, set, g) => { for (let n = 0; n < p; n++) { const st = s - n * 3, hx = -4 + st * 4.4, hy = g.cy - 16 + n * 6 + st * 0.9; if (st < 0) continue;
-          for (let i = 0; i < 16; i++) { const tone = i < 6 ? 1 : 2; if (i % 2 && i > 8) continue; const tx = hx - 2 - i * 1.6, ty = hy - i * 0.45, th = i < 4 ? 1 : i < 9 ? 0 : -1;
-            for (let d = -th; d <= th; d++) set(tx, ty + d, tone); }
-          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) set(hx + a, hy + b, 1); set(hx + 2, hy, 1); set(hx, hy - 2, 2); set(hx, hy + 2, 2); } });
+        let way = null, food = null;
+        lcd(3.6, (s, set, g) => {
+          const N = Math.ceil(g.GW / 3) + 1, ry = Math.round((g.cy - 11) / 3), a = Math.round(N * 0.24), b = Math.round(N * 0.5), d = Math.round(N * 0.76);
+          if (!way) {
+            way = []; let cx = -1, cy = ry; const go = (tx, ty) => { while (cx !== tx || cy !== ty) { cx += Math.sign(tx - cx); if (cx === tx || ty === cy) cy += cx === tx ? Math.sign(ty - cy) : 0; way.push([cx, cy]); } };
+            way.push([cx, cy]); for (const [tx, ty] of [[a, ry], [a, ry - 4], [b, ry - 4], [b, ry - 1], [d, ry - 1], [d, ry - 5], [N + 20, ry - 5]]) go(tx, ty);
+            food = [[a, ry - 2], [b - 2, ry - 4], [d - 3, ry - 1]].map(([fx, fy]) => [fx, fy, way.findIndex((w) => w[0] === fx && w[1] === fy)]);
+          }
+          const block = (bx, by, tone = 1) => { for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) set(bx * 3 + i, by * 3 + j, tone); };
+          const ate = food.filter((f) => s >= f[2]).length, len = 5 + p * 2 + ate * 2;
+          for (const [fx, fy, w] of food) { if (s < w) { if (s % 6 < 4) block(fx, fy); } else if (s - w < 4) burst(set, fx * 3, fy * 3, s - w + 1, 4); if (s === w) sfx('pop'); }
+          for (let i = 0; i < len; i++) { const w = way[s - i], v = way[s - i - 1]; if (!w) continue; block(w[0], w[1]); if (v && i < len - 1) { const mx = (w[0] + v[0]) * 1.5, my = (w[1] + v[1]) * 1.5; if (w[1] === v[1]) { set(Math.max(w[0], v[0]) * 3 - 1, my); set(Math.max(w[0], v[0]) * 3 - 1, my + 1); } else { set(mx, Math.max(w[1], v[1]) * 3 - 1); set(mx + 1, Math.max(w[1], v[1]) * 3 - 1); } } }
+        }, { fps: 17 });
       },
       fireworks({ p }) {
         lcd(1.7, (s, set, g) => { for (let i = 0; i < 3 + p; i++) { const bx = Math.round(g.GW * (0.18 + 0.64 * ((i + 0.5) / (3 + p)))), by = g.cy + (i % 2 ? 14 : -15), st = s - i * 3; if (st < 0) continue;
@@ -2373,11 +2596,11 @@ const StreakFX = (() => {
         });
       },
       meteors({ p }) {
-        const rocks = Array.from({ length: 8 + p * 4 }, (_, i) => ({ t0: i * 2, x0: rnd(20, 90), floor: rnd(0.55, 0.92) }));
-        lcd(2.4, (s, set, g) => {
-          for (const r of rocks) { const st = s - r.t0; if (st < 0) continue; const x = r.x0 * g.GW / 70 - st * 2, y = -3 + st * 3.4, fy = g.GH * r.floor;
+        const rocks = Array.from({ length: 8 + p * 4 }, (_, i) => ({ t0: i * 2, u: 0.1 + 0.8 * ((i * 0.618 + 0.2) % 1), floor: rnd(0.55, 0.92) }));
+        lcd(2.7, (s, set, g) => {
+          for (const r of rocks) { const st = s - r.t0; if (st < 0) continue; const y = -3 + st * 4.8, fy = g.GH * r.floor, x = r.u * g.GW + (fy - y) * 0.58;
             if (y < fy) { sprite(set, ROCK, x, y, 1, 2); line(set, x + 4, y - 5, x + 9, y - 13, 2); line(set, x + 5, y - 4, x + 10, y - 12, 2); }
-            else { const b = Math.floor((y - fy) / 3.4); if (b === 0 && Math.random() < 0.35) sfx('thud'); burst(set, x + (y - fy) / 1.7, fy, b, 4); } }
+            else { const b = Math.floor((y - fy) / 4.8); if (b === 0 && Math.random() < 0.35) sfx('thud'); burst(set, r.u * g.GW, fy, b, 4); } }
         });
       },
       legend({ p }) {
@@ -2459,22 +2682,32 @@ const StreakFX = (() => {
         const W = innerWidth;
         for (let n = 0; n < p; n++) later(n * 300, () => {
           const path = mk(G.wave(-40, W + 40, y - 150 + n * 40, 26, W * 0.9, 0.5, 60));
-          effect(1.3, (c, k, t) => {
-            const f = eo(k / 0.85), a = k > 0.82 ? (1 - k) / 0.18 : 1, [hx, hy] = at(path, f); c.globalAlpha = a;
+          timed(2.1, (c, k, t) => {
+            const f = cruise(k / 0.85), a = k > 0.85 ? (1 - k) / 0.15 : 1, [hx, hy] = at(path, f); c.globalAlpha = a;
             c.save(); shadow(c); c.strokeStyle = YARN; c.lineWidth = 2; c.lineCap = 'round'; trace(c, sub(path, f)); c.stroke(); c.restore();
             paper(c, G.star(hx, hy, 22, 10, 5, t * 4), '#f7c948');
           });
-          later(300, () => confetti(W * 0.4, y - 150, 10, [1, 4], false));
+          later(800, () => confetti(W * 0.45, y - 150, 10, [1, 4], false));
         });
       },
       fireworks({ x, y, p }) {
-        spots(3 + p, x, y).forEach(([bx, by], i) => { const d = i * 0.22; popBurst(bx, by, PAPERS[i % PAPERS.length], rnd(26, 34), d); later(d * 1000 + 60, () => { sfx('pop'); confetti(bx, by, 26, [2, 8], false); }); });
+        // cut-paper rockets on a string: each opens into a layered paper flower, throwing out strips that curl as they fall
+        spots(3 + p, x, y).forEach(([bx, by], i) => {
+          const col = ['#f0789a', '#5fb0dd', '#f39a3a', '#7cc36a'][i % 4], alt = PAPERS[(i + 1) % PAPERS.length], r = rnd(30, 38), cutL = (c, pts, cl) => { c.save(); c.translate(1, 3); c.fillStyle = 'rgba(50,25,0,.24)'; trace(c, pts, true); c.fill(); c.restore(); c.fillStyle = cl; trace(c, pts, true); c.fill(); c.strokeStyle = EDGE; c.lineWidth = 0.8; c.stroke(); };
+          firework(bx, by, { n: 12, v: rnd(230, 275), delay: i * 0.22, sink: 130, dur: 1.5, hit: () => confetti(bx, by, 14, [2, 7], false) }, (c, st, a, t) => {
+            c.globalAlpha = a;
+            for (const s of st) { const an = Math.atan2(s.y - s.py, s.x - s.px), l = 11 * s.z, w = Math.sin(t * 7 + s.i) * 5, pts = [[s.x - Math.cos(an) * l * 2, s.y - Math.sin(an) * l * 2], [s.x - Math.cos(an) * l + Math.sin(an) * w, s.y - Math.sin(an) * l - Math.cos(an) * w], [s.x, s.y]]; cutL(c, ribbon(pts, 3, 7), s.i % 2 ? col : '#f7c948'); }
+            const o = back(clamp01(t / 0.28)), layer = (R, rr, m, cl, d) => { if (o > 0.05) cutL(c, G.star(bx, by, R * o, rr * o, m, d + t * 0.5), cl); };
+            layer(r, r * 0.66, 12, col, 0); layer(r * 0.7, r * 0.44, 10, alt, 0.4); layer(r * 0.36, r * 0.24, 8, '#f7c948', 0.8);
+          }, (c, rx, ry, r0) => { c.strokeStyle = YARN; c.lineWidth = 1.6; c.beginPath(); c.moveTo(rx, r0 + 40); c.quadraticCurveTo(rx + 7, (ry + r0) / 2 + 24, rx, ry + 14); c.stroke(); cutL(c, [[rx, ry - 16], [rx + 6, ry - 5], [rx + 6, ry + 9], [rx + 11, ry + 16], [rx - 11, ry + 16], [rx - 6, ry + 9], [rx - 6, ry - 5]], col); });
+        });
       },
       lightning({ x, y, p }) {
         for (let i = 0; i < 1 + p; i++) {
-          const bx = x + (i ? (i % 2 ? -1 : 1) * rnd(95, 130) : 16), by = y - (i ? 32 : 62), s = i ? 48 : 74, rot = i ? rnd(-0.35, 0.35) : 0.16, d = i * 0.15, B = G.bolt(0, 0, s, rot);
-          pop(bx, by, 1.6, (c, a, k) => { c.globalAlpha = a; paper(c, B, '#f7c948'); if (k > 0.12) pin(c, B[1][0] * 0.5 + B[0][0] * 0.5, B[0][1] + 10, ['#d2452f', '#2a6bb8', '#3a9a4a'][i % 3]); }, { delay: d, inn: 0.1, from: 1.4, ease: eo });
-          later(d * 1000 + 60, () => { sfx('zap', p); if (!i) quake(1); });
+          const sd = i % 2 ? -1 : 1, tx = x + (i ? sd * rnd(112, 130) : 14), ty = y + (i ? rnd(56, 84) : -66), d = i * 0.2, x0 = tx + (i ? -sd * 32 : 52);
+          strike(x0, -20, tx, ty, i ? 32 : 48, 1.45, (c, B, a) => { c.globalAlpha = a; paper(c, B, '#f7c948'); }, { delay: d, forks: 1 });
+          popBurst(tx, ty, i ? '#ffffff' : '#f39a3a', i ? 20 : 26, d + 0.1);
+          later(d * 1000 + 100, () => { sfx('zap', p); confetti(tx, ty, 12, [2, 6]); if (!i) quake(1); });
         }
       },
       supernova({ x, y, p }) {
@@ -2537,12 +2770,15 @@ const StreakFX = (() => {
         quake(1);
       },
       storm({ x, y, p }) {
-        const W = innerWidth, cl = G.cloud(x, y - 180, Math.min(280, W * 0.72));
-        pop(0, 0, 2.3, (c, a) => { c.globalAlpha = a; paper(c, cl, '#eef1f4'); pin(c, x, y - 196, '#2a6bb8'); }, { inn: 0.08, from: 1, out: 0.18 });
-        for (let i = 0; i < 2 + p * 2; i++) later(400 + i * rnd(240, 340), () => { const bx = x + rnd(-100, 100), s = rnd(40, 56);
-          pop(bx, y - rnd(40, 90), 0.8, (c, a) => { c.globalAlpha = a; paper(c, G.bolt(0, 0, s, rnd(-0.25, 0.25)), '#f7c948'); }, { inn: 0.12, from: 1.4, ease: eo, out: 0.3 }); sfx('zap', p + 1); if (i % 2 === 0) quake(1); });
-        const drops = Array.from({ length: 26 * p }, () => ({ x: x + rnd(-130, 130), t0: rnd(0.2, 1.9), v: rnd(6, 9) }));
-        effect(2.6, (c, k, t) => { for (const d of drops) { const dt = t - d.t0; if (dt < 0) continue; const yy = y - 150 + dt * 60 * d.v; if (yy > innerHeight + 20) continue; paper(c, G.flame(d.x, yy + 12, 10, 18, 0, 1.4, 14), '#5fb0dd', 'rgba(30,60,90,.4)'); } });
+        const W = innerWidth, cl = G.cloud(0, 0, Math.min(280, W * 0.72)), cy = Math.max(128, y - 180), H = innerHeight;
+        const drops = Array.from({ length: 26 * p }, () => ({ x: x + rnd(-150, 150), t0: rnd(0.2, 1.7), v: rnd(330, 420) }));
+        timed(2.6, (c, k, t) => { for (const d of drops) { const dt = t - d.t0; if (dt < 0) continue; const yy = cy + 28 + d.v * dt + 260 * dt * dt; if (yy > H + 20) continue; c.fillStyle = '#5fb0dd'; trace(c, G.flame(d.x, yy + 12, 10, 19, 0, 1.4, 12), true); c.fill(); c.strokeStyle = 'rgba(30,60,90,.45)'; c.lineWidth = 1; c.stroke(); } });
+        for (let i = 0; i < 2 + p * 2; i++) later(360 + i * rnd(270, 350), () => {
+          const sd = i % 2 ? 1 : -1, tx = x + sd * Math.min(W / 2 - 24, rnd(120, 150)), ty = y + rnd(80, 200);
+          strike(x + sd * rnd(88, 108), cy + 24, tx, ty, 26, 0.8, (c, B, a) => { c.globalAlpha = a; paper(c, B, '#f7c948'); }); sfx('zap', p + 1); if (i % 2 === 0) quake(1);
+        });
+        // the cloud hangs from its pin, swinging a little
+        pop(x, cy - 34, 2.6, (c, a, k, t) => { c.globalAlpha = a; c.rotate(Math.sin(t * 5) * 0.06 * Math.exp(-t * 0.8)); c.translate(0, 34); paper(c, cl, '#eef1f4'); pin(c, 0, -34, '#2a6bb8'); }, { inn: 0.08, from: 1, out: 0.16 });
       },
       meteors({ p }) {
         // crumpled paper balls lobbed onto the board, bouncing to the bottom
@@ -2795,7 +3031,7 @@ const StreakFX = (() => {
   return {
     // run the theme's own show for this milestone; false means the theme has none (Classic), so the caller does its own
     play(kind, power, x, y) {
-      const theme = document.documentElement.dataset.theme || 'classic', set = S[theme];   // Classic has only its galaxy here
+      const theme = document.documentElement.dataset.theme || 'classic', set = S[theme];   // Classic has only its galaxy and inferno here
       if (!set || !set[kind]) return false;
       set[kind].call(S, { x, y, p: power });
       return true;
