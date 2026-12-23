@@ -602,12 +602,15 @@ sup.pw { font-size: .68em; line-height: 0; vertical-align: .62em; margin-left: .
 #exCard .ra { margin-top: 8px; color: var(--text); }
 #exCard pre.code { font-size: 13px; }
 #exCard img { max-width: 100%; max-height: 24vh; border-radius: 10px; }
-#exBad {
-  display: grid; gap: 2px; width: 100%; margin-top: 18px; padding: 12px 16px; border-radius: 14px; text-align: left;
+#exAct { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+#exAct.one { grid-template-columns: 1fr; }
+:is(#exBad, #exEdit)[hidden] { display: none; }
+#exBad, #exEdit {
+  display: grid; gap: 2px; align-content: start; min-width: 0; width: 100%; padding: 12px 16px; border-radius: 14px; text-align: left;
   border: 1px dashed var(--line); color: var(--dim); font-size: 15px;
 }
-#exBad b { color: var(--text); font-weight: 600; }
-#exBad small { font-size: 12px; }
+#exBad b, #exEdit b { color: var(--text); font-weight: 600; }
+#exBad small, #exEdit small { font-size: 12px; }
 #exBad.on { border: 1px solid rgba(var(--again-rgb),.5); background: rgba(var(--again-rgb),.08); }
 #exBad.on b { color: var(--again); }
 
@@ -998,6 +1001,34 @@ html[data-theme=classic] #edAskYes, html:not([data-theme]) #edAskYes, html[data-
   background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
   background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 #edit input.fld { min-height: 48px; }
+/* the explanation box and the tags */
+#ex[data-mode=read] #exAct { display: none; }
+#edEx[hidden], #edTagBox[hidden], #edTagBox [hidden] { display: none; }
+#edit .fld.exf { min-height: 72px; }
+#edit .fld.exf.blank::before { content: attr(data-ph); color: var(--dim); opacity: .8; float: left; height: 0; pointer-events: none; }
+#edit .fld.exf > :first-child { margin-top: 0; }
+#edit .fld.exf > :last-child { margin-bottom: 0; }
+#edit .fld.exf p { margin: 8px 0; }
+#edit .fld svg { display: block; width: 100%; height: auto; max-height: 34vh; color: var(--text); }
+#edit .fld svg text { fill: currentColor; font: 13px ui-monospace, Menlo, monospace; }
+#edit .fld pre { white-space: pre-wrap; font: 14px/1.45 ui-monospace, Menlo, monospace; margin: 8px 0; }
+#edit .fld table { border-collapse: collapse; max-width: 100%; }
+#edit .fld :is(td, th) { border: 1px solid var(--line); padding: 3px 8px; }
+.etags { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.etags .lec { width: auto; max-width: 100%; min-width: 0; }
+.etags small { font-size: .8em; color: var(--dim); }
+.etags .lec.new { border-style: dashed; }
+.etag.lec { display: inline-flex; align-items: stretch; padding: 0; gap: 0; overflow: hidden; }
+.etag button { min-height: 40px; color: inherit; font: inherit; background: none; border: 0; }
+.etag .etn { padding: 6px 2px 6px 12px; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.etag .etx { flex: none; width: 36px; font-size: 18px; color: var(--dim); }
+#edTagSug button { min-height: 40px; text-align: left; overflow-wrap: anywhere; }
+#edTagHint { margin: 0; font-size: 12.5px; }
+#edTagFmt { margin: 2px 0 4px; padding: 2px 0 2px 14px; border-left: 2px solid var(--accent); }
+#sFmtSet:empty { display: none; }
+#edTagFmt > p { margin: 0 0 10px; font-size: 13px; }
+.fmt2 { display: grid; gap: 12px; }
+.fmt2[hidden] { display: none; }
 #edit input.fld::placeholder { color: var(--dim); opacity: .8; }
 
 /* ---------- lectures, nested under a topic ---------- */

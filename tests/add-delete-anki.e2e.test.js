@@ -44,7 +44,7 @@ async function addCard(page, { front, back, deck, type, tags }) {
   if (deck) await page.selectOption('#edDeck', deck);
   await page.click('#edFields .edf[data-name=Front] .fld.rich'); await page.keyboard.type(front);
   await page.click('#edFields .edf[data-name=Back] .fld.rich'); await page.keyboard.type(back);
-  if (tags != null) await page.fill('#edTags', tags);
+  if (tags != null) await page.fill('#edTags', tags);   // (what's left in the box is added as you save)
   await page.click('#edSave');
 }
 async function deleteShown(page) {
@@ -83,9 +83,9 @@ async function run(t, old) {
     await openNew(page);
     await page.waitForFunction(() => !$('#edSave').disabled, null, { timeout: 20000 });
     assert.equal(await page.inputValue('#edDeck'), shownDeck, "the shown card's deck");
-    assert.match(await page.inputValue('#edTags'), /^Topic::T\d$/, "the shown card's topic tag");
+    assert.match((await page.$$eval('#edTagList .etag', (l) => l.map((x) => x.textContent))).join(), /^Topic T\d×$/, "the shown card's topic tag");
     assert.ok((await page.$$eval('#edDeck option', (o) => o.map((x) => x.value))).includes('Course::Part 2'));
-    await addCard(page, { front: 'brand new front', back: 'brand new <b>back</b>', deck: 'Course::Part 2', type: 'Basic', tags: 'Topic::New extra' });
+    await addCard(page, { front: 'brand new front', back: 'brand new <b>back</b>', deck: 'Course::Part 2', type: 'Basic', tags: 'Topic::New, extra' });
     await page.waitForFunction(() => $('#edit').hidden, null, { timeout: 20000 });
     assert.match(await page.textContent('#toast'), /Added to Anki/);
     assert.deepEqual(await A.ctl(noteOf('brand new front')), [{ deck: 'Course::Part 2', front: 'brand new front', back: 'brand new &lt;b&gt;back&lt;/b&gt;', tags: ['Topic::New', 'extra'], cards: 1 }]);

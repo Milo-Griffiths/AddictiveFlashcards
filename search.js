@@ -159,6 +159,17 @@ const Search = (() => {
     IDB.set('searchIndex', index.map(({ n, c, t, qh, ah }) => ({ n, c, t, qh, ah })));
   }
 
+  // its explanation or its topic changed in the app
+  async function exChanged(n) {
+    localCache = null;
+    const r = index && index.find((x) => x.n === n); if (r) prep([r], exAll || (await IDB.get('ex')) || {});
+  }
+  function topicChanged(n, t) {
+    localCache = null;
+    const r = index && index.find((x) => x.n === n); if (!r) return;
+    r.t = t; IDB.set('searchIndex', index.map(({ n, c, t, qh, ah }) => ({ n, c, t, qh, ah })));
+  }
+
   // a card deleted in the app: its note leaves the index
   function noteRemoved(n) {
     localCache = null;
@@ -168,5 +179,5 @@ const Search = (() => {
   }
 
   IDB.get('searchIndex').then(async (rows) => { if (rows && rows.length && !index) index = prep(rows, exAll || (await IDB.get('ex')) || {}); });
-  return { build, reset, run, noteChanged, noteRemoved, focus: () => setTimeout(() => inp.focus(), 60) };
+  return { build, reset, run, noteChanged, noteRemoved, exChanged, topicChanged, focus: () => setTimeout(() => inp.focus(), 60) };
 })();
