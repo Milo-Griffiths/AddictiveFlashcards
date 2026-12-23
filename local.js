@@ -412,6 +412,12 @@ function makeLocal(opt = {}) {
       return out;
     },
     retrieveMediaFile: ({ filename }) => mediaB64(filename),
+    // (in the copy of an Anki deck this changes the copy only: exstore.js sends the file to Anki itself)
+    storeMediaFile: async ({ filename, data }) => {
+      const bin = atob(data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      await write((s) => s('media').put(new Blob([u]), filename), ['media']);
+      return filename;
+    },
     answerCards: async ({ answers }) => {
       const changed = [], logs = [], res = [];
       for (const a of answers || []) {

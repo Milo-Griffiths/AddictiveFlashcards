@@ -24,7 +24,7 @@
 const Mirror = (() => {
   const DAY = 86400, TEMP_DECK = 'Flow Cards · moving (safe to delete if empty)';
   const EXTRAS = ['_flowcards_explanations.json', '_flowcards_glosses.json', '_flowcards_readings.json'];
-  let meta = null, ops = [], conn = { url: '', key: '' }, buriedNow = [], changed = () => {}, busy = null, down = false;   // down: Anki didn't answer last time it was asked
+  let meta = null, ops = [], conn = { url: '', key: '' }, buriedNow = [], changed = () => {}, made = async () => {}, busy = null, down = false;   // down: Anki didn't answer last time it was asked
 
   /* ---------- the phone's copy ---------- */
   const hooks = {
@@ -570,7 +570,7 @@ const Mirror = (() => {
 
   /* ---------- new and deleted notes ---------- */
   // A deleted note goes from the phone's copy at once (with its cards and their history) and waits in `ops` as
-  // {del: noteId, at}. A new note waits as {add: key, note: {deckName, modelName, fields, tags}, at}: it isn't on
+  // {del: noteId, at}. A new note waits as {add: key, note: {deckName, modelName, fields, tags}, ex, at}: it isn't on
   // the phone's copy until Anki has made it, so its cards (with Anki's own ids) come down with the next download.
   // Both are sent straight away when Anki can be reached, otherwise at the next sync, before anything else.
   async function add(note) {
@@ -580,7 +580,7 @@ const Mirror = (() => {
     const fields = {}; for (const f of m.flds) fields[f] = String((note.fields || {})[f] ?? '');
     if (!fields[m.flds[0]] || !fields[m.flds[0]].replace(/<[^>]*>|&nbsp;|\s/g, '')) throw new Error('cannot create note because it is empty');
     const tags = (Array.isArray(note.tags) ? note.tags : String(note.tags || '').split(/\s+/)).filter(Boolean);
-    const o = { add: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), note: { deckName: note.deckName, modelName: m.name, fields, tags }, at: Date.now() };
+    const o = { add: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), note: { deckName: note.deckName, modelName: m.name, fields, tags }, at: Date.now(), ...(note.explanation ? { ex: note.explanation } : {}) };
     ops.push(o); await saveMeta(); changed();
     let sent = false;
     if (conn.url && !busy && !down) { try { sent = (await sendNotes([o.add], 8000)).includes(o.add); } catch {} }
@@ -617,12 +617,12 @@ const Mirror = (() => {
     if (adds.length) {
       // the deck is made first if it isn't there (createDeck leaves one that is alone)
       const res = await multi(adds.flatMap((o) => [['createDeck', { deck: o.note.deckName }], ['addNote', { note: { ...o.note, options: { allowDuplicate: true } } }]]), timeout);
-      adds.forEach((o, i) => {
+      for (const [i, o] of adds.entries()) {
         const r = res[2 * i + 1];
-        if (!r.error && r.result) done.add(o);
+        if (!r.error && r.result) { if (o.ex) await made(r.result, o.ex); done.add(o); }   // its explanation is kept by note id, known only now
         // Anki keeps refusing it (its note type gone, say): stop after a few syncs rather than hold the rest up
         else if ((o.tries = (o.tries || 0) + 1) >= 5) { console.warn('Anki would not add a card', o.note, r.error); done.add(o); }
-      });
+      }
     }
     ops = ops.filter((o) => !done.has(o));
     await saveMeta();
@@ -709,7 +709,7 @@ const Mirror = (() => {
   const covers = (scopes) => !!meta && within(scopes.join('\n'), meta.scope || '');
   const ankiweb = () => legacy('sync', {}, 120000);
 
-  return { call: L.call, sync, init, ready, pending, wipe, next, labelsAfter, reach, covers, ankiweb, onChange: (f) => { changed = f; }, info: () => meta, store: S,
+  return { call: L.call, sync, init, ready, pending, wipe, next, labelsAfter, reach, covers, ankiweb, onChange: (f) => { changed = f; }, onMade: (f) => { made = f; }, direct: legacy, info: () => meta, store: S,
     // for tests
     _: { L, detect, pull, push, ankiToday, toSched } };
 })();

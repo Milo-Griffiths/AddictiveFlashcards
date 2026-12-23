@@ -44,7 +44,8 @@ const Read = (() => {
     for (const x of d.querySelectorAll('code, pre, svg, img, script, style')) x.remove();
     return [...new Set(d.textContent.match(SYM_RE) || [])];
   }
-  const isMaths = (c) => /math/i.test(`${c.topic || ''} ${c.deck || ''}`);
+  // (Maths layout, chosen for a topic or tag, decides it too: cardfmt.js)
+  const isMaths = (c) => { const set = typeof Fmt === 'undefined' ? '' : Fmt.of(c, 'm'); return set ? set === 'on' : /math/i.test(`${c.topic || ''} ${c.deck || ''}`); };
   // the written reading if there is one, else one worked out from the symbols (null if neither)
   function linesFor(c, revealed) {
     if (c.flip) return null;   // a mirror card's sides are swapped, so its readings would give the term away

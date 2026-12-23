@@ -18,7 +18,7 @@ const MOBILE = /iPhone|iPad|Android/.test(navigator.userAgent);
 // The demo deck lives only in memory: while it's open, nothing that belongs to your real deck (cards, answers,
 // stats, streak records) is written, so leaving the demo, or closing the app, brings your own deck back as it was.
 const DEMO_LS = new Set(['stats', 'records', 'appTime', 'comebacks', 'flips', 'firstTry', 'warm', 'echo']);
-const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ahead', 'bench', 'mistakes']);
+const DEMO_IDB = new Set(['deck', 'meta', 'queue', 'tags', 'ex', 'exq', 'lcache', 'ahead', 'bench', 'mistakes']);
 // Anki on a computer and the decks on this phone each keep their own cards, answers, stats and search, so
 // switching between them never mixes the two. Anki's keys keep their old names; the phone's start "phone.".
 const SHARED = new Set(['cfg', 'hinted', 'glHint', 'zoomHint', 'stRange', 'stTopic', 'tab', 'remind', 'backupAt']);
@@ -184,7 +184,7 @@ function rollStats() {
 }
 rollStats();
 const TOPICS = { Architecture: 'Architecture', Haskell: 'Haskell', C: 'C', SoftwareTools: 'Software Tools', Maths: 'Maths', Psychology: 'Psychology', Geography: 'Geography' };
-const topicName = (t) => TOPICS[t] || String(t).split('::').pop();
+const topicName = (t) => TOPICS[t] || (byDecks() ? String(t).split('::').pop() : String(t).split('::').pop().replace(/_/g, ' '));   // (a tag can't hold a space)
 // Milo's topics in course order, the rest after them as they came; with decks as topics, A to Z
 const topicOrder = (a, b) => (byDecks() ? a.localeCompare(b) : (Object.keys(TOPICS).indexOf(a) + 1 || 99) - (Object.keys(TOPICS).indexOf(b) + 1 || 99));
 
@@ -897,7 +897,7 @@ async function cardsInfo(ids, track, reuse) {
 
 // Turns AnkiConnect cardsInfo rows into our card objects (topic + flag from note tags, explanation, inlined images).
 async function buildCards(info, ex, extra = () => ({}), track) {
-  const noteIds = [...new Set(info.map((c) => c.note))], topicOf = {}, lecOf = {}, bad = new Set(), reps = {};
+  const noteIds = [...new Set(info.map((c) => c.note))], topicOf = {}, lecOf = {}, tagsOfNote = {}, bad = new Set(), reps = {};
   const got = new Map((info.notes || []).filter((n) => n && n.noteId).map((n) => [n.noteId, n]));
   const missing = noteIds.filter((id) => !got.has(id)), parts = [];
   for (let i = 0; i < missing.length; i += 200) parts.push(missing.slice(i, i + 200));
@@ -905,7 +905,8 @@ async function buildCards(info, ex, extra = () => ({}), track) {
   for (const list of await pool(parts.map((p) => () => anki('notesInfo', { notes: p }, 20000)))) for (const n of list) if (n && n.noteId) got.set(n.noteId, n);
   {
     for (const n of got.values()) {
-      const tags = n.tags || [];
+      const tags = tagsNow(n.noteId, n.tags);
+      tagsOfNote[n.noteId] = tags;
       const t = tags.find((x) => x.startsWith('Topic::'));
       if (t) topicOf[n.noteId] = t.slice(7);
       const l = tags.find((x) => x.startsWith('Lecture::'));
@@ -928,6 +929,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
     phase: 'review', notBefore: 0,
     ...(byDecks() ? { topic: deckTopicOf(c.deckName), lec: deckLecOf(c.deckName, deckTopicOf(c.deckName)) } : { topic: topicOf[c.note] || null, lec: lecOf[c.note] || null }),
     ...(byDecks() ? { tagT: topicOf[c.note] || null, tagL: lecOf[c.note] || null } : {}),   // its tags' own, in case topics go back to coming from tags
+    tags: tagsOfNote[c.note] || [],
     ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [],
     q: clean(CardSound.html(c.question)), a: splitAnswer(CardSound.html(c.question), CardSound.html(c.answer)),
     next: (c.nextReviews || []).map((s) => s.replace(/[⁨⁩]/g, '')),
@@ -935,6 +937,13 @@ async function buildCards(info, ex, extra = () => ({}), track) {
   }));
   await inlineMedia(cards, track);
   return cards;
+}
+
+// a note's tags with the changes made here that Anki hasn't had yet
+function tagsNow(note, tags) {
+  let l = tags || [];
+  for (const f of tagQueue) if (f.note === note && f.tag) { const k = f.tag.toLowerCase(); l = l.filter((t) => t.toLowerCase() !== k); if (f.on) l.push(f.tag); }
+  return l;
 }
 
 // Explanations are stored in Anki's media folder as one JSON file ({noteId: html}),
@@ -960,6 +969,7 @@ async function refreshExtras() {
     const [ex, gl, rd] = await Promise.all([loadMediaJson(EX_FILE, 120000), loadMediaJson(GL_FILE, 120000), loadMediaJson(RD_FILE, 120000)]);
     if (gl && JSON.stringify(gl) !== JSON.stringify(glAll)) { glAll = gl; IDB.set('gl', gl); }
     if (rd && JSON.stringify(rd) !== JSON.stringify(rdAll)) { rdAll = rd; IDB.set('rd', rd); if (curEl && cur) showReadBtn(curEl, cur); if (!$('#sheet').hidden) readSpeedUI(); }
+    if (ex) ExStore.over(ex);   // explanations written here that Anki hasn't had yet stay
     if (ex && JSON.stringify(ex) !== JSON.stringify(exAll)) {
       const first = !exAll && cur && !cur.ex;   // the very first sync: the card on screen gets its Explain button now
       exAll = ex; IDB.set('ex', ex);
@@ -1021,10 +1031,9 @@ async function flushTagsNow() {
   for (const f of batch) if (f.note) last.set((f.tag || BAD_TAG) + '\n' + f.note, f.on);   // only the final state per tag and note matters
   const byTag = {};
   for (const [k, v] of last) { const [tag, note] = k.split('\n'); (byTag[tag] = byTag[tag] || { on: [], off: [] })[v ? 'on' : 'off'].push(+note); }
-  for (const [tag, { on, off }] of Object.entries(byTag)) {
-    if (on.length) await anki('addTags', { notes: on, tags: tag });
-    if (off.length) await anki('removeTags', { notes: off, tags: tag });
-  }
+  // (removals first: taking off a tag also takes off the tags under it in Anki, and those are put back)
+  for (const [tag, { off }] of Object.entries(byTag)) if (off.length) await anki('removeTags', { notes: off, tags: tag });
+  for (const [tag, { on }] of Object.entries(byTag)) if (on.length) await anki('addTags', { notes: on, tags: tag });
   tagQueue = tagQueue.slice(batch.length);
   IDB.set('tags', tagQueue);
 }
@@ -1122,7 +1131,7 @@ async function sync(refetch = true, all = false, here = false) {
     online = false; retryAt = Date.now() + 30000;
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); await mirrorCount(); setStatus(); updateUndo(); }
-  if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
+  if (online) ExStore.send().catch((e) => console.warn('could not send explanations', e)).then(refreshExtras).catch((e) => console.warn('could not refresh explanations', e))
     .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(async () => CardSound.keep([deck, ahead, bench, practice ? practice.saved.deck : [], Object.values((await IDB.get('lcache')) || {}), Object.values((await IDB.get('pcache')) || {})])).then(() => LecMap.save()).then(() => Recap.save());
 }
 // the settings that decide today's cards, to tell whether they changed while a sync was running
@@ -1367,7 +1376,7 @@ const Load = {
 
 function setStatus() {
   const el = $('#status'), t = el.querySelector('.n'), st = el.querySelector('.st');
-  const waiting = queue.length + tagQueue.length + mirrorWaiting;
+  const waiting = queue.length + tagQueue.length + mirrorWaiting + ExStore.count();
   el.className = 'pill ' + (syncing ? 'busy' : waiting ? 'pending' : online || cfg.demo ? 'ok' : '') + (practice ? ' practice' : '');
   const left = view().length + (cur && cur.echo ? echoCards().length : 0);
   // the count of cards left always comes first; sync state is secondary (the dot colour shows it too)
@@ -1418,7 +1427,7 @@ function drawSide(el, html) {
 }
 function makeCard(c, isNext) {
   const el = document.createElement('article');
-  el.className = 'card' + (isNext ? ' next' : '');
+  el.className = 'card' + (isNext ? ' next' : ''); el._card = c;
   const qk = questOf(c), names = QUESTS[qk], [qf, qb] = names[Math.abs(Math.round(+c.id || 0)) % names.length];
   el.dataset.quest = qk; el.dataset.qf = qf; el.dataset.qb = qb;
   const worn = Ambient.wearOf(c); if (worn) { el.dataset.wear = worn; Ambient.folds(el, c.id); }   // the more you've reviewed it, the more worn it looks
@@ -1977,7 +1986,7 @@ function openExplain(c, auto) {
   }
   drawSide($('#exBody'), c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>');
   $('#ex h2').textContent = c.ex ? 'Explanation' : 'Card';
-  $('#exBad').hidden = !c.ex;
+  $('#exBad').hidden = !c.ex; $('#exEdit').hidden = false; $('#exEdit').innerHTML = c.ex ? '<b>Edit it</b><small>Change it in your own words</small>' : '<b>Write an explanation</b><small>It shows here and after Hard or Again</small>'; $('#exAct').classList.toggle('one', !c.ex);
   proofList($('#exBody'));
   formatCode($('#exBody'), lang, false, mathsy(c));
   wrapTables($('#exBody'));
@@ -2099,11 +2108,13 @@ $('#exBad').onclick = () => {
   haptic(1); SFX.tick();
   if (!cfg.demo) sync(false);
 };
+$('#exEdit').onclick = () => { const c = exCard; if (!c) return; closeExplain(true); openEdit(c, 'ex'); };
 /* ---------- edit a card ---------- */
 // The faint pencil beside the pause and flag buttons on a revealed card. It changes the note's text in Anki
 // (AnkiConnect updateNoteFields, or the phone's own copy in phone mode) and nothing else: the card keeps its
 // schedule and history, and its explanation and key-word notes stay with it (they're keyed by note id).
-// Fields are edited as they look on the card; the HTML button shows the source instead.
+// Fields are edited as they look on the card; the HTML button shows the source instead. Under them are the card's
+// explanation and its tags (cardedit.js). Those two can be changed with Anki out of reach too: they wait on the phone.
 let edCard = null, edBusy = false, edSrc = false, edNew = false, edNote = null, edDupOk = false;
 const ED_IMG = /(<img\b[^>]*?\bsrc=)(?:"([^"]*)"|'([^']*)'|([^"'\s>]+))/gi;
 const escA = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -2163,11 +2174,12 @@ function edField(name, value, media) {
   return f;
 }
 function edMode(src) {
-  const fields = [...$('#edFields').children];
+  const fields = [...$('#edFields').children, ...(ExBox.f ? [ExBox.f] : [])];
   for (const f of fields) {
     const v = edValue(f);
-    if (src) { f._ta.value = v; } else { f._raw = v; f._ed.innerHTML = edShow(v, f._media); f._shown = f._ed.innerHTML; }
+    if (src) { f._ta.value = v; } else { f._raw = v; f._ed.innerHTML = edShow(f._safe ? safeHtml(v) : v, f._media); f._shown = f._ed.innerHTML; }
   }
+  if (!src && ExBox.f) ExBox.blank();
   edSrc = src;
   for (const f of fields) { f._ed.hidden = src; f._ta.hidden = !src; if (src) f._grow(); }
   $('#edHtml').setAttribute('aria-pressed', String(src)); $('#edHtml').classList.toggle('on', src);
@@ -2178,9 +2190,11 @@ function edLayout(isNew) {
   $('#edit h2').textContent = isNew ? 'New card' : 'Edit card';
   $('#edSave').textContent = isNew ? 'Add' : 'Save';
   $('#edMeta').hidden = !isNew; $('#edDel').hidden = isNew; $('#edDel').disabled = true;
+  ExBox.clear(); TagBox.start(null);
   edAsk(false);
 }
-async function openEdit(c) {
+// `part` = 'ex': opened to write the explanation, so go straight to it
+async function openEdit(c, part) {
   if (!c) return;
   edCard = c; edSrc = false; edBusy = false; edLayout(false);
   $('#edFields').innerHTML = ''; edMsg('Loading…');
@@ -2189,6 +2203,13 @@ async function openEdit(c) {
   $('#edHtml').setAttribute('aria-pressed', 'false'); $('#edHtml').classList.remove('on');
   $('#edSave').disabled = true; $('#edHtml').disabled = true;
   $('#edit').hidden = false; $('#edit .panel').scrollTop = 0; haptic(1); SFX.open();
+  const rest = (tags, media) => {
+    ExBox.start(cfg.demo || !c.note ? c.ex : (exAll || {})[c.note] || c.ex, media);
+    if (tags) TagBox.start(tags);
+    if (part !== 'ex') return;
+    $('#edEx').scrollIntoView({ block: 'center' });
+    if (matchMedia('(pointer: fine)').matches) ExBox.f._ed.focus();
+  };
   try {
     let fields;
     if (cfg.demo || !c.note) fields = [['Front', c.q], ['Back', c.a]];   // demo cards have no note behind them
@@ -2198,16 +2219,24 @@ async function openEdit(c) {
       edNote = n;
       fields = Object.entries(n.fields).sort((a, b) => a[1].order - b[1].order).map(([k, v]) => [k, v.value]);
     }
-    const media = cfg.demo ? {} : await edMedia(fields.map((f) => f[1]).join(''));
+    if (!exAll && !cfg.demo) exAll = (await IDB.get('ex')) || null;
+    const media = cfg.demo ? {} : await edMedia(fields.map((f) => f[1]).join('') + ((exAll || {})[c.note] || c.ex || ''));
     if (edCard !== c || $('#edit').hidden) return;
     for (const [name, value] of fields) $('#edFields').appendChild(edField(name, value, media));
+    rest(cfg.demo || !c.note ? null : tagsNow(c.note, edNote.tags), media);
     // a field with its own styles or scripts can only be edited as HTML
     if (fields.some(([, v]) => /<(style|script)\b/i.test(v))) edMode(true);
     edMsg(''); $('#edSave').disabled = false; $('#edHtml').disabled = false; $('#edDel').disabled = false;
   } catch (e) {
     if (edCard !== c) return;
     $('#edDel').disabled = e.message !== 'gone';   // a card Anki no longer has can still go from the phone
-    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : onLocal() ? 'Couldn’t open this card.' : 'Can’t reach Anki right now. To edit cards offline, turn on “Keep the whole deck on this phone” in Settings while Anki is open.', true);
+    if (e.message !== 'gone' && !onLocal()) {   // Anki out of reach: its explanation and tags can still change, and wait here
+      rest(c.tags || null, {});
+      $('#edSave').disabled = false; $('#edHtml').disabled = false;
+      edMsg(`Can’t reach Anki, so only the explanation${c.tags ? ' and tags' : ''} can change for now. To edit the card itself offline, turn on “Keep the whole deck on this phone” in Settings while Anki is open.`);
+      return;
+    }
+    edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : 'Couldn’t open this card.', true);
   }
 }
 function closeEdit() {
@@ -2242,12 +2271,31 @@ async function saveEdit() {
   if (!edCard || edBusy || $('#edSave').disabled) return;
   const c = edCard, changed = {};
   for (const f of $('#edFields').children) { const v = edValue(f); if (v !== f._orig) changed[f.dataset.name] = v; }
-  if (!Object.keys(changed).length) { closeEdit(); return; }
+  // the explanation and tags as they are now, or undefined where they weren't touched
+  const ex = ExBox.dirty() ? ExBox.value() : undefined, tags = TagBox.dirty() ? TagBox.value() : undefined;
+  const wasTags = edNote ? tagsNow(c.note, edNote.tags) : c.tags || [];
+  // kept on the phone first, so nothing here can fail; Anki gets them with the sync that follows
+  const extras = async () => {
+    if (ex !== undefined) await ExBox.save(c, ex);
+    const moved = tags !== undefined && TagBox.save(c, wasTags, tags);
+    if (moved) await persist();
+    return ex !== undefined || moved;
+  };
+  const sendExtras = () => { setStatus(); if (!cfg.demo && c.note) sync(false); };
+  if (!Object.keys(changed).length) {
+    edBusy = true; const did = await extras(); edBusy = false;
+    closeEdit();
+    if (!did) return;
+    if (cur && curEl && (cur.id === c.id || (c.note && cur.note === c.note))) redrawCur();
+    toast(cfg.demo ? 'Saved (demo: only on this screen)' : onPhone() ? 'Saved' : online ? 'Saved · on its way to Anki' : 'Saved · goes to Anki at the next sync'); haptic(1); SFX.pick(true);
+    sendExtras();
+    return;
+  }
   edBusy = true; $('#edSave').disabled = true; edMsg('Saving…');
   try {
     if (cfg.demo || !c.note) {
       const q = changed.Front ?? c.q, a = changed.Back ?? c.a;
-      closeEdit(); edApply(new Map([[c.id, { q, a }]]));
+      await extras(); closeEdit(); edApply(new Map([[c.id, { q, a }]]));
       toast('Saved (demo: only on this screen)'); haptic(1); SFX.pick(true);
       return;
     }
@@ -2260,7 +2308,7 @@ async function saveEdit() {
       edMsg('Anki didn’t take the change. If this card is open in Anki’s Browse window, close it there and save again.', true);
       return;
     }
-    closeEdit();
+    const more = await extras(); closeEdit();
     toast(onPhone() ? 'Saved' : later ? 'Saved · goes to Anki at the next sync' : 'Saved to Anki'); haptic(1); SFX.pick(true);
     if (later) { await mirrorCount(); setStatus(); }
     const names = Object.keys(nf).sort((a, b) => nf[a].order - nf[b].order);
@@ -2268,6 +2316,7 @@ async function saveEdit() {
       const fresh = await buildCards(await cardsInfo((n.cards && n.cards.length) ? n.cards : [c.id]), exAll || (await IDB.get('ex')) || {});
       edApply(new Map(fresh.map((x) => [x.id, x])), c.note, names.map((k) => nf[k].value));
     } catch { toast('Saved · the new text shows on the next sync'); }
+    if (more) sendExtras();
   } catch (e) {
     edMsg(onLocal() ? 'Couldn’t save: ' + (e.message || e) : 'Couldn’t save: can’t reach Anki. Your changes are still here, so try again in a moment.', true);
   } finally {
@@ -2275,7 +2324,7 @@ async function saveEdit() {
   }
 }
 // a stray tap beside the sheet doesn't throw away what you typed: × does that
-const edDirty = () => [...$('#edFields').children].some((f) => edValue(f) !== f._orig) || (edNew && $('#edTags').value !== $('#edTags').dataset.orig);
+const edDirty = () => [...$('#edFields').children].some((f) => edValue(f) !== f._orig) || ExBox.dirty() || TagBox.dirty();
 $('#edit .scrim').onclick = () => { if (!$('#edAsk').hidden) { edAsk(false); return; } if (edDirty()) { edMsg('Tap Save to keep your changes, or × to discard them.'); haptic(1); } else closeEdit(); };
 $('#edClose').onclick = closeEdit;
 // iOS lays the keyboard over the page: lift the sheet above it so the field you're typing in stays in view
@@ -2342,6 +2391,7 @@ function dropCards(ids, note) {
   Object.values(mistakes.cards).filter(gone).forEach((c) => dropMistake(c.id));
   history = history.filter((h) => !gone(h.card));
   queue = queue.filter((a) => !ids.has(a.cardId));
+  if (note != null) { tagQueue = tagQueue.filter((f) => f.note !== note); ExStore.drop(note); }
   if (!cfg.demo) {
     IDB.get('pcache').then((pc) => { if (!pc) return; for (const [k, v] of Object.entries(pc)) if (gone(v)) delete pc[k]; IDB.set('pcache', pc); });
     if (note != null) Search.noteRemoved(note);
@@ -2368,7 +2418,6 @@ function dropCards(ids, note) {
 // and topic tags of the card on screen are filled in, so a card on the same subject is quick to add. It's made in Anki with
 // AnkiConnect addNote and comes up with your new cards. With the whole deck on the phone and Anki out of reach
 // it waits on the phone and goes to Anki at the next sync; on the phone's own decks it's added there.
-const ED_SKIP_TAG = /^(leech|marked|flowcards::.*)$/i;
 async function edTypeFields(model, keep) {
   const names = await anki('modelFieldNames', { modelName: model }, 10000);
   const old = keep ? [...$('#edFields').children].map((f) => [f.dataset.name, edValue(f)]) : [];
@@ -2386,7 +2435,7 @@ async function openAdd(from) {
   $('#edit').dataset.tone = from ? toneOf.get(from) ?? 0 : 0;
   $('#edHtml').setAttribute('aria-pressed', 'false'); $('#edHtml').classList.remove('on');
   $('#edSave').disabled = true; $('#edHtml').disabled = true;
-  $('#edDeck').innerHTML = ''; $('#edType').innerHTML = ''; $('#edTags').value = ''; $('#edTags').dataset.orig = '';
+  $('#edDeck').innerHTML = ''; $('#edType').innerHTML = '';
   $('#edit').hidden = false; $('#edit .panel').scrollTop = 0; haptic(1); SFX.open();
   try {
     if (cfg.demo) throw new Error('demo');
@@ -2404,8 +2453,9 @@ async function openAdd(from) {
     if (!model) throw new Error('no note types');
     for (const m of models) $('#edType').add(new Option(m, m, false, m === model));
     $('#edTypeRow').hidden = models.length < 2;
-    $('#edTags').value = $('#edTags').dataset.orig = n && n.tags ? n.tags.filter((t) => !ED_SKIP_TAG.test(t)).join(' ') : '';
+    TagBox.start(n && n.tags ? tagsNow(from.note, n.tags) : []);
     await edTypeFields(model, false);
+    ExBox.start('', {});
     $('#edSave').disabled = false; $('#edHtml').disabled = false;
     setTimeout(() => { const f = $('#edFields .fld.rich'); if (f && !$('#edit').hidden && matchMedia('(pointer: fine)').matches) f.focus(); }, 60);
   } catch (e) {
@@ -2428,12 +2478,17 @@ async function saveAdd() {
   const empty = (h) => !String(h || '').replace(/<(?!img\b)[^>]*>|&nbsp;|\s/gi, '');
   if (!first || empty(fields[first.dataset.name])) { edMsg(`Write the ${first ? first.dataset.name.toLowerCase() : 'front'} of the card first.`, true); haptic(1); return; }
   const note = { deckName: $('#edDeck').value, modelName: $('#edType').value, fields,
-    tags: $('#edTags').value.split(/\s+/).filter(Boolean), options: { allowDuplicate: edDupOk } };
+    tags: TagBox.value(), options: { allowDuplicate: edDupOk } };
+  const ex = ExBox.value();
+  if (ex && mirrorOn()) note.explanation = ex;   // the copy keeps it with the new card until Anki has made it (Mirror.made)
   edBusy = true; $('#edSave').disabled = true; edMsg('Adding…');
   try {
     const res = await anki('addNote', { note }, 15000);
     const later = mirrorOn() && res && res.sent === false;
+    if (ex && !mirrorOn() && res) await ExStore.put(res, ex);
+    TagBox.used(note.tags); LS.set('tagList', [...new Set([...(LS.get('tagList', []) || []), ...note.tags])]);
     closeEdit();
+    if (ExStore.count()) { setStatus(); sync(false); }
     toast(onPhone() ? 'Card added' : later ? 'Added · goes to Anki at the next sync' : 'Added to Anki · it comes up with your new cards');
     haptic(1); SFX.pick(true);
     if (later) { await mirrorCount(); setStatus(); }
@@ -2456,7 +2511,13 @@ $('#tAdd').onclick = () => { closeTopics(); openAdd(cur || null); };
 // Software Tools mixes shell, Makefiles, C (unit tests) and the odd Haskell, and plenty of its code chips aren't code
 // at all (a line of /etc/passwd, a path, a regex, ls -l output), so each snippet there is guessed on its own and
 // anything that isn't a program is left in plain monospace rather than coloured as if it were one
-const langOf = (c) => ({ C: 'c', Haskell: 'hs', SoftwareTools: 'auto' }[c && c.topic] || null);
+// (a language chosen for the card's topic or tag comes first, and a topic named after a language gets it: cardfmt.js)
+function langOf(c) {
+  if (!c) return null;
+  const set = Fmt.of(c, 'c');
+  if (set) return set === 'off' ? null : set;
+  return { C: 'c', Haskell: 'hs', SoftwareTools: 'auto' }[c.topic] || (c.topic in TOPICS ? null : Fmt.byName(c));
+}
 // programs a shell line can start with: a word is only coloured as a command when it is one of these (or a ./path),
 // so prose, regexes and table rows in a code chip ("why does the standalone bit matter\?") stay plain
 const SH_CMDS = new Set(('alias apropos apt apt-get arch awk base64 basename bash bc bg brew bunzip2 bzip2 cabal cal cat cc cd chgrp chmod '
@@ -2518,6 +2579,13 @@ function guessLang(text) {
   return hasShellCmd(text) || /^[ \t]*\$[ \t]/m.test(text) || /^[A-Za-z_]\w*=\S/m.test(text)
     || /(?:^|\s)\[\[?(?:\s|$)|\$(?:\{|[A-Za-z_]\w*|\d|[(?@*#!$-])|(?:^|\s)\d?>>?(?:&\d)?(?=[\s\w./~]|$)|&&|\|\|/m.test(text) ? 'sh' : null;
 }
+// languages Milo's own cards don't use, looked for first when a topic is set to "Mixed, work it out"
+function guessWide(text) {
+  if (/^\s*(?:def\s+\w+\s*\(.*\)\s*(?:->.*)?:|class\s+\w+(?:\(.*\))?:|elif\b.*:|from\s+[\w.]+\s+import\b|import\s+[a-z_][\w.]*(?:\s+as\s+\w+)?\s*$|for\s+.+\s+in\s+.+:|(?:if|while|with|try|except)\b[^;{]*:\s*(?:#.*)?$)|\bprint\(|\blambda\s+\w+:|\bself\.\w/m.test(text)) return 'py';
+  if (/\b(?:public|private|protected)\s+(?:static\s+|final\s+|abstract\s+|override\s+)*[\w<>[\]]+[\s(]|\bSystem\.out\.|\bConsole\.(?:Write|Read)|^\s*import\s+java|^\s*using\s+[A-Z][\w.]*;/m.test(text)) return 'java';
+  if (/\b(?:const|let|var)\s+[\w${}[\], ]+\s*=|\bfunction\b\s*\*?\s*\w*\s*\(|=>\s*[\w({[]|\bconsole\.\w+\(|\bdocument\.\w|===/.test(text) && !/^\s*\w+\s*::/m.test(text)) return 'js';
+  return null;
+}
 const HL = (() => {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const span = (cls, s) => (cls ? `<span class="hl-${cls}">${esc(s)}</span>` : esc(s));
@@ -2528,6 +2596,12 @@ const HL = (() => {
   const HS_KW = words('module import qualified as hiding where let in case of if then else do data type newtype class instance deriving infixl infixr infix forall');
   const SQL_KW = words('SELECT FROM WHERE AND OR NOT NULL IS IN LIKE BETWEEN AS ON JOIN INNER LEFT RIGHT OUTER CROSS NATURAL USING GROUP BY ORDER HAVING LIMIT OFFSET DISTINCT ALL UNION EXCEPT INTERSECT INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE VIEW INDEX DROP ALTER ADD COLUMN PRIMARY FOREIGN KEY REFERENCES UNIQUE DEFAULT CHECK CONSTRAINT BEGIN COMMIT ROLLBACK TRANSACTION PRAGMA ASC DESC CASE WHEN THEN ELSE END EXISTS IF CASCADE');
   const SQL_TY = words('INTEGER INT TEXT REAL BLOB NUMERIC VARCHAR CHAR BOOLEAN DATE DATETIME FLOAT DOUBLE');
+  const PY_KW = words('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case');
+  const PY_TY = words('int float str bool list dict set tuple bytes object complex frozenset self cls range type');
+  const JS_KW = words('async await break case catch class const continue debugger default delete do else export extends false finally for from function get if import in instanceof let new null of return set static super switch this throw true try typeof undefined var void while with yield interface enum implements readonly');
+  const JS_TY = words('string number boolean any unknown never Array Object String Number Boolean Map Set Promise Date Math JSON Error');
+  const JV_KW = words('abstract assert break case catch class const continue default do else enum extends false final finally for foreach goto if implements import in instanceof interface internal is namespace native new null out override package private protected public readonly record ref return sealed static super switch synchronized this throw throws transient true try using var virtual volatile while yield get set async await');
+  const JV_TY = words('int char short long float double void boolean bool byte string decimal object');
   const OPCH = '-!#$%&*+./<=>?@\\\\^|~:';
   const RE = {
     c: new RegExp([
@@ -2554,6 +2628,27 @@ const HL = (() => {
       String.raw`(?<str>'(?:[^'\n]|'')*'?|"[^"\n]*"?)`,
       String.raw`(?<num>(?<![\w.])\d+(?:\.\d+)?(?![\w.]))`,
       String.raw`(?<id>\.?[A-Za-z_]\w*)`,
+    ].join('|'), 'gm'),
+    py: new RegExp([
+      String.raw`(?<com>#[^\n]*)`,
+      String.raw`(?<str>(?<!\w)(?:[rRbBfFuU]{1,2})?(?:"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?))`,
+      String.raw`(?<pre>^[ \t]*@[\w.]+)`,
+      String.raw`(?<num>(?<![\w.])(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*\.?\d*(?:[eE][+-]?\d+)?|\.\d+)j?)`,
+      String.raw`(?<id>[A-Za-z_]\w*)`,
+    ].join('|'), 'gm'),
+    js: new RegExp([
+      String.raw`(?<com>\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))`,
+      String.raw`(?<str>"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|\x60(?:[^\x60\\]|\\[\s\S])*\x60?)`,
+      String.raw`(?<num>(?<![\w.$])(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*\.?\d*(?:[eE][+-]?\d+)?|\.\d+)n?)`,
+      String.raw`(?<id>[A-Za-z_$][\w$]*)`,
+      String.raw`(?<op>=>)`,
+    ].join('|'), 'gm'),
+    java: new RegExp([
+      String.raw`(?<com>\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))`,
+      String.raw`(?<pre>@[A-Za-z]\w*|^[ \t]*#[^\n]*)`,
+      String.raw`(?<str>"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)`,
+      String.raw`(?<num>(?<![\w.])(?:0[xXbB][\da-fA-F_]+|\d[\d_]*\.?\d*(?:[eE][+-]?\d+)?|\.\d+)[fFdDlLmM]?)`,
+      String.raw`(?<id>[A-Za-z_]\w*)`,
     ].join('|'), 'gm'),
     hs: new RegExp([
       String.raw`(?<com>(?<![${OPCH}])--+(?![${OPCH}])[^\n]*|\{-[\s\S]*?(?:-\}|$))`,
@@ -2583,6 +2678,13 @@ const HL = (() => {
       if (id === u && SQL_KW.has(u)) return 'k';                                      // keywords as written in capitals only
       if (id === u && SQL_TY.has(u)) return 't';
       return /^\s*\(/.test(text.slice(end)) && /^(?:COUNT|SUM|AVG|MIN|MAX|LOWER|UPPER|LENGTH|COALESCE|ROUND)$/i.test(id) ? 'f' : '';
+    }
+    if (lang === 'py' || lang === 'js' || lang === 'java') {
+      const [kw, ty] = { py: [PY_KW, PY_TY], js: [JS_KW, JS_TY], java: [JV_KW, JV_TY] }[lang], dot = /\.\s*$/.test(before), call = /^\s*\(/.test(text.slice(end));
+      if (!dot && kw.has(id)) return 'k';
+      if (!dot && ty.has(id)) return 't';
+      if (/^[A-Z]\w*[a-z]/.test(id) && !dot) return 't';                               // a class, by its capital
+      return call ? 'f' : '';
     }
     if (HS_KW.has(id)) return 'k';
     if (/^[A-Z]/.test(id)) return 't';
@@ -2648,11 +2750,13 @@ const HL = (() => {
   const toolLine = (l) => /^[ \t]*(?:\$[ \t]+)?(?:gcc|clang|cc|ghc|ghci|cabal|stack|make|valgrind|gdb|lldb|\.{1,2}\/[\w.-]+)(?=\s|$)/.test(l);
   const plainLines = (text) => text.split('\n').every((l) => !l.trim() || isMessage(l));
   return function hl(text, lang) {
+    if (lang === 'mix') lang = guessWide(text) || 'auto';
     if (lang === 'auto') lang = guessLang(text);
+    if ((lang === 'py' || lang === 'js' || lang === 'java') && text.split('\n').every((l) => !l.trim() || /^[ \t]*(?:\$[ \t]+)?(?:python3?|pip3?|node|npm|npx|javac?|dotnet)\s+[\w./-]/.test(l) && !/[=(;]/.test(l))) lang = 'sh';   // how to run it
     if (lang === 'hs' && /^[ \t]*ghci>/m.test(text)) return session(text, 'hs', /^([ \t]*)(ghci>|λ>|Prelude>)([ \t]?)(.*)$/);
     if (lang === 'sql' && /^[ \t]*sqlite>/m.test(text)) return session(text, 'sql', /^([ \t]*)(sqlite>|\.\.\.>)([ \t]?)(.*)$/);
     if ((lang === 'c' || lang === 'hs') && text.split('\n').some(toolLine) && text.split('\n').every((l) => !l.trim() || toolLine(l) || /^\s*#\s/.test(l))) lang = 'sh';
-    if ((lang === 'c' || lang === 'hs' || lang === 'sql') && plainLines(text)) return esc(text);   // an error message, not code
+    if (/^(c|hs|sql|py|js|java)$/.test(lang) && plainLines(text)) return esc(text);   // an error message, not code
     if (lang === 'sh') return shell(text);
     if (lang === 'make') return make(text);
     return RE[lang] ? lex(text, lang) : esc(text);
@@ -2737,6 +2841,8 @@ const MATHS_TEXT = /[√∫∑Σ∏π∞÷]|\bP\([^)]{1,30}\)|\d\s*[=+×]\s*\d|\
 const NOT_FRACTION = /\bBP\b|blood pressure|mm\s?Hg|systolic|diastolic|\bvision\b|visual acuity|time signature/i;
 function mathsy(c) {
   if (!c) return false;
+  const set = Fmt.of(c, 'm');   // chosen for its topic or tag: 'off' leaves everything but LaTeX as it was typed
+  if (set) return set === 'off' ? 'off' : true;
   if (MATHS_TOPIC.test(`${c.topic || ''} ${c.deck || ''}`)) return true;
   const t = `${c.q || ''} ${c.a || ''}`.replace(/<[^>]*>/g, ' ');
   return MATHS_TEXT.test(t) && !NOT_FRACTION.test(t);
@@ -2794,6 +2900,7 @@ function findPows(s) {
   return out;
 }
 function formatMath(root, maths) {
+  if (maths === 'off') return;
   const skip = (n) => n.parentElement.closest('code, pre, svg, .tex, .lim, .mnb, .nb, .frac, [data-in], [data-val]');
   const texts = () => { const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = []; while (tw.nextNode()) if (!skip(tw.currentNode)) r.push(tw.currentNode); return r; };
   // limits written as HTML: Σ<sub>i=1</sub><sup>n</sup>, lim<sub>n→∞</sub>
@@ -3874,6 +3981,7 @@ setInterval(() => { if (!cur && view().length && $('#sheet').hidden) render(true
 setInterval(() => { if (releaseAhead() && !practice) { render(!cur); setStatus(); } }, 60000);
 // with the whole deck on the phone, the new day's cards come from the copy (no Anki needed)
 setInterval(() => { if (mirrorOn() && fetchDay && fetchDay !== ankiDay() && !syncing && !practice) sync(true); }, 60000);
+Mirror.onMade((note, ex) => ExStore.put(note, ex));   // a card added offline now has its note in Anki
 Mirror.onChange(() => { mirrorCount().then(() => { setStatus(); if (!$('#sheet').hidden) mirrorMsg(); }); });
 
 function undo() {
@@ -5282,6 +5390,7 @@ function openSheet(msg, cls) {
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sFlip').checked = Reverse.on();
   $('#sSeason').checked = cfg.seasons !== false;
+  FmtUI.settings();
   $('#sAhead').value = String(aheadN() + 1);
   renderMirrorUI();
   $('#sAutoEx').value = cfg.autoEx; $('#sSkipRead').checked = cfg.exSkipRead;
@@ -5500,7 +5609,7 @@ async function switchSource(src, after) {
   if (src === cfg.source) return;
   if (!cfg.demo) {
     // answers still held back for undo go first, so none are left behind in the deck you're leaving
-    if (queue.length || tagQueue.length) await Promise.race([sync(false, true), new Promise((r) => setTimeout(r, 4000))]);
+    if (queue.length || tagQueue.length || ExStore.count()) await Promise.race([sync(false, true), new Promise((r) => setTimeout(r, 4000))]);
     await persist(); await IDB.set('ahead', ahead);
   }
   const mine = {}; for (const k of SRC_CFG) mine[k] = cfg[k];
@@ -5636,6 +5745,7 @@ async function loadSaved() {
   deck = ((await IDB.get('deck')) || []).filter((c) => c.deck !== 'Demo');   // drop demo cards older versions saved
   queue = (await IDB.get('queue')) || [];
   tagQueue = (await IDB.get('tags')) || [];
+  await ExStore.load();
   ahead = ((await IDB.get('ahead')) || []).filter((c) => c.deck !== 'Demo');
   bench = (await IDB.get('bench')) || [];
   mistakes = (await IDB.get('mistakes')) || { day: '', cards: {} };
@@ -5754,7 +5864,7 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('online', () => sync(!deck.length));
 // (with the whole deck on the phone, answers and changes wait in the copy instead of the queue)
-setInterval(() => { if ((queue.length || tagQueue.length || LS.get('refetchDue', false) || (mirrorWaiting && !online)) && document.visibilityState === 'visible' && Date.now() > retryAt) sync(false); }, 60000);
+setInterval(() => { if ((queue.length || tagQueue.length || ExStore.count() || LS.get('refetchDue', false) || (mirrorWaiting && !online)) && document.visibilityState === 'visible' && Date.now() > retryAt) sync(false); }, 60000);
 
 // Home-screen apps on iOS resume instead of reloading, so they can run an old version for days.
 // Check for an update whenever the app comes back, and reload into it as soon as it's installed.

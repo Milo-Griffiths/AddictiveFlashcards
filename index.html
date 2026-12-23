@@ -216,6 +216,12 @@
           <button type="button" role="radio" data-theme="lcd"><i class="sw"><b></b><em></em></i><span>LCD</span></button>
           <button type="button" role="radio" data-theme="cork"><i class="sw"><b></b><em></em></i><span>Cork</span></button>
         </div>
+        <label id="sFmtRow">Maths and code in
+          <select id="sFmtFor"></select>
+        </label>
+        <div id="sFmt" class="fmt2"></div>
+        <p id="sFmtNone" class="muted fine" hidden>Maths layout and code colours can be chosen for each topic, once your cards have some.</p>
+        <p id="sFmtSet" class="muted fine"></p>
         <label class="tog"><input id="sSeason" type="checkbox"> Slow changes</label>
         <small>Faint details gather round the edges of each theme over months of reviews.</small>
         <label class="tog"><input id="sWear" type="checkbox"> Wear and tear</label>
@@ -283,7 +289,7 @@
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="exCard" hidden></div>
     <div id="exBody"></div>
-    <button id="exBad" type="button"></button>
+    <div id="exAct"><button id="exEdit" type="button"><b>Edit it</b><small>Change it in your own words</small></button><button id="exBad" type="button"></button></div>
   </div>
 </div>
 
@@ -328,11 +334,20 @@
     <div class="head"><div><small id="edWhere"></small><h2>Edit card</h2></div><button id="edClose" class="icon" type="button" aria-label="Close without saving">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div id="edFields"></div>
-    <!-- New card only: which deck it goes in, its note type and tags -->
+    <!-- the card's explanation and tags (cardedit.js) -->
+    <div id="edEx" hidden></div>
+    <div id="edTagBox" class="edf" hidden>
+      <label class="edl" for="edTags">Tags</label>
+      <div id="edTagList" class="etags"></div>
+      <p id="edTagHint" class="muted">Tap a tag to choose how its maths and code are shown.</p>
+      <div id="edTagFmt" hidden></div>
+      <input id="edTags" class="fld" type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="Find or add a tag">
+      <div id="edTagSug" class="etags" role="group" aria-label="Tags to add"></div>
+    </div>
+    <!-- New card only: which deck it goes in and its note type -->
     <div id="edMeta" hidden>
       <label class="edf"><span class="edl">Deck</span><select id="edDeck" class="fld"></select></label>
       <label class="edf" id="edTypeRow"><span class="edl">Card type</span><select id="edType" class="fld"></select></label>
-      <label class="edf"><span class="edl">Tags</span><input id="edTags" class="fld" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Separate tags with spaces"></label>
     </div>
     <p id="edMsg" class="muted" hidden></p>
     <div class="edBtns" id="edRow">
@@ -426,7 +441,10 @@
 <script src="comeback.js"></script>
 <script src="touches.js"></script>
 <script src="season.js"></script>
+<script src="cardfmt.js"></script>
+<script src="exstore.js"></script>
 <script src="app.js"></script>
+<script src="cardedit.js"></script>
 <script src="map.js"></script>
 <script src="share.js"></script>
 <script src="answer.js"></script>

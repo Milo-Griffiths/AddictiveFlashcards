@@ -72,7 +72,7 @@ test('add and delete cards on the phone', { skip: !chromium && 'Playwright is no
     assert.equal(await page.isVisible('#edDel'), false, 'no bin on a new card');
     assert.equal(await page.inputValue('#edDeck'), 'Biology');
     assert.equal(await page.inputValue('#edType'), 'Basic (and reversed card)', "the card's own note type");
-    assert.equal(await page.inputValue('#edTags'), 'Topic::Cells', 'topic tags kept, leech left out');
+    assert.deepEqual(await page.$$eval('#edTagList .etag', (l) => l.map((x) => x.textContent)), ['Topic Cells×'], 'topic tags kept, leech left out');
     assert.deepEqual(await page.$$eval('#edFields .edf', (fs) => fs.map((f) => f.dataset.name)), ['Front', 'Back']);
   });
 
@@ -85,7 +85,7 @@ test('add and delete cards on the phone', { skip: !chromium && 'Playwright is no
     await page.keyboard.type('What is an ion?');
     await page.click('#edFields .edf[data-name=Back] .fld.rich');
     await page.keyboard.type('A charged atom');
-    await page.fill('#edTags', 'Topic::Atoms new');
+    await page.fill('#edTags', 'Topic::Atoms, new');
     await page.click('#edSave');
     await page.waitForFunction(() => $('#edit').hidden);
     const made = await page.evaluate(async () => {

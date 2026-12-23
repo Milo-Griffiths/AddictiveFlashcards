@@ -217,6 +217,8 @@ Numbered proof lines on a card (`1 Assume p`, `2 Assume ¬p`, `3 ⊥ by ¬ elimi
 
 ## Topics and practice mode
 
+- **Tags** are chips in the Edit card and New card sheets. × takes one off; typing finds the ones you already use or makes a **New topic** or **New tag**. A card has one topic, so a new one takes the old one's place. Spaces are saved as `_`, since Anki's tags can't hold them.
+- **Maths and code for each topic or tag:** tap a tag's name in that sheet, or Settings → Look → **Maths and code in**. *Maths layout* (stacked fractions, limits, powers) is Auto, On or Off, and *Code colours* is Automatic (from the topic's name, such as Python), None, a language, or *Mixed, work it out*. LaTeX is always drawn. Your choice applies to every card with that tag; a plain tag beats a lecture, and a lecture beats a topic.
 - **Topics** come from note tags of the form `Topic::Name` (e.g. `Topic::Biology`). Tap the **All topics ▾** button at the top to review one topic at a time (it then shows that topic's name). Notes without a topic tag still appear under *All topics*.
 - **Lectures:** notes can also carry a lecture tag, `Lecture::<Topic>::<NN>_<Title>` (e.g. `Lecture::C::11_Pointers`). In the **Review** tab, choosing a topic keeps the sheet open and lists its lectures that have cards today, so you can narrow to one (the button then reads e.g. *C · L11*). In **Practice**, picking exactly one topic shows its lectures as chips: pick any number, or none for the whole topic.
 - **Lecture map:** the **Map** tab next to Review and Practice shows a tile for every lecture, grouped by topic. A tile fills from the bottom as its cards are learned (out of their first learning steps), and gets darker the bigger the share of its cards you keep missing (Again on two or more days in the last 30). Tap a tile to study the whole lecture. The map is saved on the phone after each sync and counts answers still waiting to be sent, so it works with no connection.
@@ -260,6 +262,8 @@ The page has three tabs and always opens on **Now**.
 - **Records and goals:** all-time reviews, longest streak and best combo, each with the next goal to reach, and your best day. A small fanfare plays the first time you reach a new goal.
 
 ## Explanations (optional)
+
+**Write them in the app.** Flip a card, tap the pencil and fill in **Explanation** under its text (New card has the box too), or tap **Edit it** at the bottom of an explanation that's open. Emptying the box takes the explanation away. It shows at once, works with no connection, and is added to the file below at the next sync without touching anyone else's entries.
 
 Each card can have a short explanation that appears behind an **Explain** button after you flip it, and opens by itself after Hard or Again. Explanations live in **one JSON file in Anki's media folder**, so they sync through AnkiWeb with your collection, and you don't need to change any note type or field:
 
