@@ -17,8 +17,8 @@ const Apkg = (() => {
     return initSqlJs({ locateFile: (f) => 'vendor/' + f });
   })().catch((e) => { libs = null; throw e; }));
 
-  // only pictures (and JSON, for Flow Cards' explanations) are kept: sound and video can't play on a card here
-  const KEEP = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico|json)$/i;
+  // pictures, sounds and JSON (Flow Cards' explanations) are kept: video can't play on a card here
+  const KEEP = { test: (n) => /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico|json)$/i.test(n) || !!CardSound.typeOf(n) };
   const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', json: 'application/json' };
   const isZstd = (b) => b && b.length > 3 && b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd;
   const unz = (b) => (isZstd(b) ? fzstd.decompress(b) : b);
@@ -165,10 +165,15 @@ const Apkg = (() => {
     const media = {};
     if (want.size) {
       progress('Unpacking pictures…');
-      const files = fflate.unzipSync(buf, { filter: (f) => want.has(f.name) });
-      for (const [k, bytes] of Object.entries(files)) {
-        const name = names[k], ext = name.split('.').pop().toLowerCase();
-        media[name] = new Blob([unz(bytes)], { type: MIME[ext] || 'application/octet-stream' });
+      // a hundred at a time: a language deck can hold thousands of sounds, too much for a phone to unpack at once
+      const all = [...want];
+      for (let i = 0; i < all.length; i += 100) {
+        if (i) { progress(`Unpacking pictures and sounds… ${i.toLocaleString('en-GB')} of ${all.length.toLocaleString('en-GB')}`); await new Promise((r) => setTimeout(r)); }
+        const part = new Set(all.slice(i, i + 100)), files = fflate.unzipSync(buf, { filter: (f) => part.has(f.name) });
+        for (const [k, bytes] of Object.entries(files)) {
+          const name = names[k], ext = name.split('.').pop().toLowerCase();
+          media[name] = new Blob([unz(bytes)], { type: MIME[ext] || CardSound.typeOf(name) || 'application/octet-stream' });
+        }
       }
     }
     // Image Occlusion cards need Anki's own drawing code: leave them out rather than show the answer on the front

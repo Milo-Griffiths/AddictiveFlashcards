@@ -86,12 +86,22 @@ const Backup = (() => {
   }
 
   const stamp = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // A language deck can hold hundreds of megabytes of sound, more than a phone can pack into one file. Past this much, the
+  // sounds stay out, and importing the deck file again after a restore brings them back.
+  const MAX_SOUND = 60e6;
+  function trimSounds(data) {
+    const cols = [data.phone, data.mirror].filter(Boolean), isSound = ([n, b]) => b instanceof Blob && !!CardSound.typeOf(n);
+    const size = cols.reduce((s, c) => s + (c.media || []).filter(isSound).reduce((t, [, b]) => t + b.size, 0), 0);
+    if (size <= MAX_SOUND) return false;
+    for (const c of cols) c.media = (c.media || []).filter((m) => !isSound(m));
+    return true;
+  }
   // everything into one file: {format, version, at, source, ls, kv, phone, mirror}
   async function build() {
-    const at = Date.now(), data = await collect();
+    const at = Date.now(), data = await collect(), noSounds = trimSounds(data);
     const body = { format: FORMAT, version: VERSION, at, source: cfg.source, ls: data.ls, kv: await packAll(data.kv), phone: await packAll(data.phone), mirror: data.mirror ? await packAll(data.mirror) : null };
     const file = new File([JSON.stringify(body)], `Flow Cards backup ${stamp(new Date(at))}.json`, { type: 'application/json' });
-    return { file, ...describe(body) };
+    return { file, noSounds, ...describe(body) };
   }
   // what a backup holds, in words people care about
   function describe(b) {
@@ -210,7 +220,7 @@ $('#bkMake').onclick = async () => {
     if (!cfg.demo && typeof persist === 'function') await persist();   // what's on screen right now goes in too
     if (typeof saveAhead === 'function') saveAhead(true);
     bkFile = await Backup.build();
-    bkMsg(`Ready: ${bkWhat(bkFile)} (${fileSize(bkFile.file.size)}). Tap Save, then pick Save to Files and choose iCloud Drive.`, 'ok');
+    bkMsg(`Ready: ${bkWhat(bkFile)} (${fileSize(bkFile.file.size)}). Tap Save, then pick Save to Files and choose iCloud Drive.${bkFile.noSounds ? ' The cards’ sounds were too big to include: import the deck file again after restoring to get them back.' : ''}`, 'ok');
     haptic(2);
   } catch (e) { console.warn('backup failed', e); bkFile = null; bkMsg("Couldn't make a backup. " + ((e && e.message) || ''), 'err'); }
   finally { b.disabled = false; backupUI(); }

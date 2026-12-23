@@ -89,7 +89,7 @@ async function gatherStats() {
   const hard = [];
   if (worst.length) {
     for (const c of await anki('cardsInfo', { cards: worst.map(([id]) => id) }, 20000)) {
-      const div = document.createElement('div'); div.innerHTML = clean(c.question);
+      const div = document.createElement('div'); div.innerHTML = clean(Tex.plain(c.question));
       div.querySelectorAll('img, svg, pre').forEach((n) => n.replaceWith(' … '));
       hard.push({ id: c.cardId, n: misses.get(c.cardId)[0], text: div.textContent.replace(/\s+/g, ' ').trim().slice(0, 140), topic: (topicOf.get(c.cardId) || {}).t || null });
     }

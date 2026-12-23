@@ -393,7 +393,7 @@ const Interact = (() => {
   function plain(root) {
     if (!root) return root;
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    while (tw.nextNode()) { const n = tw.currentNode, t = plainStr(n.data); if (t !== n.data && !n.parentElement.closest('[contenteditable],textarea')) n.data = t; }
+    while (tw.nextNode()) { const n = tw.currentNode, t = plainStr(n.data); if (t !== n.data && !n.parentElement.closest('[contenteditable],textarea,.tex')) n.data = t; }
     return root;
   }
 

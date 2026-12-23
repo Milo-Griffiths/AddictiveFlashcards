@@ -232,7 +232,7 @@ const Mirror = (() => {
     const gone = [...have.keys()].filter((id) => !wanted.has(id));
     const cm = new Map();
     for (const part of chunks(ids, 2000)) for (const r of await legacy('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) cm.set(r.cardId, r.mod);
-    let todo = full ? ids.slice() : ids.filter((id) => { const c = have.get(id); return !c || c.amod !== cm.get(id) || !col.decks[c.did]; });
+    let todo = full ? ids.slice() : ids.filter((id) => { const c = have.get(id); return !c || c.amod !== cm.get(id) || !col.decks[c.did] || CardSound.marked({ question: c.q, answer: c.a }); });
     const nids = [...new Set([...have.values()].filter((c) => wanted.has(c.id)).map((c) => c.nid))], nm = new Map();
     for (const part of chunks(nids, 2000)) for (const r of await legacy('notesModTime', { notes: part }, 60000)) if (r && r.noteId) nm.set(r.noteId, r.mod);
     const noteChanged = new Set(nids.filter((n) => { const x = col.notes.get(n); return !x || x.amod !== nm.get(n); }));
@@ -273,6 +273,12 @@ const Mirror = (() => {
       }
       done += part.length; track('cards', done, todo.length);
     }));
+    // the file names of the cards' sounds, from their templates (cardsound.js)
+    await CardSound.resolve(rows, async (names) => {
+      const res = await multi(names.map((modelName) => ['modelTemplates', { modelName }]), 30000), out = {};
+      names.forEach((n, i) => { if (res[i].result) out[n] = Object.values(res[i].result); });
+      return out;
+    });
     // notes whose text or tags changed, though none of their cards did
     const moreNotes = [...noteChanged].filter((n) => !notes.has(n));
     for (const part of chunks(moreNotes, 200)) for (const n of await legacy('notesInfo', { notes: part }, 60000)) if (n && n.noteId) notes.set(n.noteId, n);
@@ -344,7 +350,8 @@ const Mirror = (() => {
     const col = await L.load(), db = await S.open();
     const have = new Set(await S.req(db.transaction('media').objectStore('media').getAllKeys()));
     const names = new Set(), re = /<img\b[^>]*?\bsrc=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
-    for (const c of col.cards.values()) for (const h of [c.q, c.a]) { let m; while ((m = re.exec(h || ''))) { const v = m[1] ?? m[2] ?? m[3]; if (!/^(https?:|data:)/i.test(v)) names.add(v); } }
+    for (const c of col.cards.values()) for (const h of [c.q, c.a]) { let m; while ((m = re.exec(h || ''))) { const v = m[1] ?? m[2] ?? m[3]; if (!/^(https?:|data:)/i.test(v)) names.add(v); }
+      for (const n of CardSound.names(h)) names.add(n); }
     const want = [...names].filter((n) => !have.has(n)).concat(extras ? EXTRAS : []);
     let done = 0;
     track('media', 0, want.length);

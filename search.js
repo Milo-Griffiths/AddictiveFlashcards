@@ -10,7 +10,7 @@ const Search = (() => {
   // text only, via an inert <template> so nothing in a card (an image's onerror, say) can run
   const plain = (h) => {
     const t = document.createElement('template');
-    t.innerHTML = clean(h || '').replace(/<br\s*\/?>|<\/(p|li|div|tr|pre)>/gi, ' ');
+    t.innerHTML = clean(Tex.plain(h || '')).replace(/<br\s*\/?>|<\/(p|li|div|tr|pre)>/gi, ' ');
     t.content.querySelectorAll('img, svg').forEach((n) => n.remove());
     return t.content.textContent.replace(/\s+/g, ' ').trim();
   };
