@@ -32,7 +32,7 @@ const Season = (() => {
   // specks scattered over a box
   const specks = (r, n, x, y, w, h, c, lo = .4, hi = 1.1, o = .5) => Array.from({ length: n }, () => dot(x + r() * w, y + r() * h, lo + r() * (hi - lo), c, o * (.4 + r() * .6))).join('');
 
-  /* Every theme: (g) => up to 12 marks, first to last. g = { w, h: the page under the header; r: random numbers;
+  /* Every theme: (g) => up to 12 marks, first to last ('' for none). g = { w, h: the page under the header; r: random numbers;
      L, R: the middle of each side strip; low: a line below the card and the card waiting under it } */
   const MARKS = {
     classic: ({ w, h, r, L, R, low }) => {   // far-off stars
@@ -41,16 +41,14 @@ const Season = (() => {
       return [...spots.map(([x, y, s]) => star(x + (r() - .5) * 7, h * y, s)),
         star(w * .3, low, .8), star(w * .72, low + 2, .9), star(w * .52, low - 1, .7), specks(r, 9, 8, low - 3, w - 16, 7, '#ffe6ae', .3, .6, .5)];
     },
-    paper: ({ w, h, r, L, R, low }) => {   // pencil tallies in the margin
-      const tally = (x, y, n) => at(x, y, Array.from({ length: Math.min(4, n) }, (_, i) => line(`M${f(-4 + r())} ${f(i * 3.2)} L${f(3.4 + r())} ${f(i * 3.2 + r() - .5)}`, '#4a4a52', .9, .38)).join('') + (n > 4 ? line('M-3.5 11.5 L3.5 -2', '#4a4a52', .9, .38) : ''));
-      return [tally(L, h * .2, 5), tally(L, h * .2 + 20, 5), tally(L, h * .2 + 40, 3), soft(w - 4, h * .78, 13, 40, '#4a4a52', .13),
-        tally(R, h * .34, 5), tally(R, h * .34 + 20, 5), specks(r, 5, 3, h * .7, 10, 60, '#1d2740', .5, 1, .4), tally(L, h * .56, 5), tally(L, h * .56 + 20, 4),
-        soft(w * .24, low + 2, 46, 7, '#4a4a52', .14), line(`M${f(w * .6)} ${low} q12 -3 24 0 t24 0 t20 -1`, '#4a4a52', .9, .28), tally(R, h * .62, 5)];
+    paper: ({ w, h, r, low }) => {   // pencil smudges and stray ink. '' keeps a place empty, so the rest still arrive when they did
+      return ['', '', '', soft(w - 4, h * .78, 13, 40, '#4a4a52', .13), '', '', specks(r, 5, 3, h * .7, 10, 60, '#1d2740', .5, 1, .4), '', '',
+        soft(w * .24, low + 2, 46, 7, '#4a4a52', .14), line(`M${f(w * .6)} ${low} q12 -3 24 0 t24 0 t20 -1`, '#4a4a52', .9, .28), ''];
     },
-    print: ({ w, h, r, L, R, low }) => {   // a printer's proof: crop marks, register crosses, colour patches, stray ink
+    print: ({ w, h, r, L, R, low }) => {   // a printer's proof: crop marks, a register cross, colour patches, stray ink
       const cross = (x, y) => at(x, y, `<circle r="3.2" fill="none" stroke="#111" stroke-width=".6" opacity=".4"/>` + line('M-5.5 0H5.5M0 -5.5V5.5', '#111', .6, .4));
       const patch = (x, y, c) => `<rect x="${f(x - 2.5)}" y="${f(y)}" width="5" height="5" fill="${c}" opacity=".38"/>`;
-      return [cross(L, h * .5), line(`M3 ${f(h - 7)}h7M7 ${f(h - 10)}v7`, '#111', .7, .4), patch(L, h * .7, '#0091c8'), patch(L, h * .7 + 7, '#d5207e'), patch(L, h * .7 + 14, '#e8c400'), patch(L, h * .7 + 21, '#111'),
+      return ['', line(`M3 ${f(h - 7)}h7M7 ${f(h - 10)}v7`, '#111', .7, .4), patch(L, h * .7, '#0091c8'), patch(L, h * .7 + 7, '#d5207e'), patch(L, h * .7 + 14, '#e8c400'), patch(L, h * .7 + 21, '#111'),
         line(`M${w - 10} ${f(h - 7)}h7M${w - 7} ${f(h - 10)}v7`, '#111', .7, .4), specks(r, 6, 2, h * .2, 11, 70, '#111', .4, .8, .4), cross(w * .5, low),
         specks(r, 8, w * .15, low - 2, w * .25, 6, '#e0301e', .4, .8, .4), at(L + 2, h * .4, text('PROOF', '#1118', 6.5), -90), specks(r, 6, 2, h * .82, 11, 60, '#111', .4, .8, .4)];
     },
