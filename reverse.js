@@ -113,6 +113,7 @@ const Reverse = (() => {
   // the card turned round: { q, a }, or null when it wouldn't work well that way
   function of(c) {
     if (!c || !c.q || !c.a) return null;
+    if (/\\[([]|\[\$|\[latex\]|class=["']?latex\b|data-snd=/i.test(c.q + c.a)) return null;   // a formula isn't words, and the word's own sound would give it away
     const t = termOf(c.q); if (!t) return null;
     const clue = clueOf(c.a, t); if (!clue) return null;
     const ask = t.form === 'short' ? "what's the abbreviation for this?" : t.form === 'does' ? (t.kind ? `which ${t.kind} does this?` : 'what would you write to do this?')

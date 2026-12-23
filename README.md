@@ -21,7 +21,7 @@ It reads your due cards from Anki desktop through the **AnkiConnect** add-on and
 
 **Echo cards.** A card you miss normally comes back in the same session through Anki's learning steps, and getting it right then is enough. If the steps won't bring it back before the session ends (a long step, or a deck with none), it's shown once more after your last card, marked *Echo*, so you finish on a right answer. Miss it again and it stays until you get it. An echo is only practice: it isn't sent to Anki or counted in your reviews, and the card still comes back when Anki says.
 
-On a computer you can use the keyboard: **Space** flips, **arrow keys** grade, **Z** or **Backspace** undoes, and **E** opens the explanation.
+On a computer you can use the keyboard: **Space** flips, **arrow keys** grade, **Z** or **Backspace** undoes, **E** opens the explanation, and **R** plays the card's sound again.
 
 As you drag, the card shows the grade and the next interval Anki would give it. A streak of correct answers builds a combo (×N) with bigger particle bursts. Every 5 in a row is a milestone with its own effect and sound, each grander than the last: ×5 a comet, ×10 fireworks, ×15 lightning, ×20 a supernova, ×25 a galaxy bigger than the screen (stars fall in from far off, the arms turn, and in most themes a second galaxy collides with it), ×30 an aurora, ×35 a wall of fire, ×40 a thunderstorm, ×45 a meteor storm, and ×50 the legendary rainbow finale (the card's border turns rainbow from then on). Past 50 the cycle starts again, stronger each lap. Losing a streak hurts in step with it: under 5 the combo just drops off the header. From 5 the number cracks in two, from 10 it shatters like glass, from 20 a black hole swallows it, from 35 it burns to ash, and at 50 or more the screen cracks, the colour drains away and the number glitches apart ("Legend fallen"). After a big loss, the explanation waits for the animation to finish before opening.
 
@@ -61,7 +61,7 @@ To add more decks, tap ⚙︎ → **Import another deck**. Importing a newer cop
 - Cards are scheduled on the phone with **FSRS**, the same scheduler Anki uses, with Anki's default settings. Answers work exactly as with Anki: Again and Hard bring a card back after its learning steps (1 and 10 minutes for new cards), and Good / Easy push it out by days or months. Settings → **New cards** and **Review cap** set the daily limits.
 - If the deck file came with scheduling information, cards carry on from where they were in Anki.
 - Everything works the same as with Anki on a computer: stats, practice, search, learn-by dates, suspending, reports and reminders. Reports and suspended cards are saved on the phone.
-- Pictures on cards are imported. Sound and video aren't (the app doesn't play them), and **Image Occlusion** cards are left out because they need Anki's own drawing code.
+- Pictures and sounds on cards are imported. Video isn't (the app doesn't play it), and **Image Occlusion** cards are left out because they need Anki's own drawing code.
 - Your progress stays on the phone and doesn't sync anywhere. Deleting the Home Screen app, or clearing Safari's website data, deletes it.
 - You can switch between **Anki on a computer** and **On this phone** in settings at any time. Each keeps its own cards, progress and stats.
 
@@ -155,7 +155,7 @@ Settings is a short list of groups. Each shows one line saying how it's set; tap
 | **Cards each day** | **New cards a day** and **Most reviews a day**: upper limits for the day. With Anki, its own daily limits from your deck options also apply; on the phone these are the limits. **Mix topics in new cards** deals new cards round-robin across topics. |
 | **Explanations** | **Show the explanation by itself** after Hard or Again (default), after Again only, or never. **Not if I already read it for that card** (on by default). The **"In words" reading speed** slider shows once one of your cards has a written reading. Each piece is timed by the syllables it takes to say, symbols and numbers included. |
 | **Look** | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
-| **Sound and vibration** | Sound (on iPhone it follows the silent switch), Vibration and how strong (needs Android, or iOS 18+), and **Celebrate streaks and comebacks** (the milestone effects, and a small one-time flourish when you get right a card you've missed 3 or more times, after 4 or more days away). |
+| **Sound and vibration** | Sound (on iPhone it follows the silent switch), **Play sounds on cards by themselves** (see [Maths, sounds and colours](#maths-sounds-and-colours-on-cards)), Vibration and how strong (needs Android, or iOS 18+), and **Celebrate streaks and comebacks** (the milestone effects, and a small one-time flourish when you get right a card you've missed 3 or more times, after 4 or more days away). |
 | **Daily goal and reminders** | Daily goal: finish today's cards (default), or a number of reviews. Reaching a number gets a small celebration, and reminders say how far off it you are. **Remind me at / And again at**: when the daily reminder comes (see below). |
 
 ## Daily reminders
@@ -201,6 +201,15 @@ At the next sync with Anki open, every answer goes back with its real time and t
 - **FSRS:** the phone keeps each card's exact memory state. Anki rebuilds it from the review history at the sync (a few thousandths off at most), and nothing in Anki is reset or asks for a full AnkiWeb sync.
 - **Editing a card** (the faint pencil on a flipped card) works without Anki too: the card shows the new text straight away and the change goes to Anki at the next sync. If the same note was also changed in Anki after your edit, Anki's change is kept.
 - Turning it off sends anything still waiting first, then removes the copy from the phone.
+
+## Maths, sounds and colours on cards
+
+Cards don't have to be written for Flow. These work on any deck:
+
+- **LaTeX:** `\( … \)` and `\[ … \]`, and the older `[$]…[/$]`, `[$$]…[/$$]` and `[latex]…[/latex]`, are drawn with [KaTeX](https://katex.org), chemistry (`\ce{H2O}`) included. It's kept on the phone, so it works offline. A long formula breaks after an = or +, or is made smaller to fit. Anything KaTeX can't read shows as it was written.
+- **Sounds:** each `[sound:…]` is a button on the card, and plays by itself when its side comes up (turn that off in Settings → Sound and vibration). They're downloaded with the cards, so they play offline. Text-to-speech tags and video aren't played.
+- **Colours:** black text or a white background pasted in from a web page gives way to the theme's own ink. A colour chosen on purpose stays, and is only made lighter or darker as far as it takes to read it.
+- **Fractions:** `n/2` or `1/2` typed as plain text is stacked on cards about maths. Elsewhere two plain numbers stay as typed (120/80, 24/7). A card counts as maths if its topic or deck says so, or its own words or symbols do.
 
 ## Proofs on cards
 

@@ -52,7 +52,7 @@ const IDB = (() => {
 
 const cfg = Object.assign(
   { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: false, demo: false, topic: '',
-    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, flip: true, aheadDays: 7, mirror: false, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
+    autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, flip: true, aheadDays: 7, mirror: false, cardAudio: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
   LS.get('cfg', {})
 );
 if (!(cfg.v >= 2)) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
@@ -345,7 +345,7 @@ function clean(html) {
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/\[sound:[^\]]*\]/g, '')
+    .replace(/\[sound:[^\]]*\]|\[anki:play:[^\]]*\]/g, '')
     .replace(/<audio[\s\S]*?<\/audio>/gi, '')
     .trim();
 }
@@ -882,11 +882,12 @@ async function cardsInfo(ids, track, reuse) {
       { action: 'cardsInfo', version: 6, params: { cards: part } },
       { action: 'notesInfo', version: 6, params: { query: 'cid:' + part.join(',') } },
     ] }, 30000);
-    const rows = unwrap(ci);
+    const rows = await CardSound.resolve(unwrap(ci));   // the file names of its sounds (cardsound.js)
     try { notes.push(...unwrap(ni)); } catch {}
     done += part.length; if (track) Load.at('cards', done, ids.length);
     return rows;
   }));
+  await CardSound.resolve(kept);   // (rows saved earlier today by a version that didn't)
   let info = res.flat();
   if (kept.length) { const byId = new Map([...kept, ...info].map((r) => [r.cardId, r])); info = order.map((id) => byId.get(id)).filter(Boolean); }
   if (track) Load.at('cards', ids.length, ids.length);
@@ -928,7 +929,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
     ...(byDecks() ? { topic: deckTopicOf(c.deckName), lec: deckLecOf(c.deckName, deckTopicOf(c.deckName)) } : { topic: topicOf[c.note] || null, lec: lecOf[c.note] || null }),
     ...(byDecks() ? { tagT: topicOf[c.note] || null, tagL: lecOf[c.note] || null } : {}),   // its tags' own, in case topics go back to coming from tags
     ex: (ex || {})[c.note] || null, bad: bad.has(c.note), reports: reps[c.note] || [],
-    q: clean(c.question), a: splitAnswer(c.question, c.answer),
+    q: clean(CardSound.html(c.question)), a: splitAnswer(CardSound.html(c.question), CardSound.html(c.answer)),
     next: (c.nextReviews || []).map((s) => s.replace(/[⁨⁩]/g, '')),
     ...extra(c),
   }));
@@ -1122,7 +1123,7 @@ async function sync(refetch = true, all = false, here = false) {
     console.warn('sync failed', e);
   } finally { syncing = false; Load.end(); await mirrorCount(); setStatus(); updateUndo(); }
   if (online) refreshExtras().catch((e) => console.warn('could not refresh explanations', e))
-    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(() => LecMap.save()).then(() => Recap.save());
+    .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(async () => CardSound.keep([deck, ahead, bench, practice ? practice.saved.deck : [], Object.values((await IDB.get('lcache')) || {}), Object.values((await IDB.get('pcache')) || {})])).then(() => LecMap.save()).then(() => Recap.save());
 }
 // the settings that decide today's cards, to tell whether they changed while a sync was running
 const settingsKey = () => JSON.stringify([cfg.newLimit, cfg.revLimit, cfg.deck, cfg.decks, cfg.topicsFrom, cfg.mixNew, cfg.learnBy, cfg.weakFirst, cfg.aheadDays]);
@@ -1410,6 +1411,11 @@ function questOf(c) {
   return lapses >= 6 ? 'boss' : lapses >= 3 ? 'elite' : missed || c.relearn ? 'rematch' : c.isNew ? 'fresh' : c.learn ? 'train'
     : ivl >= 120 && lapses <= 1 ? 'master' : ivl >= 21 && !lapses ? 'easy' : 'quest';
 }
+// one side of a card (or its explanation) as HTML: its maths, its colours and its sounds (cardtext.js, cardsound.js)
+function drawSide(el, html) {
+  el.innerHTML = Tex.html(CardSound.html(html));   // (cards saved before sounds were played still hold their marks)
+  Ink.fix(el); CardSound.setup(el); Tex.fill(el);
+}
 function makeCard(c, isNext) {
   const el = document.createElement('article');
   el.className = 'card' + (isNext ? ' next' : '');
@@ -1424,11 +1430,10 @@ function makeCard(c, isNext) {
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button><button class="sus" type="button" aria-label="Suspend this card in Anki" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg></button><button class="rep" type="button" aria-label="Report a problem with this card" hidden>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg></button></div><div class="tint"></div>`;
-  el.querySelector('.q').innerHTML = c.q;
-  el.querySelector('.a').innerHTML = c.a;
+  drawSide(el.querySelector('.q'), c.q); drawSide(el.querySelector('.a'), c.a);
   dashList(el.querySelector('.q')); dashList(el.querySelector('.a'));
   proofList(el.querySelector('.q')); proofList(el.querySelector('.a'));
-  formatCode(el.querySelector('.body'), langOf(c), true);
+  formatCode(el.querySelector('.body'), langOf(c), true, mathsy(c));
   glossCard(el.querySelector('.q'), el.querySelector('.a'), glOf(c));
   Interact.plain(el.querySelector('.body'));
   // (these two come first, so a long topic can't push them off a narrow card)
@@ -1464,7 +1469,7 @@ function hiddenBelow(body) {
   let low = -Infinity;
   const range = document.createRange(), walk = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) {
-    if (n.nodeType === 3 ? !n.data.trim() : !/^(img|svg|video|canvas|table|pre|hr)$/i.test(n.nodeName)) continue;
+    if (n.nodeType === 3 ? !n.data.trim() : !/^(img|svg|video|canvas|table|pre|hr|button)$/i.test(n.nodeName)) continue;
     range.selectNode(n);
     for (const r of range.getClientRects()) if (r.height) low = Math.max(low, r.bottom);
   }
@@ -1492,6 +1497,7 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
   for (const i of body.querySelectorAll('img.fitted')) i.classList.remove('fitted');
+  Tex.narrow(body);
   let fs = parseFloat(getComputedStyle(body).fontSize) || 24;   // start from the theme's own size, so every theme shrinks the same way
   // formulas kept whole are measured at the size the text ends up at: shrink first, then let any still too wide wrap
   const shrink = () => { while (body.scrollHeight > body.clientHeight + 2 && fs > 15) { fs -= 1.5; body.style.fontSize = fs + 'px'; } };
@@ -1519,7 +1525,7 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
 // line holding a stacked fraction or a sum's limits is made exactly two (or more) rules tall, the way you'd
 // write it by hand. Other themes keep their own backgrounds.
 const Ruled = (() => {
-  const STACKS = '.frac, .lim', bases = new Map();
+  const STACKS = '.frac, .lim, .tex', bases = new Map();
   if (document.fonts) document.fonts.addEventListener('loadingdone', () => bases.clear());
   const isBlock = (e) => !getComputedStyle(e).display.startsWith('inline');
   // where the baseline sits in a plain line of `el`'s text, from the top of the line
@@ -1692,7 +1698,7 @@ function render(force, arrive) {
   $('#done').hidden = !!cur || (Load.shown && !Load.quiet);
   $('#load').hidden = !!cur || !Load.shown || Load.quiet;
   heat();
-  if (!cur) { showCombo(); showDone(); updateBar(); setStatus(); return; }
+  if (!cur) { CardSound.stop(); showCombo(); showDone(); updateBar(); setStatus(); return; }
   const other = (c) => !same(c, cur), nextEasy = left > 1 ? easy.find(other) : null;   // one warm-up fewer once this card is done
   const nx = nextEasy || ready.find(other);
   warmed = new Set([easy.includes(cur) || warmed.has(cur) ? cur : null, nextEasy]);
@@ -1711,6 +1717,7 @@ function render(force, arrive) {
     curEl.querySelector('.body').scrollTop = scrolled;
   } else fit(curEl);
   $('#hint').hidden = LS.get('hinted', false);
+  if (cur !== prev) CardSound.shown(cur, nx);
   updateBar(); setStatus();
 }
 
@@ -1783,6 +1790,7 @@ function reveal() {
   const r = curEl.getBoundingClientRect();
   FX.ring(r.left + r.width / 2, r.top + r.height / 2, 26, 'rgba(255,255,255,.9)');
   haptic(1); SFX.reveal();
+  CardSound.side(cur, 'a');
 }
 
 function revealedUI(el, c) {
@@ -1960,18 +1968,18 @@ function openExplain(c, auto) {
   recap.hidden = !auto;
   if (auto) {
     recap.innerHTML = '<div class="rq"></div><div class="ra"></div>';
-    recap.firstChild.innerHTML = c.q; recap.lastChild.innerHTML = c.a;
+    drawSide(recap.firstChild, c.q); drawSide(recap.lastChild, c.a);
     dashList(recap.firstChild); dashList(recap.lastChild);
     proofList(recap.firstChild); proofList(recap.lastChild);
-    formatCode(recap, lang, true);
+    formatCode(recap, lang, true, mathsy(c));
     glossCard(recap.firstChild, recap.lastChild, glOf(c));
     wrapTables(recap);
   }
-  $('#exBody').innerHTML = c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>';
+  drawSide($('#exBody'), c.ex ? safeHtml(c.ex) : '<p class="muted">No explanation for this card yet.</p>');
   $('#ex h2').textContent = c.ex ? 'Explanation' : 'Card';
   $('#exBad').hidden = !c.ex;
   proofList($('#exBody'));
-  formatCode($('#exBody'), lang, false);
+  formatCode($('#exBody'), lang, false, mathsy(c));
   wrapTables($('#exBody'));
   Interact.setup($('#exBody'));   // step-through diagrams and switches
   Interact.plain($('#exBody')); Interact.plain(recap);
@@ -1980,6 +1988,7 @@ function openExplain(c, auto) {
   updateBadBtn();
   const wasOpen = !$('#ex').hidden;
   $('#ex').hidden = false; $('#exPanel').scrollTop = 0;
+  Tex.narrow($('#exPanel'));
   haptic(1); if (!wasOpen) SFX.open();
 }
 // Wide tables get their own sideways-scrolling box, so the sheet itself never scrolls left or right
@@ -2654,7 +2663,7 @@ function codeText(el) {
   c.querySelectorAll('br').forEach((b) => b.replaceWith('\n'));
   return c.textContent.replace(/ /g, ' ').replace(/\n$/, '');
 }
-function formatCode(root, lang, isCard) {
+function formatCode(root, lang, isCard, maths) {
   if (isCard) { // `like this` in plain card text → inline code
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];
     while (tw.nextNode()) if (/`[^`\n]+`/.test(tw.currentNode.data) && !tw.currentNode.parentElement.closest('code,pre')) hits.push(tw.currentNode);
@@ -2698,7 +2707,7 @@ function formatCode(root, lang, isCard) {
       n.replaceWith(...bits.flatMap((t, i) => (i ? [document.createElement('wbr'), t] : [t])));
     }
   }
-  formatMath(root);
+  formatMath(root, maths);
 }
 
 // Maths in card text, outside code. Cards write sums with Unicode limits (Σᵢ₌₁ⁿ i): those tiny letters come from a
@@ -2722,8 +2731,20 @@ const BRACKETED = /[^\s()]*\([^()]{1,20}\)(?:\([^()]{1,20}\)|[^\s(),;:!?])*/g;
 // or (n² + 3n + 2), the denominator forward over a number, letter or bracketed group. Prose with a slash (and/or,
 // I/O, truth table/behaviour), paths, dates and chains like 12/10/2026 are left alone.
 const FRAC_STOP = new Set([...' \u00a0\t\n,;:=+−-<>≤≥≠→⇒⇔↔∧∨∈∪∩≡±|[]{}"\'']);
+// whether numbers with a slash on this card are fractions: its topic or deck says maths, or its own words and signs do
+const MATHS_TOPIC = /math|statistic|calculus|algebra|probabilit|arithmetic|trigonometry|geometry\b/i;
+const MATHS_TEXT = /[√∫∑Σ∏π∞÷]|\bP\([^)]{1,30}\)|\d\s*[=+×]\s*\d|\b(?:fractions?|simplif\w+|probabilit\w+|numerator|denominator|integral|derivative|equation|quadratic)\b/i;
+const NOT_FRACTION = /\bBP\b|blood pressure|mm\s?Hg|systolic|diastolic|\bvision\b|visual acuity|time signature/i;
+function mathsy(c) {
+  if (!c) return false;
+  if (MATHS_TOPIC.test(`${c.topic || ''} ${c.deck || ''}`)) return true;
+  const t = `${c.q || ''} ${c.a || ''}`.replace(/<[^>]*>/g, ' ');
+  return MATHS_TEXT.test(t) && !NOT_FRACTION.test(t);
+}
 const FRAC_FN = /^(log|ln|sin|cos|tan|exp|max|min|mod|lim|gcd|lcm|deg|var)/i;
-function findFracs(s) {
+// `maths`: the card is about maths (mathsy below). On any other, two plain numbers or two labels aren't taken for a
+// fraction: a blood pressure of 120/80, open 24/7, 20/20 vision, a date, the S1/S2 heart sounds.
+function findFracs(s, maths = true) {
   const out = [];
   const close = (i) => { let d = 0; for (let k = i; k < s.length; k++) { if (s[k] === '(') d++; else if (s[k] === ')' && --d === 0) return k; } return -1; };
   const open = (i) => { let d = 0; for (let k = i; k >= 0; k--) { if (s[k] === ')') d++; else if (s[k] === '(' && --d === 0) return k; } return -1; };
@@ -2753,6 +2774,7 @@ function findFracs(s) {
     if (/^\d{4}$/.test(num) && /^\d+$/.test(den)) continue;                                   // 2026/27
     if (s[a - 1] === '[' && s[b] === ']' || s[b] === ':' || /%$/.test(num) && /%$/.test(den) || num === '0' && den === '1') continue;  // P[t/x], T1/T2: labels, 10%/5%, 0/1 bits
     if (/[:.]$/.test(num)) continue;
+    if (!maths && (/^[\d.]+$/.test(num) && /^[\d.]+[a-z]?$/i.test(den) || /^[A-Za-z]+[\d₀-₉]*[+−-]?$/.test(num) && /^[A-Za-z]+[\d₀-₉]*[+−-]?$/.test(den))) continue;
     if (s[a - 2] === '^' && /[({]/.test(s[a - 1])) continue;                                   // 2^(n/2): the whole power is raised, slash and all
     while (out.length && out[out.length - 1][0] >= a) out.pop();   // (5/12)/(7/12) is one fraction; the inner slashes stay inline
     out.push([a, ne, ds, b]);
@@ -2771,8 +2793,8 @@ function findPows(s) {
   }
   return out;
 }
-function formatMath(root) {
-  const skip = (n) => n.parentElement.closest('code, pre, svg, .lim, .mnb, .nb, .frac, [data-in], [data-val]');
+function formatMath(root, maths) {
+  const skip = (n) => n.parentElement.closest('code, pre, svg, .tex, .lim, .mnb, .nb, .frac, [data-in], [data-val]');
   const texts = () => { const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = []; while (tw.nextNode()) if (!skip(tw.currentNode)) r.push(tw.currentNode); return r; };
   // limits written as HTML: Σ<sub>i=1</sub><sup>n</sup>, lim<sub>n→∞</sub>
   for (const s of [...root.querySelectorAll('sub, sup')]) {
@@ -2814,7 +2836,7 @@ function formatMath(root) {
   };
   for (const n of texts()) {
     if (!n.data.includes('/') || n.parentElement.closest('sup, sub, a')) continue;
-    const fr = findFracs(n.data); if (!fr.length) continue;
+    const fr = findFracs(n.data, maths); if (!fr.length) continue;
     const out = []; let at = 0;
     for (const [a, ne, ds, b] of fr) {
       out.push(n.data.slice(at, a)); at = b;
@@ -2827,7 +2849,7 @@ function formatMath(root) {
   }
   // powers written with a caret (|B|^{|A|}, 2^(n−1)) as real superscripts; the caret and brackets stay, hidden
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), pts = [];
-  while (tw.nextNode()) if (tw.currentNode.data.includes('^') && !tw.currentNode.parentElement.closest('code, pre, svg, sup, sub, [data-in], [data-val]')) pts.push(tw.currentNode);
+  while (tw.nextNode()) if (tw.currentNode.data.includes('^') && !tw.currentNode.parentElement.closest('code, pre, svg, .tex, sup, sub, [data-in], [data-val]')) pts.push(tw.currentNode);
   for (const n of pts) {
     const ps = findPows(n.data); if (!ps.length) continue;
     const out = []; let at = 0;
@@ -3463,6 +3485,7 @@ function answer(ease, dir, px, py) {
   if (!cur || !curEl) return;
   lastAnswerAt = Date.now();
   if (!practice && rollStats()) { doneCount = 0; total = deck.length; showDone.shown = false; }   // the app stayed open past 4am
+  CardSound.stop();
   const card = cur, el = curEl;
   const st = practice ? practice.stats : stats;
   const h = { uid: ++uidSeq, card: { ...card }, orig: card, ease, dir, combo, doneCount, stats: { ...st }, reinserted: null, aheadOut: [], aheadIn: null, echoes: echoIds().slice(), warm: { ...warm } };
@@ -4027,6 +4050,7 @@ addEventListener('keydown', (e) => {
   if (!$('#sheet').hidden || !$('#topics').hidden) return;
   if (e.key === 'e' && cur && curEl && curEl.classList.contains('revealed')) return openExplain(cur);
   if (e.key === 'w' && cur && curEl) return Read.open(cur, curEl.classList.contains('revealed'));
+  if (e.key === 'r' && !e.metaKey && !e.ctrlKey) return CardSound.again();   // Anki's own shortcut
   if (e.key === 'z' || e.key === 'Backspace') { e.preventDefault(); return undo(); }
   if (e.key === '@' && cur && curEl && curEl.classList.contains('revealed')) return suspendCard();   // Anki's own shortcut
   if (!curEl) return;
@@ -5254,7 +5278,7 @@ $('#sTopicsFrom').onchange = (e) => { cfg.topicsFrom = e.target.value; saveCfg()
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sCardAudio').checked = cfg.cardAudio !== false; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sFlip').checked = Reverse.on();
   $('#sSeason').checked = cfg.seasons !== false;
@@ -5330,6 +5354,7 @@ $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
 $('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cfg.sound) SFX.pick(true); };
 $('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); $('#sHapRow').hidden = !cfg.haptics; haptic(1); SFX.pick(e.target.checked); };
+$('#sCardAudio').onchange = (e) => { cfg.cardAudio = e.target.checked; saveCfg(); if (!cfg.cardAudio) CardSound.stop(); SFX.pick(e.target.checked); };
 $('#sStreak').onchange = (e) => { cfg.streakFx = e.target.checked; saveCfg(); showCombo(); SFX.pick(e.target.checked); };
 $('#sHapLv').onchange = (e) => { cfg.hapLevel = e.target.value; saveCfg(); haptic(2); SFX.pick(); };
 // "In words" reading speed: a slider, 0.5× to 2× normal, with a sample formula that plays at that speed
@@ -5397,6 +5422,7 @@ function applyTheme(t) {
   if (bar && document.body) document.body.insertBefore(bar, document.body.firstChild);
   SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
+  if (document.body) Ink.redo();       // and colours written on the cards are checked against it
   if (document.body) rethemeImgs();   // card diagrams take the new theme's colours
   if (document.body) Season.draw();
   if (typeof refit === 'function') refit(0);   // each theme has its own type size, so size the card for it
@@ -5555,7 +5581,7 @@ $('#sFile').onchange = async (e) => {
 /* ---------- sharing a deck with a friend (share.js) ---------- */
 // Two taps: the first packs the deck chosen above (which can take a while with lots of pictures), the second
 // opens the share sheet, which iOS only allows straight from a tap. Changing the deck starts again.
-const SHARE_NOTE = 'Sends the cards, explanations and pictures as one file. Your progress stays here.';
+const SHARE_NOTE = 'Sends the cards, explanations, pictures and sounds as one file. Your progress stays here.';
 function shareMsg(t = SHARE_NOTE, cls = '') { const m = $('#shMsg'); m.textContent = t; m.className = 'muted fine' + (cls ? ' ' + cls : ''); }
 const shareDeck = () => ($('#sDeck').value === SEVERAL ? '' : $('#sDeck').value);   // several decks: all of them
 function shareUI() {

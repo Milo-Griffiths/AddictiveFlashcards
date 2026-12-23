@@ -23,7 +23,7 @@ const { PY, NEW, OLD, FAKETIME, DAY, START, harness, BUILD, ANSWER, STATE } = re
 const skip = !chromium || !PY || !NEW || !OLD || !FAKETIME ? 'needs Playwright, ANKI_PY, ANKI_CONNECT, ANKI_CONNECT_OLD and libfaketime' : false;
 
 const PAGE = `<!DOCTYPE html><meta charset="utf-8"><script>window.cfg = {};</script>
-<script src="/local.js"></script><script src="/sched.js"></script><script src="/mirror.js"></script>`;
+<script src="/cardsound.js"></script><script src="/local.js"></script><script src="/sched.js"></script><script src="/mirror.js"></script>`;
 function serve() {
   return new Promise((ok) => {
     const srv = http.createServer((req, res) => {

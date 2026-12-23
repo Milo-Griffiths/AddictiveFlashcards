@@ -287,7 +287,7 @@ function makeLocal(opt = {}) {
         if (fl === 'text') v = strip(v);
         else if (fl === 'cloze') v = ctx.cloze ? cloze(v, ctx.ord + 1, ctx.answer) : v;
         else if (fl === 'cloze-only') v = ctx.cloze ? cloze(v, ctx.ord + 1, ctx.answer, true) : v;
-        else if (fl === 'type' || fl === 'tts' || fl === 'tts-voices') v = '';
+        else if (fl === 'type' || fl === 'tts' || fl === 'tts-voices') v = fl === 'tts' && ctx.av ? '[anki:tts]' : '';   // (av: counting its sounds, cardsound.js)
         else if (fl === 'furigana' || fl === 'kana' || fl === 'kanji') v = furigana(v, fl);
         else if (fl === 'hint') v = isEmpty(v) ? '' : `<details><summary>Hint</summary>${v}</details>`;
       }
@@ -651,7 +651,7 @@ function makeLocal(opt = {}) {
     const decks = { ...col.decks }; for (const id of gone) delete decks[id];
     const used = new Set();
     const re = /<img\b[^>]*?\bsrc=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
-    for (const n of col.notes.values()) if (!nids.has(n.id)) for (const f of n.flds) { let m; while ((m = re.exec(f))) { const v = m[1] ?? m[2] ?? m[3]; used.add(v); try { used.add(decodeURIComponent(v)); } catch {} } }
+    for (const n of col.notes.values()) if (!nids.has(n.id)) for (const f of n.flds) { for (const s of CardSound.names(f)) used.add(s); let m; while ((m = re.exec(f))) { const v = m[1] ?? m[2] ?? m[3]; used.add(v); try { used.add(decodeURIComponent(v)); } catch {} } }
     const db = await open(), names = await req(db.transaction('media').objectStore('media').getAllKeys());
     const keepJson = Object.keys(decks).length > 0;
     await write((s) => {

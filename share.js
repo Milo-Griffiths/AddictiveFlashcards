@@ -56,6 +56,7 @@ const Share = (() => {
       say('Reading the cards…', i, ids.length);
       info.push(...await anki('cardsInfo', { cards: ids.slice(i, i + 100) }, 30000));
     }
+    await CardSound.resolve(info);
     const cards = info.filter((c) => c && c.cardId).sort((a, b) => a.note - b.note || a.ord - b.ord);
     const tags = {}, nids = [...new Set(cards.map((c) => c.note))];
     for (let i = 0; i < nids.length; i += 200) {
@@ -72,7 +73,13 @@ const Share = (() => {
       if (!want.has(name)) want.set(name, null);
       return `${pre}"${name.replace(/"/g, '&quot;')}"`;
     });
-    const rows = cards.map((c) => ({ c, front: fix(clean(c.question)), back: fix(clean(c.answer)) }));
+    // sounds stay as Anki writes them; the answer leaves out the question's, or Anki would play them twice
+    const snd = (html) => clean(html.replace(/\[sound:([^\]]*)\]/g, (_, n) => { for (const f of CardSound.names(`[sound:${n}]`)) if (!want.has(f)) want.set(f, null); return `\u0001${n}\u0002`; })).replace(/\u0001([^\u0002]*)\u0002/g, '[sound:$1]');
+    const rows = cards.map((c) => {
+      let a = c.answer || ''; const q = c.question || '', at = a.search(/<hr id=["']?answer/i);
+      if (at > 0) a = a.slice(0, at).replace(/\[sound:[^\]]*\]/g, '') + a.slice(at);
+      return { c, front: fix(snd(q)), back: fix(snd(a)) };
+    });
     const names = [...want.keys()];
     for (let i = 0; i < names.length; i += 20) {
       say('Packing the pictures…', i, names.length);

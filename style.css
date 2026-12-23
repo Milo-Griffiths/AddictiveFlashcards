@@ -1200,3 +1200,34 @@ html[data-theme=cork] .card.unpin::before { visibility: hidden; }
 #pTopics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #sMirMsg.err { color: var(--again); font-size: 12px; }
 #sMirRow { margin-top: 14px; }
+
+/* LaTeX (cardtext.js). A formula breaks after its = and + like any line; one that can't is made smaller (Tex.narrow) */
+.tex { text-transform: none; letter-spacing: normal; }
+.tex .katex { font-size: 1.1em; line-height: 1.2; white-space: normal; text-indent: 0; }
+.tex.wait { display: inline-block; min-width: 2em; min-height: 1em; }
+.texd { display: block; margin: .35em 0; }
+.texd .katex-display { margin: 0; }
+.texd .katex-display > .katex { white-space: normal; }
+.tex .katex-html > .katex-base { margin-top: 2px; margin-bottom: 2px; }
+
+/* a card's sounds (cardsound.js). Above the card's haptic switch (.hsw, z-index 6), so it can be tapped before the card is flipped */
+button.snd {
+  position: relative; z-index: 7; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 40px; height: 40px; margin: 2px 4px; padding: 0; border-radius: 50%; line-height: 0;
+  color: var(--accent); background: rgba(var(--accent-rgb),.1); border: 1px solid rgba(var(--accent-rgb),.4);
+}
+button.snd::after { content: ""; position: absolute; inset: -3px; }
+button.snd:active, button.snd.on { background: rgba(var(--accent-rgb),.24); }
+.sndonly button.snd { width: 68px; height: 68px; }
+.sndonly button.snd > svg { width: 32px; height: 32px; }
+.card.revealed .q.sndonly button.snd { width: 40px; height: 40px; }
+.card.revealed .q.sndonly button.snd > svg { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  button.snd.on .w1 { animation: sndw 1s infinite; } button.snd.on .w2 { animation: sndw 1s .2s infinite; }
+}
+@keyframes sndw { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.sndno { font-size: .62em; color: var(--dim); }
+
+/* the editor shows a field's own colours only as the theme can: pasted black would vanish on a dark sheet */
+#edit .fld.rich :is([style*="color"], font[color]) { color: inherit !important; }
+#edit .fld.rich [style*="background"] { background: none !important; }

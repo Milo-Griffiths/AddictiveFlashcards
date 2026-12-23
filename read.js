@@ -54,6 +54,7 @@ const Read = (() => {
       return l.length ? l : null;
     }
     if (!isMaths(c)) return null;
+    if (Tex.has(c.q + c.a)) return null;      // LaTeX says ∑ as \sum, so the symbols found would be only half of it
     const q = symbolsIn(c.q), a = revealed ? symbolsIn(c.a).filter((x) => !q.includes(x)) : [];
     const mean = new Map(SYM), line = (s, syms) => ({ s, auto: true, p: syms.map((x) => [x, `${x} means ${mean.get(x)}.`]) });
     const out = [];
