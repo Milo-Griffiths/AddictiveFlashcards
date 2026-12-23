@@ -100,15 +100,26 @@ html[data-theme=lcd].lcd-inv #mile { --mc: #9bb43a; --cc: #9bb43a; }   /* on an 
 html[data-theme=lcd] #mile.go, html[data-theme=lcd] #mile.go small { animation: lcdMile var(--ms, 1.3s) steps(1, end) both; }
 @keyframes lcdMile { 0% { opacity: 0; } 4% { opacity: 1; } 9% { opacity: 0; } 13%, 86% { opacity: 1; } 92% { opacity: 0; } 95% { opacity: 1; } 100% { opacity: 0; } }
 
-/* Cork: the words on a scrap of white paper, taped to the board */
+/* Cork: the words on a scrap of white paper, taped to the board. Paper is never see-through: it is slapped on
+   and drops off whole, with no fading, so the card's words can't show through it */
 html[data-theme=cork] #mile { --mc: #2a2418; --cc: #d2452f; }
 html[data-theme=cork] #mile::before { width: 250px; height: 116px; background: #fffaf0; border-radius: 2px; rotate: -2deg; box-shadow: 0 2px 2px rgba(0,0,0,.18), 0 10px 16px -8px rgba(50,25,0,.55); }
-html[data-theme=cork] #mile::after { content: ""; position: absolute; left: 50%; top: 50%; width: 76px; height: 22px; translate: -50% -76px; rotate: 3deg; z-index: -1; background: rgba(240,228,190,.78); box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+html[data-theme=cork] #mile::after { content: ""; position: absolute; left: 50%; top: 50%; width: 76px; height: 22px; translate: -50% -76px; rotate: 3deg; z-index: -1; background: #f0e4be; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
 html[data-theme=cork] #mile.t-legend::before { width: 280px; height: 130px; }
 html[data-theme=cork] #mile b { font-family: "Shantell Sans", sans-serif; font-weight: 700; letter-spacing: -.01em; }
 html[data-theme=cork] #mile small { font-family: "Shantell Sans", sans-serif; font-weight: 700; letter-spacing: .14em; }
 html[data-theme=cork] #mile:is(.t-lightning, .t-galaxy, .t-storm) { --cc: #2a5aa0; }
 html[data-theme=cork] #mile.t-aurora { --cc: #2f7a45; }
+html[data-theme=cork] #mile.go { animation: corkNote var(--ms, 1.3s) linear both; }
+@keyframes corkNote {
+  0% { opacity: 1; transform: scale(0) rotate(-14deg); animation-timing-function: cubic-bezier(.2,.8,.4,1); }
+  10% { transform: scale(1.08) rotate(2deg); animation-timing-function: ease-in-out; }
+  16%, 80% { transform: none; animation-timing-function: ease-in-out; }
+  84% { transform: rotate(5deg); animation-timing-function: cubic-bezier(.5,0,.9,.6); }
+  99.9% { opacity: 1; transform: translateY(90vh) rotate(16deg); }
+  100% { opacity: 0; transform: translateY(90vh) rotate(16deg); }
+}
+@keyframes corkStill { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
 
 /* the classic keyframes ease a blur in across the whole show (they give no filter between the start and the end);
    the themes' lettering stays sharp until the very end */
@@ -117,6 +128,10 @@ html[data-theme] #mile.t-aurora.go { animation-name: driftT; }
 @keyframes legendT { 0% { opacity: 0; transform: scale(.1) rotate(-20deg); filter: none; } 12% { opacity: 1; transform: scale(1.25) rotate(4deg); } 20% { transform: scale(1); } 50% { transform: scale(1.06); } 86% { opacity: 1; transform: scale(1); filter: none; } 100% { opacity: 0; transform: scale(1.4); filter: blur(6px); } }
 @keyframes driftT { 0% { opacity: 0; transform: translateY(24px); filter: blur(6px); } 25% { opacity: 1; transform: none; filter: none; } 80% { opacity: 1; filter: none; } 100% { opacity: 0; transform: translateY(-20px); filter: blur(4px); } }
 html[data-theme=lcd] #mile.t-legend.go, html[data-theme=lcd] #mile.t-aurora.go { animation-name: lcdMile; }
+html[data-theme=cork] #mile.t-legend.go, html[data-theme=cork] #mile.t-aurora.go { animation-name: corkNote; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme=cork] #mile.go[class] { animation: corkStill var(--ms, 1.3s) steps(1, end) both; }
+}
 html[data-theme=riso] #mile.t-legend::before { display: none; }   /* it sits on the printed starburst */
 
 /* The card's border as a streak builds (warm 5+, hot 10+, blaze 25+, legend 50+). The classic pink pulse and rainbow
