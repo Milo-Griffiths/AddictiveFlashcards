@@ -3695,7 +3695,7 @@ function reward(ease) {   // the burst itself is the theme's (answer.js)
 }
 function showTier(t, c) {
   const W = innerWidth, H = innerHeight, cx = W / 2, cy = H * 0.42, p = t.power;
-  const ms = { comet: 1300, fireworks: 1700, lightning: 1600, supernova: 2000, galaxy: 3000, aurora: 2300, inferno: 2300, storm: 2300, meteors: 2400, legend: 3200 }[t.kind];
+  const ms = { comet: document.documentElement.dataset.theme ? 1900 : 1300, fireworks: 1700, lightning: 1600, supernova: 2000, galaxy: 3000, aurora: 2300, inferno: 2300, storm: 2300, meteors: 2400, legend: 3200 }[t.kind];
   milestone(`×${c}`, t.name, t.kind, ms);
   SFX.tier(t.kind, p);
   haptic(t.rank >= 5 ? 3 : 2);
