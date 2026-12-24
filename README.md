@@ -71,6 +71,10 @@ Settings → **Your cards** → pick a deck under **Which deck** → **Share “
 
 Your friend saves the file, opens Flow, and taps ⚙︎ → **On this phone** → **Import a deck file**. It also imports into Anki itself. Each card is sent as it looks in Flow (its question and its answer), so it works whatever note type it came from. If you edit the deck and share it again, importing the new file updates the text of the cards your friend already has and keeps their progress.
 
+**By QR code, link or code:** once the deck is packed, tap **Make a QR code**. In Flow, your friend goes to Settings → **Your cards** → **Scan a QR code**, or types the 8-letter code shown under it. **Send link** sends a link instead. On an iPhone, a link (or a QR code scanned with the Camera app) opens in Safari, which can't add cards to the Home Screen app, so it shows the code to type there.
+
+A deck shared this way is stored on the reminder server (below) for 30 days, and anyone with the code can add it. **Stop sharing** deletes it straight away. Sharing the same deck again updates it under the same code. Decks over 24 MB can only go as a file. Anything in a received deck that could run as code (scripts, event handlers) is taken out before it's added.
+
 ---
 
 ## Setup
@@ -166,7 +170,7 @@ On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and op
 
 ### The reminder server (once, for whoever hosts Flow)
 
-A static site can't send notifications, so a small free server in `worker/` sends them. It runs on Cloudflare's free plan and keeps only each phone's push address, reminder times, time zone and whether today's goal is done. No card data.
+A static site can't send notifications, so a small free server in `worker/` sends them. It runs on Cloudflare's free plan and keeps only each phone's push address, reminder times, time zone and whether today's goal is done. The only cards on it are decks someone chose to share by QR code, for 30 days (`MAX_DECKS`, default 30, caps how many at once).
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Milo-Griffiths/AddictiveFlashcards/tree/main/worker)
 
@@ -453,11 +457,11 @@ Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_f
 
 ## Privacy
 
-There's no server, account or analytics (daily reminders, if you turn them on, come from a small server of your own on Cloudflare and carry no card data). The page is static files. Your cards and answers travel only between your browser and your own AnkiConnect, and they're cached in the browser's local storage on your device. Decks imported on the phone are read on the phone and never leave it.
+There's no server, account or analytics (daily reminders, if you turn them on, come from a small server of your own on Cloudflare and carry no card data, and a deck you share by QR code is kept there for 30 days). The page is static files. Your cards and answers travel only between your browser and your own AnkiConnect, and they're cached in the browser's local storage on your device. Decks imported on the phone are read on the phone and never leave it unless you share them.
 
 ## Files
 
-`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `worker/` (the reminder server), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `qrshare.js` (sharing by QR code), `worker/` (the reminder server, which also holds decks shared by QR code), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
 
 ## Tests
 

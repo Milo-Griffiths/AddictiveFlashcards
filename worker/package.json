@@ -1,14 +1,16 @@
 {
   "name": "addictiveflashcards",
   "private": true,
-  "description": "Sends Flow Cards' daily study reminders as Web Push notifications.",
+  "type": "module",
+  "description": "Sends Flow Cards' daily study reminders as Web Push notifications, and holds decks shared by QR code.",
   "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev --test-scheduled" },
   "devDependencies": { "wrangler": "^4.45.0" },
   "cloudflare": {
     "bindings": {
-      "SUBS": { "description": "Stores each phone's push subscription and reminder times." },
+      "SUBS": { "description": "Stores each phone's push subscription and reminder times, and decks shared by QR code for 30 days." },
       "ALLOWED_ORIGINS": { "description": "Where Flow is served from. Only these sites can sign phones up." },
-      "MAX_PHONES": { "description": "The most phones it will send to, to stay well inside the free plan." }
+      "MAX_PHONES": { "description": "The most phones it will send to, to stay well inside the free plan." },
+      "MAX_DECKS": { "description": "The most decks shared by QR code it will hold at once." }
     }
   }
 }

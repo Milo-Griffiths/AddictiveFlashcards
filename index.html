@@ -110,6 +110,16 @@
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <p id="sMsg"></p>
     <div id="sLd" class="ld sm" role="progressbar" aria-label="Loading cards from Anki" aria-valuemin="0" aria-valuemax="100" hidden><b></b></div>
+    <!-- a deck from a friend's QR code, link or code (qrshare.js) -->
+    <div id="sGot" class="srcbox grp" hidden>
+      <div><b id="gotName"></b><small id="gotAbout"></small></div>
+      <p id="gotCode" class="dcode" hidden></p>
+      <p id="gotHow" class="muted" hidden></p>
+      <button id="gotAdd" class="primary" type="button">Add this deck</button>
+      <button id="gotHere" class="ghost" type="button" hidden>Add it here in Safari instead</button>
+      <button id="gotFile" class="ghost" type="button" hidden>Save the file for Anki</button>
+      <button id="gotNo" class="link" type="button">Not now</button>
+    </div>
     <!-- Each group shows one line saying how it's set; tap it to change it. Every change saves at once. -->
     <div id="sGroups">
     <details class="grp" id="gCards" name="sgrp">
@@ -145,6 +155,12 @@
           </label>
           <p class="muted fine" id="sAheadMsg">Each sync downloads this far ahead, so you can keep going with Anki closed. Answers go to Anki at the next sync.</p>
         </div>
+        <div id="sGet" class="srcbox">
+          <label for="sCode">Add a friend's deck</label>
+          <div class="coderow"><input id="sCode" type="text" placeholder="Their code" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go"><button id="sCodeGo" class="ghost" type="button">Add</button></div>
+          <button id="sScan" class="ghost" type="button">Scan a QR code</button>
+          <p id="getMsg" class="muted fine" role="status" hidden></p>
+        </div>
         <label>Which deck
           <select id="sDeck"><option value="">All decks</option></select>
         </label>
@@ -160,6 +176,13 @@
         <div id="sShareBox" class="srcbox" hidden>
           <button id="sShare" class="ghost" type="button">Share this deck</button>
           <p id="shMsg" class="muted fine">Sends the cards, explanations, pictures and sounds as one file. Your progress stays here.</p>
+          <button id="sQr" class="primary" type="button" hidden>Make a QR code</button>
+          <div id="qrBox" hidden>
+            <div id="qrPic"></div>
+            <p id="qrCode" class="dcode"></p>
+            <div class="two"><button id="qrSend" class="ghost" type="button">Send link</button><button id="qrStop" class="ghost" type="button">Stop sharing</button></div>
+          </div>
+          <p id="qrMsg" class="muted fine" role="status" hidden></p>
         </div>
         <label class="tog" id="sWebRow"><input id="sWeb" type="checkbox"> Back up to AnkiWeb after studying</label>
       </div>
@@ -428,6 +451,12 @@
   </div>
 </div>
 
+<div id="scan" hidden role="dialog" aria-label="Scan a QR code">
+  <video id="scanVid" playsinline muted></video><i></i>
+  <p id="scanMsg" role="status"></p>
+  <button id="scanNo" type="button">Cancel</button>
+</div>
+
 <label id="hap" aria-hidden="true"><input type="checkbox" switch></label>
 <script src="interact.js"></script>
 <script src="local.js"></script>
@@ -457,5 +486,6 @@
 <script src="remind-text.js"></script>
 <script src="remind.js"></script>
 <script src="backup.js"></script>
+<script src="qrshare.js"></script>
 </body>
 </html>

@@ -270,6 +270,28 @@ ol.pf .pfn { display: inline-block; width: var(--pad); margin-left: calc(-1 * va
 #sShareBox { gap: 8px; }
 #shMsg.ok { color: var(--good); }
 #shMsg.err { color: var(--again); }
+/* sharing by QR code, and a friend's deck (qrshare.js) */
+#qrBox { display: grid; gap: 10px; }
+#qrPic { justify-self: center; width: min(100%, 260px); border-radius: 12px; overflow: hidden; background: #fff; }
+#qrPic svg { display: block; width: 100%; height: auto; }
+.dcode { margin: 0; text-align: center; font: 700 24px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .08em; color: var(--text); -webkit-user-select: all; user-select: all; }
+#qrMsg.ok { color: var(--good); }
+#qrMsg.err { color: var(--again); }
+#qrBox .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#qrBox .two .ghost { padding-left: 6px; padding-right: 6px; font-size: 14px; }
+#qrStop.sure { color: var(--again); border-color: var(--again); }
+#sQr:disabled, #sShare:disabled, #gotAdd:disabled, #gotFile:disabled { opacity: .55; }
+#sGet { gap: 8px; }
+.coderow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+#sGot { padding: 14px; gap: 10px; border-color: rgba(var(--accent-rgb), .55); }
+#sGot > div { display: grid; gap: 2px; }
+#sGot b { font-size: 17px; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+#sheet #sGot small { font-size: 13px; color: var(--dim); opacity: 1; }
+#scan { position: fixed; inset: 0; z-index: 60; background: #000; color: #fff; }
+#scanVid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#scan > i { position: absolute; left: 50%; top: 45%; width: min(66vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid #fff; border-radius: 20px; box-shadow: 0 0 0 200vmax rgba(0,0,0,.45); }
+#scanMsg { position: absolute; left: 20px; right: 20px; top: calc(45% + min(33vw, 150px) + 18px); margin: 0; text-align: center; font-size: 16px; }
+#scanNo { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 24px); transform: translateX(-50%); min-height: 48px; padding: 0 28px; border-radius: 99px; background: #fff; color: #111; font-size: 16px; font-weight: 600; }
 #sDecks .pnone { font-size: 14px; }
 .pdeck { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 10px 10px 14px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--field); }

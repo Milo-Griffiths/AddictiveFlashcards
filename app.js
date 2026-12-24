@@ -5659,14 +5659,18 @@ $('#sDecks').onclick = async (e) => {
   }
 };
 $('#sImport').onclick = () => $('#sFile').click();
-$('#sFile').onchange = async (e) => {
+$('#sFile').onchange = (e) => {
   const file = e.target.files && e.target.files[0]; e.target.value = '';
-  if (!file) return;
+  if (file) importDeck(file);
+};
+// Adds a deck file to the phone. `check` goes over what's in it first (decks from a link: qrshare.js). True if it worked.
+async function importDeck(file, check) {
   const m = $('#sMsg'), btn = $('#sImport');
   btn.disabled = true; m.className = '';
   const say = (t) => { m.textContent = t; };
   try {
     const parsed = await Apkg.read(file, say);
+    if (check) await check(parsed);
     say(`Saving ${parsed.cards.length.toLocaleString('en-GB')} cards…`);
     const r = await Local.merge(parsed);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser to keep it
@@ -5675,18 +5679,20 @@ $('#sFile').onchange = async (e) => {
       + (r.keptCards ? `${r.addedCards ? ', and' : ','} updated ${r.keptCards.toLocaleString('en-GB')} you already had` : '') + ` from ${name}.`
       + (parsed.skipped ? ` ${parsed.skipped} image occlusion note${parsed.skipped === 1 ? ' was' : 's were'} left out (they only work in Anki).` : '');
     haptic(2); SFX.pick(true);
-    if (!onPhone()) return switchSource('phone', { toast: msg });
+    if (!onPhone()) { await switchSource('phone', { toast: msg }); return true; }
     if (cfg.demo) await exitDemo(true);
     m.className = 'ok'; m.textContent = msg;
     await drawPhoneDecks();
     const names = await anki('deckNames').catch(() => []); LS.set('decks', names); fillDecks(names);
     await sync(true, true);
+    return true;
   } catch (err) {
     console.warn('import failed', err);
     m.className = 'err'; m.textContent = (err && err.message) || "Couldn't import that file.";
     haptic(2);
+    return false;
   } finally { btn.disabled = false; }
-};
+}
 /* ---------- sharing a deck with a friend (share.js) ---------- */
 // Two taps: the first packs the deck chosen above (which can take a while with lots of pictures), the second
 // opens the share sheet, which iOS only allows straight from a tap. Changing the deck starts again.
@@ -5700,6 +5706,7 @@ function shareUI() {
   if (shared && shared.deck !== d) { shared = null; shareMsg(); }
   b.className = shared ? 'primary' : 'ghost';
   b.textContent = shared ? `Send “${shared.file.name}”` : d ? `Share “${d.split('::').pop()}”` : 'Share all decks';
+  if (typeof QrShare !== 'undefined') QrShare.draw(d);
 }
 $('#sDeck').addEventListener('change', shareUI);
 const fileSize = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`);
@@ -5716,11 +5723,11 @@ $('#sShare').onclick = async () => {
   b.disabled = true; b.textContent = 'Packing…'; haptic(1); SFX.pick(true);
   try {
     const r = await Share.build(d, (t, i, of) => shareMsg(of ? `${t} ${n(i)} of ${n(of)}` : t));
-    shared = { deck: d, file: r.file };
+    shared = { deck: d, file: r.file, cards: r.cards };
     const bits = [`${n(r.cards)} card${r.cards === 1 ? '' : 's'}`];
     if (r.explained) bits.push(`${n(r.explained)} explanation${r.explained === 1 ? '' : 's'}`);
     if (r.pictures) bits.push(`${n(r.pictures)} picture${r.pictures === 1 ? '' : 's'}`);
-    shareMsg(`Ready: ${bits.join(', ')} (${fileSize(r.file.size)}).${r.missing ? ` ${r.missing} picture${r.missing === 1 ? " couldn't" : "s couldn't"} be found.` : ''} Tap Send, then pick AirDrop, Messages, WhatsApp or anything else.`, 'ok');
+    shareMsg(`Ready: ${bits.join(', ')} (${fileSize(r.file.size)}).${r.missing ? ` ${r.missing} picture${r.missing === 1 ? " couldn't" : "s couldn't"} be found.` : ''} Send the file with AirDrop, Messages or anything else, or make a QR code: that puts a copy online for 30 days for anyone with the code.`, 'ok');
     haptic(2);
   } catch (e) {
     console.warn('pack failed', e);

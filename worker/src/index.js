@@ -1,8 +1,10 @@
 /* Flow Cards reminder server. Phones sign themselves up from Flow's settings; once an hour it sends a push
    to each phone whose reminder time it is, unless that phone already said today's goal is done. The push
    carries no card data: the phone writes the words itself from its own cards.
-   KV keys: `vapid` (this server's push key pair, made on first use) and `p:<id>` per phone. */
+   It also holds decks shared by QR code for a while (decks.js).
+   KV keys: `vapid` (this server's push key pair, made on first use), `p:<id>` per phone and `d:<code>` per shared deck. */
 import { makeVapid, sendPush } from './push.js';
+import { decks } from './decks.js';
 
 const SUBJECT = 'https://github.com/Milo-Griffiths/AddictiveFlashcards';
 const json = (body, status, cors) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...cors } });
@@ -35,6 +37,9 @@ export default {
     const path = new URL(req.url).pathname;
     if (req.method === 'GET' && path === '/') return new Response('Flow Cards reminder server is running.\n');
     if (!ok) return json({ error: 'This site is not allowed to use this reminder server.' }, 403, cors);
+
+    const deck = await decks(req, env, (body, status) => json(body, status, cors), cors);
+    if (deck) return deck;
 
     if (req.method === 'GET' && path === '/key') return json({ key: (await vapid(env)).pub }, 200, cors);
     if (req.method !== 'POST') return json({ error: 'Not found' }, 404, cors);
