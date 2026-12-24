@@ -10,6 +10,8 @@
   "vars": {
     // the sites allowed to sign phones up (where Flow is served), comma-separated
     "ALLOWED_ORIGINS": "https://milo-griffiths.github.io",
-    "MAX_PHONES": "20"
+    "MAX_PHONES": "20",
+    // the most decks shared by QR code at once: 30 of up to 24 MB stay inside the free plan's 1 GB
+    "MAX_DECKS": "30"
   }
 }
