@@ -234,6 +234,7 @@ ol.pf .pfn { display: inline-block; width: var(--pad); margin-left: calc(-1 * va
 #sheet .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 #sheet .tog { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--text); }
 #sheet .tog input { width: 20px; height: 20px; accent-color: var(--accent); }
+#sheet .inline { display: contents; }   /* only there to hide its rows together */
 #sMsg { margin: 0; font-size: 13px; color: var(--dim); min-height: 1.2em; }
 #sMsg.err { color: var(--again); }
 #sMsg.ok { color: var(--good); }

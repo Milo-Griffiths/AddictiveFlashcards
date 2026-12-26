@@ -51,7 +51,7 @@ const IDB = (() => {
 })();
 
 const cfg = Object.assign(
-  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, haptics: true, streakFx: true, wear: false, demo: false, topic: '',
+  { url: '', key: '', deck: '', newLimit: 20, revLimit: 300, ankiweb: true, sound: true, wide: false, haptics: true, streakFx: true, wear: false, demo: false, topic: '',
     autoEx: 'hard', exSkipRead: true, readSpeed: 1, pTopics: [], pSize: 50, pNew: false, pMode: 'random', mixNew: true, flip: true, aheadDays: 7, mirror: false, cardAudio: true, learnBy: {}, weakFirst: false, lecture: '', pLectures: [], decks: null, topicsFrom: 'auto' },
   LS.get('cfg', {})
 );
@@ -4242,6 +4242,75 @@ const Hap = (() => {
 // clashing. Answers climb the scale one step per card in a row.
 const SFX = (() => {
   let ac, out, wet, ret;
+  /* Headphone sound (Settings → Sound and vibration, cfg.wide): the same notes, placed around your head instead of
+     only left to right, in a bigger and brighter room, with more low end. Each moment has a scene: `x`, where it
+     happens in degrees (0 ahead, 90 right, -90 left, 150 behind you), and `w`, how many degrees a voice's pan of 1
+     spreads to. On speakers none of this is used and the mix is exactly as it always was. */
+  let wide = false, ring = null, scene = { x: 0, w: 100 };
+  const SCENES = {
+    again: () => ({ x: -80, w: 60 }),   // the side you swipe it to, and well out: its notes are low, which are harder to place
+    good: (ease) => ({ x: ease === 4 ? 80 : 45, w: 60 }),                                   // the other side, further out for Easy
+    milestone: () => ({ x: 0, w: 400 }), tier: () => ({ x: 0, w: 400 }), lose: () => ({ x: 0, w: 320 }),   // all around
+    streak: () => ({ x: 0, w: 300 }), chart: () => ({ x: 0, w: 250 }), circle: () => ({ x: 0, w: 150 }),
+    pop: () => ({ x: Math.random() * 240 - 120, w: 100 }), zap: () => ({ x: Math.random() * 240 - 120, w: 100 }),   // each one somewhere else
+  };
+  const SPOTS = [-150, -115, -80, -45, 0, 45, 80, 115, 150];
+  const spotOf = (deg) => SPOTS.reduce((b, s) => (Math.abs(s - deg) < Math.abs(b - deg) ? s : b));
+  // What a sound at `deg` is like at each ear: it reaches the far one later, quieter and duller, the head being in
+  // the way (Brown and Duda's spherical head). From behind it's duller still. Worked out here rather than with a
+  // PannerNode, whose head recordings load late, so the first sounds after opening the app would be lost.
+  function headIR(a, deg) {
+    const sr = a.sampleRate, len = Math.ceil(sr * 0.006), buf = a.createBuffer(2, len, sr), rad = Math.PI / 180;
+    const R = 0.0875 / 343, beta = 2 / R, K = 2 * sr, back = Math.max(0, -Math.cos(deg * rad));
+    for (const ch of [0, 1]) {
+      const d = buf.getChannelData(ch), ear = ch ? 1 : -1;
+      let off = Math.abs(deg - ear * 100); if (off > 180) off = 360 - off;
+      const at = (0.001 + R * (1 + (off < 90 ? -Math.cos(off * rad) : (off - 90) * rad))) * sr;
+      const al = 1.05 + 0.95 * Math.cos(off * 1.2 * rad), lv = Math.pow(10, 0.15 * ear * Math.sin(deg * rad));   // ±3 dB
+      const b0 = (al * K + beta) / (K + beta), b1 = (beta - al * K) / (K + beta), a1 = (beta - K) / (K + beta);
+      let x1 = 0, y1 = 0, lp = 0;
+      for (let i = 0; i < len; i++) {
+        const u = i - at, x = Math.abs(u) >= 24 ? 0 : (u ? Math.sin(Math.PI * u) / (Math.PI * u) : 1) * (0.5 + 0.5 * Math.cos(Math.PI * u / 24));
+        const y = b0 * x + b1 * x1 - a1 * y1; x1 = x; y1 = y;
+        lp += (y - lp) * 0.5;
+        d[i] = lv * (y + (lp - y) * 0.7 * back);
+      }
+    }
+    // as loud, over both ears, as the same sound straight ahead
+    let pw = 0; const F = [400, 800, 1600, 3200];
+    for (const f of F) for (const ch of [0, 1]) {
+      const d = buf.getChannelData(ch); let re = 0, im = 0;
+      for (let i = 0; i < len; i++) { const w = 2 * Math.PI * f * i / sr; re += d[i] * Math.cos(w); im += d[i] * Math.sin(w); }
+      pw += re * re + im * im;
+    }
+    const k = Math.sqrt(2 * F.length / pw);
+    for (const ch of [0, 1]) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] *= k; }
+    return buf;
+  }
+  // the way in to a spot: straight to the mix for 0, else through that spot's head filter (made when first used)
+  function spot(a, deg) {
+    if (!deg) return out;
+    if (!ring[deg]) {
+      const g = a.createGain(), cv = a.createConvolver();
+      g.channelCount = 1; g.channelCountMode = 'explicit';
+      cv.normalize = false; cv.buffer = headIR(a, deg);
+      g.connect(cv).connect(out); ring[deg] = g;
+    }
+    return ring[deg];
+  }
+  // `pan` null (deep thumps, pads) stays in the middle; `fly` [from, to] crosses from one spot to the next as it sounds
+  function around(a, g, pan, fly, s, dur) {
+    const deg = (p) => Math.max(-150, Math.min(150, scene.x + p * scene.w));
+    if (!fly) { g.connect(pan == null ? out : spot(a, spotOf(deg(pan)))); return; }
+    const from = SPOTS.indexOf(spotOf(deg(fly[0]))), to = SPOTS.indexOf(spotOf(deg(fly[1]))), n = Math.abs(to - from), dir = Math.sign(to - from);
+    for (let j = 0; j <= n; j++) {
+      const v = a.createGain(), at = (i) => s + dur * i / Math.max(1, n);
+      v.gain.value = j ? 0 : 1; v.gain.setValueAtTime(j ? 0 : 1, s);
+      if (j) { v.gain.setValueAtTime(0, at(j - 1)); v.gain.linearRampToValueAtTime(1, at(j)); }
+      if (j < n) v.gain.linearRampToValueAtTime(0, at(j + 1));
+      g.connect(v).connect(spot(a, SPOTS[from + dir * j]));
+    }
+  }
   let kit = {};   // the theme's sound kit (KITS below)
   const PENTA = [0, 2, 4, 7, 9];
   const C = (k) => 261.63 * Math.pow(2, (k + (kit.key || 0)) / 12);   // semitones above middle C (moved into the theme's key)
@@ -4264,21 +4333,40 @@ const SFX = (() => {
     }
     return ir;
   }
+  // the headphone room: longer and brighter, with a gap before it answers and a few first echoes off the walls,
+  // different in each ear, which is what puts a sound outside your head
+  function hall(a, secs = 2.8) {
+    const sr = a.sampleRate, len = Math.floor(sr * secs), ir = a.createBuffer(2, len, sr), gap = 0.018 * sr;
+    const ECHO = [[[11, 0.5], [19, -0.36], [29, 0.27], [41, 0.18]], [[14, 0.46], [23, 0.34], [34, -0.25], [47, 0.17]]];   // ms, level
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch); let lp = 0;
+      for (let i = Math.ceil(gap); i < len; i++) {
+        const k = (i - gap) / (len - gap);
+        lp += ((Math.random() * 2 - 1) - lp) * (0.7 - 0.5 * k);
+        d[i] = lp * Math.pow(1 - k, 3) * Math.min(1, (i - gap) / (0.02 * sr));
+      }
+      for (const [ms, v] of ECHO[ch]) for (let i = 0; i < 24; i++) d[Math.round(ms / 1000 * sr) + i] += v * Math.exp(-i / 4);
+    }
+    return ir;
+  }
   function build() {
     try {
+      wide = !!cfg.wide; ring = {};
       ac = new (window.AudioContext || window.webkitAudioContext)();
       const comp = ac.createDynamicsCompressor();
       comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.2;
-      const top = ac.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = 10500; top.Q.value = 0.5;
+      const top = ac.createBiquadFilter(); top.type = 'lowpass'; top.frequency.value = wide ? 16000 : 10500; top.Q.value = 0.5;
       out = ac.createGain(); out.gain.value = 0.9;
-      out.connect(top).connect(comp).connect(ac.destination);
+      let mix = out;
+      if (wide) { const low = ac.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 140; low.gain.value = 3; mix = out.connect(low); }
+      mix.connect(top).connect(comp).connect(ac.destination);
       wet = ac.createGain(); wet.gain.value = 1;
       const rv = ac.createConvolver(); ret = ac.createGain();
-      rv.buffer = room(ac); ret.gain.value = kit.wet ?? 0.42;
+      rv.buffer = wide ? hall(ac) : room(ac); ret.gain.value = kit.wet ?? 0.42;
       wet.connect(rv).connect(ret).connect(out);
     } catch { ac = null; }
   }
-  function drop() { const a = ac; ac = null; out = null; wet = null; ret = null; if (a) a.close().catch(() => {}); }
+  function drop() { const a = ac; ac = null; out = null; wet = null; ret = null; ring = null; if (a) a.close().catch(() => {}); }
   function ctx() {
     if (!cfg.sound) return null;
     if (ac && (stale || ac.state === 'closed')) drop();
@@ -4299,10 +4387,11 @@ const SFX = (() => {
   for (const ev of ['touchend', 'click', 'keydown']) document.addEventListener(ev, () => { if (cfg.sound && (!ac || ac.state !== 'running' || stale)) ctx(); }, { capture: true, passive: true });
 
   // route a voice's gain node to the mix: optional stereo position and a send into the room
-  function route(a, g, pan, send) {
+  function route(a, g, pan, send, fly, s, dur) {
     let node = g;
-    if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = pan; g.connect(p); node = p; }
-    node.connect(out);
+    if (wide) around(a, g, pan, fly, s, dur);
+    else if (pan && a.createStereoPanner) { const p = a.createStereoPanner(); p.pan.value = pan; g.connect(p); node = p; }
+    if (!wide) node.connect(out);
     if (send && wet) { const sg = a.createGain(); sg.gain.value = send; node.connect(sg).connect(wet); }
   }
   // a pulse wave of the given duty cycle (0.125 / 0.25 / 0.5), the chiptune sound; cached per context
@@ -4350,18 +4439,18 @@ const SFX = (() => {
     const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter();
     fl.type = 'lowpass'; fl.frequency.setValueAtTime(cutoff * 0.5, s); fl.frequency.linearRampToValueAtTime(cutoff, s + attack); fl.Q.value = 0.6;
     g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
-    fl.connect(g); route(a, g, 0, send);
+    fl.connect(g); route(a, g, null, send);
     ks.forEach((k, j) => [-5, 5].forEach((cents, side) => {
       const o = a.createOscillator(), p = a.createStereoPanner ? a.createStereoPanner() : null;
       o.type = 'triangle'; o.frequency.value = C(k + lift); o.detune.value = cents;
-      if (p) { p.pan.value = (side ? 0.35 : -0.35) * (j % 2 ? 1 : 0.6); o.connect(p).connect(fl); } else o.connect(fl);
+      if (p) { p.pan.value = (side ? 0.35 : -0.35) * (j % 2 ? 1 : 0.6) * (wide ? 2.4 : 1); o.connect(p).connect(fl); } else o.connect(fl);
       o.start(s); o.stop(s + dur + 0.05);
     }));
   }
   // a round low thump that gives weight without a harsh hit
   function thumpC({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) {
-    tone(f * 2.2, { t, dur, vol, to: f * 0.6, attack: 0.003 });
-    noise({ t, dur: 0.05, vol: vol * 0.15, f: 1400 });
+    tone(f * 2.2, { t, dur, vol, to: f * 0.6, attack: 0.003, pan: null });
+    noise({ t, dur: 0.05, vol: vol * 0.15, f: 1400, pan: null });
   }
   // the voices everything plays on, swapped by the theme's kit
   const mallet = (f, o) => (kit.mallet || malletC)(f, o || {});
@@ -4369,9 +4458,11 @@ const SFX = (() => {
   const pad = (ks, o) => (kit.pad || padC)(ks, o || {});
   const thump = (o) => (kit.thump || thumpC)(o || {});
   // filtered noise: the "air" of a whoosh, a rumble, rain or embers. Kept quiet and filtered.
+  // On headphones `fly` moves it from one pan to another, and `all` puts it on every side at once.
   let nbuf = null;
-  function noise({ t = 0, dur = 0.4, vol = 0.05, type = 'lowpass', f = 1200, to = null, q = 0.7, attack = 0.01, send = 0, pan = 0 } = {}) {
+  function noise({ t = 0, dur = 0.4, vol = 0.05, type = 'lowpass', f = 1200, to = null, q = 0.7, attack = 0.01, send = 0, pan = 0, fly = null, all = false } = {}) {
     const a = ctx(); if (!a) return;
+    if (wide && all) { for (const p of [-0.36, -0.12, 0.12, 0.36]) noise({ t, dur, vol: vol * 0.55, type, f, to, q, attack, send, pan: p }); return; }
     vol *= kit.air ?? 1;
     if (!nbuf || nbuf.sampleRate !== a.sampleRate) {
       nbuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
@@ -4381,7 +4472,7 @@ const SFX = (() => {
     src.buffer = nbuf; src.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.value = f; fl.frequency.setValueAtTime(f, s);
     if (to) fl.frequency.exponentialRampToValueAtTime(to, s + dur);
     g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
-    src.connect(fl).connect(g); route(a, g, pan, send); src.start(s, Math.random()); src.stop(s + dur + 0.05);
+    src.connect(fl).connect(g); route(a, g, pan, send, fly, s, dur); src.start(s, Math.random()); src.stop(s + dur + 0.05);
   }
   const spread = (j, n) => n > 1 ? (j / (n - 1) - 0.5) * 0.6 : 0;   // an arpeggio drifts left to right
   // the shared celebration: a quick mallet run up a C major chord that lands on a ringing pad, with
@@ -4428,7 +4519,7 @@ const SFX = (() => {
     // suspending a card: a soft fall into a muffled thump, like a drawer closing
     suspend() { mallet(C(7), { dur: 0.25, vol: 0.1 }); mallet(C(0), { t: 0.08, dur: 0.35, vol: 0.1, bright: 0.4 }); thump({ t: 0.13, f: 40, vol: 0.14 }); },
     // sounds for the particle effects themselves (fireworks, lightning, meteors): quiet so they sit under the music
-    whoosh() { noise({ dur: 0.6, vol: 0.03, type: 'bandpass', f: 500, to: 2400, q: 1.2, attack: 0.35, send: 0.2 }); },
+    whoosh() { noise({ dur: 0.6, vol: 0.03, type: 'bandpass', f: 500, to: 2400, q: 1.2, attack: 0.35, send: 0.2, fly: [-1, 1] }); },
     pop() { thump({ f: 55, vol: 0.14, dur: 0.3 }); noise({ dur: 0.35, vol: 0.04, f: 1600, to: 200, send: 0.3 }); },
     zap(p = 1) { noise({ dur: 0.08, vol: 0.05, type: 'highpass', f: 3500 }); noise({ t: 0.04, dur: 0.9 + p * 0.3, vol: 0.07, f: 220, to: 60, attack: 0.05, send: 0.3 }); },
     thud() { thump({ f: 36, vol: 0.16 }); },
@@ -4464,7 +4555,7 @@ const SFX = (() => {
     tier(kind, p = 1) {
       const lift = Math.min(7, (p - 1) * 2);
       if (kind === 'comet') {
-        noise({ dur: 0.7, vol: 0.03, type: 'bandpass', f: 3000, to: 700, q: 1.5, attack: 0.2, pan: -0.3 });
+        noise({ dur: 0.7, vol: 0.03, type: 'bandpass', f: 3000, to: 700, q: 1.5, attack: 0.2, pan: -0.3, fly: [-0.36, 0.36] });
         [16, 19, 24].forEach((k, j) => chime(C(k + lift), { t: 0.15 + j * 0.07, dur: 1 + j * 0.15, vol: 0.075, pan: spread(j, 3) }));
         pad([-12, 0, 4, 7], { t: 0.15, dur: 1.3, vol: 0.03, attack: 0.06, lift });
       } else if (kind === 'fireworks') {
@@ -4473,30 +4564,30 @@ const SFX = (() => {
       } else if (kind === 'lightning') {
         noise({ dur: 0.06, vol: 0.05, type: 'highpass', f: 4000 });
         [19, 23, 26, 31].forEach((k, j) => chime(C(k + lift), { t: 0.12 + j * 0.05, dur: 1.1, vol: 0.06, pan: spread(j, 4), ratio: 2.5 }));
-        noise({ t: 0.08, dur: 1.4, vol: 0.08, f: 160, to: 50, attack: 0.08, send: 0.4 });   // distant thunder
+        noise({ t: 0.08, dur: 1.4, vol: 0.08, f: 160, to: 50, attack: 0.08, send: 0.4, fly: [0.3, -0.3] });   // distant thunder
         pad([-12, -5, 2, 7], { t: 0.12, dur: 1.6, vol: 0.03, attack: 0.1, lift });
       } else if (kind === 'supernova') {
         tone(C(-12 + lift), { dur: 0.6, vol: 0.06, to: C(12 + lift), attack: 0.5, type: 'triangle', filter: 1400, send: 0.3 });
-        noise({ dur: 0.6, vol: 0.04, type: 'bandpass', f: 250, to: 4000, attack: 0.55 });
-        noise({ t: 0.6, dur: 1.4, vol: 0.06, f: 1800, to: 80, send: 0.4 });
+        noise({ dur: 0.6, vol: 0.04, type: 'bandpass', f: 250, to: 4000, attack: 0.55, all: true });
+        noise({ t: 0.6, dur: 1.4, vol: 0.06, f: 1800, to: 80, send: 0.4, all: true });
         fanfare(2, lift + 2, 0.5);
       } else if (kind === 'galaxy') {   // stars rushing in, a long shimmering rise, and the two galaxies colliding at 1.85s
-        noise({ dur: 0.9, vol: 0.05, type: 'bandpass', f: 300, to: 3200, q: 1.2, attack: 0.6, send: 0.5 });
+        noise({ dur: 0.9, vol: 0.05, type: 'bandpass', f: 300, to: 3200, q: 1.2, attack: 0.6, send: 0.5, fly: [-0.36, 0.36] });
         [0, 7, 12, 16, 19, 24, 28, 31, 36].forEach((k, j) => chime(C(k + lift), { t: 0.1 + j * 0.09, dur: 1.4, vol: 0.045, pan: spread(j, 9), send: 0.65 }));
         pad([-12, -5, 0, 4], { dur: 3, vol: 0.04, attack: 0.5, lift });
         thump({ t: 1.85, f: 34, vol: 0.22, dur: 0.9 });
-        noise({ t: 1.85, dur: 1.1, vol: 0.06, f: 2600, to: 120, send: 0.5 });
+        noise({ t: 1.85, dur: 1.1, vol: 0.06, f: 2600, to: 120, send: 0.5, all: true });
         [24, 31, 36, 40].forEach((k, j) => chime(C(k + lift), { t: 1.9 + j * 0.06, dur: 1.2, vol: 0.04, pan: spread(j, 4), send: 0.7 }));
       } else if (kind === 'aurora') {
         pad([-12, -5, 2, 7, 11, 14], { dur: 2.8, vol: 0.045, attack: 0.8, cutoff: 2000, lift });
         [26, 31, 33, 38].forEach((k, j) => chime(C(k + lift), { t: 0.5 + j * 0.24, dur: 1.5, vol: 0.035, pan: spread(j, 4), send: 0.7 }));
       } else if (kind === 'inferno') {
-        noise({ dur: 2.2, vol: 0.05, f: 300, to: 900, attack: 0.5, send: 0.2 });
+        noise({ dur: 2.2, vol: 0.05, f: 300, to: 900, attack: 0.5, send: 0.2, all: true });
         for (let j = 0; j < 8; j++) noise({ t: 0.2 + Math.random() * 1.8, dur: 0.03, vol: 0.025, type: 'highpass', f: 3000, pan: Math.random() - 0.5 });
         fanfare(3, lift + 3, 0.3);
       } else if (kind === 'storm') {
-        noise({ dur: 2.4, vol: 0.018, type: 'highpass', f: 2500, attack: 0.4 });   // rain
-        noise({ t: 0.4, dur: 1.8, vol: 0.1, f: 170, to: 40, attack: 0.1, send: 0.4 });   // thunder
+        noise({ dur: 2.4, vol: 0.018, type: 'highpass', f: 2500, attack: 0.4, all: true });   // rain
+        noise({ t: 0.4, dur: 1.8, vol: 0.1, f: 170, to: 40, attack: 0.1, send: 0.4, fly: [-0.3, 0.3] });   // thunder
         fanfare(3, lift + 5, 0.6);
       } else if (kind === 'meteors') {
         [36, 31, 28, 24].forEach((k, j) => chime(C(k + lift), { t: j * 0.09, dur: 0.6, vol: 0.035, pan: 0.4 - j * 0.25 }));
@@ -4523,6 +4614,8 @@ const SFX = (() => {
     cell(l = 0) { mallet(C([7, 12, 16, 19, 24][l] || 12), { dur: 0.18, vol: 0.07, send: 0.08 }); },
     // learn-by date saved: two chimes a fifth apart, like a confirmation
     set() { chime(C(12), { dur: 0.9, vol: 0.07 }); chime(C(19), { t: 0.09, dur: 1.1, vol: 0.07 }); },
+    // headphone sound turned on: chimes going round you, from behind on the left to behind on the right
+    circle() { [0, 4, 7, 12, 16, 19, 24, 28, 31].forEach((k, j) => chime(C(k + 7), { t: j * 0.13, dur: 1.2, vol: 0.07, pan: SPOTS[j] / 150 })); },
   };
 
   /* ---------- a sound kit per theme ----------
@@ -4605,11 +4698,11 @@ const SFX = (() => {
     const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter();
     fl.type = 'lowpass'; fl.Q.value = 0.8; fl.frequency.setValueAtTime(cutoff * 0.4, s); fl.frequency.linearRampToValueAtTime(cutoff, s + attack + 0.2);
     g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol * 0.7, s + attack); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
-    fl.connect(g); route(a, g, 0, send);
+    fl.connect(g); route(a, g, null, send);
     ks.forEach((k, j) => [-9, 9].forEach((cents, side) => {
       const o = a.createOscillator(), p = a.createStereoPanner ? a.createStereoPanner() : null;
       o.type = 'sawtooth'; o.frequency.value = C(k + lift); o.detune.value = cents;
-      if (p) { p.pan.value = side ? 0.4 : -0.4; o.connect(p).connect(fl); } else o.connect(fl);
+      if (p) { p.pan.value = (side ? 0.4 : -0.4) * (wide ? 2 : 1); o.connect(p).connect(fl); } else o.connect(fl);
       o.start(s); o.stop(s + dur + 0.05);
     }));
     tone(C(ks[0] + lift) / 2, { t, dur, vol: vol * 1.4, attack });
@@ -4635,7 +4728,7 @@ const SFX = (() => {
     const s = a.currentTime + t, g = a.createGain(), fl = a.createBiquadFilter(), dur = 1.6 * v + 0.4;
     fl.type = 'lowpass'; fl.Q.value = 1.5; fl.frequency.setValueAtTime(250, s); fl.frequency.exponentialRampToValueAtTime(2400, s + 0.06); fl.frequency.exponentialRampToValueAtTime(350, s + dur);
     g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.05 * v, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
-    fl.connect(g); route(a, g, 0, 0.45);
+    fl.connect(g); route(a, g, null, 0.45);
     [0, 7, 12, minor ? 15 : 16].forEach((d, j) => [-7, 7].forEach((c) => {
       const o = a.createOscillator(); o.type = 'sawtooth'; o.frequency.value = C(k + d); o.detune.value = c + j;
       o.connect(fl); o.start(s); o.stop(s + dur + 0.05);
@@ -4712,7 +4805,7 @@ const SFX = (() => {
       pad: (ks, { t = 0, dur = 2, vol = 0.04, lift = 0 } = {}) => {   // a held chord played as a fast arpeggio
         for (let j = 0, n = Math.min(40, Math.floor(dur / 0.05)); j < n; j++) tone(C(ks[j % ks.length] + lift + 12), { t: t + j * 0.05, dur: 0.05, type: 'square', vol: vol * 0.7 * (1 - j / n), attack: 0.002, filter: 2400 });
       },
-      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => tone(f * 2, { t, dur: dur * 0.6, type: 'triangle', vol: vol * 0.9, to: f * 0.7, attack: 0.002 }),
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => tone(f * 2, { t, dur: dur * 0.6, type: 'triangle', vol: vol * 0.9, to: f * 0.7, attack: 0.002, pan: null }),
       over: {
         tick: () => click(0, 0.04, 4000),
         reveal: () => { tone(C(12), { dur: 0.05, type: 'square', vol: 0.05, filter: 3200 }); tone(C(19), { t: 0.055, dur: 0.07, type: 'square', vol: 0.05, filter: 3200 }); },
@@ -4811,7 +4904,7 @@ const SFX = (() => {
       },
       chime: (f, o = {}) => chimeC(f, { ...o, ratio: 3.01, depth: 1.4, send: 0.55 }),
       pad: (ks, o = {}) => synthPad(ks, o),
-      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 1.6, { t, dur: dur * 1.6, vol, to: f * 0.5, attack: 0.003 }); noise({ t, dur: 0.08, vol: vol * 0.2, f: 900, attack: 0.002 }); },
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 1.6, { t, dur: dur * 1.6, vol, to: f * 0.5, attack: 0.003, pan: null }); noise({ t, dur: 0.08, vol: vol * 0.2, f: 900, attack: 0.002, pan: null }); },
       over: {
         tick: () => { click(0, 0.03, 8000); tone(2000, { dur: 0.025, vol: 0.025 }); },
         reveal: () => { holo(0, 1, 0.8); sysDing(0.1, 0.5); },
@@ -4862,7 +4955,7 @@ const SFX = (() => {
       pad: (ks, { t = 0, dur = 2, vol = 0.04, lift = 0 } = {}) => {
         for (let j = 0, n = Math.min(48, Math.floor(dur / 0.04)); j < n; j++) blip(C(ks[j % ks.length] + lift + 12), { t: t + j * 0.04, dur: 0.04, vol: vol * 0.8 * (1 - j / n), type: 'pulse12' });
       },
-      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 2, { t, dur: dur * 0.5, type: 'triangle', vol: vol * 0.8, to: f * 0.6, attack: 0.002 }); noise({ t, dur: 0.06, vol: vol * 0.2, f: 2000, attack: 0.001 }); },
+      thump: ({ t = 0, f = 70, vol = 0.24, dur = 0.4 } = {}) => { tone(f * 2, { t, dur: dur * 0.5, type: 'triangle', vol: vol * 0.8, to: f * 0.6, attack: 0.002, pan: null }); noise({ t, dur: 0.06, vol: vol * 0.2, f: 2000, attack: 0.001, pan: null }); },
       over: {
         tick: () => blip(C(31), { dur: 0.025, vol: 0.03, type: 'pulse12' }),
         reveal: () => { blip(C(12), { dur: 0.05, vol: 0.05 }); blip(C(17), { t: 0.05, dur: 0.08, vol: 0.05 }); },
@@ -4895,8 +4988,20 @@ const SFX = (() => {
     theme(t) { kit = KITS[t] || KITS.classic; if (ret) ret.gain.value = kit.wet ?? 0.42; },
     // a short taste of the theme, played when it's picked
     sample() { api.reveal(); setTimeout(() => { api.good(3, 2); setTimeout(() => api.good(4, 3), 160); }, 260); },
+    // headphone sound was switched: a miss, an answer, then a turn around your head (or a plain note once it's off)
+    wide() {
+      drop(); clearTimeout(api.wide.a); clearTimeout(api.wide.b);
+      if (!cfg.wide) return api.pick(false);
+      api.again();
+      const go = (f) => () => { if (cfg.wide) f(); };
+      api.wide.a = setTimeout(go(() => api.good(3, 3)), 800); api.wide.b = setTimeout(go(() => api.circle()), 1500);
+    },
   };
-  for (const k of Object.keys(base)) api[k] = (...a) => { const o = kit.over && kit.over[k]; return o ? o(...a) : base[k](...a); };
+  for (const k of Object.keys(base)) api[k] = (...a) => {
+    const o = kit.over && kit.over[k], was = scene;
+    if (cfg.wide) scene = SCENES[k] ? SCENES[k](...a) : { x: 0, w: 100 };
+    try { return o ? o(...a) : base[k](...a); } finally { scene = was; }
+  };
   return api;
 })();
 
@@ -5386,7 +5491,7 @@ $('#sTopicsFrom').onchange = (e) => { cfg.topicsFrom = e.target.value; saveCfg()
 function openSheet(msg, cls) {
   $('#sUrl').value = cfg.url || (MOBILE ? '' : 'http://localhost:8765');
   $('#sKey').value = cfg.key; $('#sNew').value = cfg.newLimit; $('#sRev').value = cfg.revLimit;
-  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sCardAudio').checked = cfg.cardAudio !== false; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
+  $('#sWeb').checked = cfg.ankiweb; $('#sSound').checked = cfg.sound; $('#sWide').checked = !!cfg.wide; $('#sWideRow').hidden = !cfg.sound; $('#sCardAudio').checked = cfg.cardAudio !== false; $('#sHap').checked = cfg.haptics; $('#sStreak').checked = streakFx(); $('#sWear').checked = !!cfg.wear; $('#sHapLv').value = VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium'; $('#sHapRow').hidden = !cfg.haptics;
   $('#sMix').checked = cfg.mixNew !== false;
   $('#sFlip').checked = Reverse.on();
   $('#sSeason').checked = cfg.seasons !== false;
@@ -5441,7 +5546,7 @@ function sumUI() {
   const t = cfg.theme && THEMES[cfg.theme] ? cfg.theme : 'classic';
   $('#sumLook').textContent = THEME_NAMES[t] || t[0].toUpperCase() + t.slice(1);
 
-  $('#sumFeel').textContent = `Sound ${on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
+  $('#sumFeel').textContent = `${cfg.sound && cfg.wide ? 'Headphones' : 'Sound ' + on(cfg.sound)} · vibration ${cfg.haptics ? (VIB[cfg.hapLevel] ? cfg.hapLevel : 'medium') : 'off'}`;
   if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
   if (typeof backupSum === 'function') $('#sumBackup').textContent = backupSum();
 }
@@ -5461,7 +5566,8 @@ $('#status').onclick = () => { Load.asked = true; sync(true, true); };
 $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
 $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
-$('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); if (cfg.sound) SFX.pick(true); };
+$('#sSound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); $('#sWideRow').hidden = !cfg.sound; if (cfg.sound) SFX.pick(true); };
+$('#sWide').onchange = (e) => { cfg.wide = e.target.checked; saveCfg(); haptic(1); SFX.wide(); };
 $('#sHap').onchange = (e) => { cfg.haptics = e.target.checked; saveCfg(); Hap.sync(); $('#sHapRow').hidden = !cfg.haptics; haptic(1); SFX.pick(e.target.checked); };
 $('#sCardAudio').onchange = (e) => { cfg.cardAudio = e.target.checked; saveCfg(); if (!cfg.cardAudio) CardSound.stop(); SFX.pick(e.target.checked); };
 $('#sStreak').onchange = (e) => { cfg.streakFx = e.target.checked; saveCfg(); showCombo(); SFX.pick(e.target.checked); };
