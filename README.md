@@ -203,7 +203,7 @@ Settings → Your cards → **Keep the whole deck on this phone** downloads ever
 At the next sync with Anki open, every answer goes back with its real time and the time you took, and each card gets the schedule the phone gave it, so Anki ends up as if you had studied there. Tags, suspends, leech tags and edits go too. It needs a recent AnkiConnect (the one on AnkiWeb). With one too old to take the answers back, the app says so and goes back to the days ahead. Things to know:
 
 - **Reviewed in Anki or AnkiDroid too?** If a card was studied in Anki since the last sync as well as on the phone, Anki's schedule wins and the phone's answer is still added to the card's history. Anki can then give that card one interval a little longer than it would have, once.
-- **Cards in their learning steps** (with today's AnkiConnect) are sent once they leave their steps, usually the same or next day. Until then they show as waiting (↑) in the status pill.
+- **Cards in their learning steps** (with today's AnkiConnect) send their answers to Anki's history at every sync, but Anki only gets their next date once they leave their steps, usually the same or next day. Until then Anki on the computer shows such a card as it was before, and the Sync box says how many there are. Finish them on the phone.
 - **FSRS:** the phone keeps each card's exact memory state. Anki rebuilds it from the review history at the sync (a few thousandths off at most), and nothing in Anki is reset or asks for a full AnkiWeb sync.
 - **Editing a card** (the faint pencil on a flipped card) works without Anki too: the card shows the new text straight away and the change goes to Anki at the next sync. If the same note was also changed in Anki after your edit, Anki's change is kept.
 - Turning it off sends anything still waiting first, then removes the copy from the phone.
@@ -451,6 +451,7 @@ Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_f
 |---|---|
 | *Can't reach Anki right now* | Is Anki open? Is the URL right? On a phone, check Tailscale is connected on both devices, and that `tailscale serve` is still running (`tailscale serve status`). |
 | A sync stops part way, or is stuck on one percentage | Open Settings and tap **Check**. Usually the computer has gone to sleep or Anki has a window open. On a Mac, update AnkiConnect (Tools → Add-ons → Check for Updates) and restart Anki: older versions let macOS pause Anki in the background. Then tap **Try again**; it carries on from where it got to. |
+| Flow is slow to open with a weak signal | It waits about 3 seconds for an update, then opens the copy on the phone. |
 | Works on the computer but not the phone | `localhost` on a phone means the phone itself. Use the Tailscale `https://….ts.net` address. |
 | *iOS blocks plain http from an https page* | Use an `https://` address (Tailscale, option C) or run your own copy (option B). |
 | Browser console says *blocked by CORS policy* | The app's origin isn't in `webCorsOriginList`, or Anki wasn't restarted. The origin must match exactly, port included. |

@@ -141,10 +141,16 @@ async function run(t, fsrs, old = false) {
     assert.deepEqual(drawnHere, drawnAnki, 'the phone drew the edited card just as Anki does');
     const sentRows = (await rowsAt()) - rows0;
     const held = new Set(phone.filter((p) => p.dirty).map((p) => p.id)), keptBack = held.size;
-    assert.equal(sentRows, studied.filter((id) => !held.has(id)).length, 'Anki has every answer of the cards sent');
+    assert.equal(sentRows, studied.length, 'Anki has every answer, those of cards still in their steps too');
     const waitingAfter = await page.evaluate(() => mirrorWaiting);
-    assert.equal(waitingAfter, keptBack, 'nothing else waits');
-    if (!keptBack) assert.doesNotMatch(await page.textContent('#status .st'), /↑/);
+    assert.equal(waitingAfter, 0, 'nothing waits');
+    assert.doesNotMatch(await page.textContent('#status .st'), /↑/);
+    assert.equal(await page.evaluate(() => mirrorKinds.steps), keptBack);
+    assert.ok(old || keptBack > 0, 'some cards are still in their steps');
+    await page.evaluate(() => { SyncUI.open(false); });
+    assert.equal(await page.textContent('#syTitle'), 'Up to date with Anki');
+    if (keptBack) assert.match(await page.textContent('#syTxt'), new RegExp(`${keptBack} cards? you're still learning.*your answers are in Anki`));
+    await page.evaluate(() => { closeSheet(); });
 
     // switch it off: what's left goes first, then the copy is cleared
     await page.evaluate(() => { openSheet(); openGroup('gCards'); });

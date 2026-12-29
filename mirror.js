@@ -14,8 +14,9 @@
    - 'old' (before its 2026 rewrite): setSpecificValueOfCard writes every field of the card, as Anki would have.
    - 'new' (the rewrite, 26.10+): it won't write a card's type, steps or FSRS memory. Due dates go through
      setDueDate, the counts through its metadata edit, and Anki works the FSRS memory out again from the review
-     history (moving a card to another deck and back makes it do that). Two things can't be written: a card
-     still in its learning steps waits on the phone until it leaves them, and Anki keeps its old "last review"
+     history (moving a card to another deck and back makes it do that). Two things can't be written: for a card
+     still in its learning steps the answers go to Anki's history at once, but its schedule stays on the phone until
+     it leaves them; and Anki keeps its old "last review"
      time, so if you study that card in Anki before the phone sees it again, Anki counts the days since the
      review before (that one interval comes out a little long).
    A card you also studied in Anki or AnkiDroid since the last sync keeps Anki's schedule; the phone's answers
@@ -302,7 +303,7 @@ const Mirror = (() => {
           ivl: r.interval || 0, factor: r.factor || 0, left: r.left || 0, reps: r.reps || 0, lapses: r.lapses || 0, flags: r.flags || 0,
           mem, s: mem ? mem.stability : 0, d: mem ? mem.difficulty : 0, dr: m ? m.dr ?? null : null, decay: null,
           lr: lastAt(allLog) || 0, first: firstAt(allLog) || 0, q: r.question, a: r.answer, amod: r.mod,
-          dirty: false, susp: false, bury: old ? old.bury : undefined,
+          dirty: false, susp: false, bury: old ? old.bury : undefined, ans: old ? old.ans : undefined,
         });
         putIds.add(r.cardId);
         dropLogs.push(...(col.revlog.get(r.cardId) || []).filter((x) => !x.mine).map((x) => x.id));
@@ -440,13 +441,18 @@ const Mirror = (() => {
     if (!dirty.length && !ops.some((o) => o.nids)) { await sendEdits(); return 0; }
     const mods = new Map();
     for (const part of chunks(dirty.map((c) => c.id), 2000)) for (const r of await read('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) mods.set(r.cardId, r.mod);
-    const today = S.dayNo(), sent = [], rows = [], review = [], fsrsMove = [], suspend = [], unsuspend = [], learnWait = [];
+    const today = S.dayNo(), sent = [], rows = [], review = [], fsrsMove = [], suspend = [], unsuspend = [], held = [];
     for (const c of dirty) {
       const unsent = (col.revlog.get(c.id) || []).filter((r) => r.mine);
       if (!mods.has(c.id)) { sent.push({ c, rows: unsent, drop: true }); continue; }       // deleted in Anki
       if (mods.get(c.id) !== c.amod) { rows.push(...unsent); sent.push({ c, rows: unsent }); continue; }   // studied in Anki too: Anki's schedule stays
-      if (!unsent.length) { (c.queue === -1 ? suspend : unsuspend).push(c.id); sent.push({ c, rows: [] }); continue; }
-      if (meta.mode === 'new' && (c.type === 1 || c.type === 3)) { learnWait.push(c); continue; }   // waits until it leaves its steps
+      if (!unsent.length && !c.dirty) { (c.queue === -1 ? suspend : unsuspend).push(c.id); sent.push({ c, rows: [] }); continue; }
+      // In its steps: its answers go into Anki's history now, its schedule once it leaves them (`dirty` till then)
+      if (stepping(c)) {
+        if (unsent.length || c.susp) held.push({ c, rows: unsent, susp: c.susp });
+        rows.push(...unsent); if (c.susp) (c.queue === -1 ? suspend : unsuspend).push(c.id);
+        continue;
+      }
       rows.push(...unsent); review.push(c); sent.push({ c, rows: unsent });
     }
     // 1. the review history (before the memory is worked out from it)
@@ -487,6 +493,9 @@ const Mirror = (() => {
     for (const c of review) if (c.queue === -1) suspend.push(c.id);           // a leech the deck suspends (setDueDate un-suspends)
     if (suspend.length) await legacy('suspend', { cards: suspend }, 60000);
     if (unsuspend.length) await legacy('unsuspend', { cards: unsuspend }, 60000);
+    // (suspending one that stays here changed it in Anki: that's the phone's doing, not a review there)
+    const touched = held.filter((h) => h.susp).map((h) => h.c.id), amods = new Map();
+    if (touched.length) for (const r of await read('cardsModTime', { cards: touched }, 60000)) if (r && r.cardId) amods.set(r.cardId, r.mod);
     // 3. card edits, then tags (leech, reports and flags made on the phone)
     await sendEdits();
     const tagOps = ops.filter((o) => o.nids);
@@ -500,6 +509,11 @@ const Mirror = (() => {
         c.dirty = false; c.susp = false; c.amod = -1;           // read back from Anki on this sync's download
         c.wrote = review.includes(c);
         s('cards').put(c); pushed.add(c.id);
+      }
+      for (const { c, rows: rs, susp } of held) {
+        for (const r of rs) { delete r.mine; s('revlog').put(r); }
+        if (susp) { c.susp = false; if (amods.has(c.id)) c.amod = amods.get(c.id); s('cards').put(c); }
+        pushed.add(c.id);
       }
       ops = ops.filter((o) => !tagOps.includes(o)); s('meta').put(ops, 'ops');
     }, ['cards', 'revlog', 'meta']);
@@ -712,13 +726,24 @@ const Mirror = (() => {
     await S.write((s) => { for (const st of ['cards', 'notes', 'revlog', 'media']) s(st).clear(); s('meta').clear(); }, ['cards', 'notes', 'revlog', 'media', 'meta']);
     S.forget(); ops = []; meta = null;
   }
-  // answers and changes still to send
-  async function pending() {
+  // a card in its learning steps, which today's AnkiConnect can't write into Anki
+  const stepping = (c) => !!meta && meta.mode === 'new' && (c.type === 1 || c.type === 3);
+  // What's still to send, by kind. `steps` isn't: those answers are in Anki, and only the card's next date is to come,
+  // when it leaves its learning steps.
+  async function waitingFor() {
+    const w = { answers: 0, edits: 0, notes: 0, tags: 0, steps: 0 };
     try {
       const col = await L.load();
-      let n = 0; for (const c of col.cards.values()) if (c.dirty || c.susp) n++;
-      return n + ops.length;
-    } catch { return 0; }
+      for (const c of col.cards.values()) {
+        if (!c.dirty && !c.susp) continue;
+        if (!c.susp && stepping(c) && !(col.revlog.get(c.id) || []).some((r) => r.mine)) w.steps++; else w.answers++;
+      }
+      for (const o of ops) w[o.edit ? 'edits' : o.nids ? 'tags' : 'notes']++;
+    } catch {}
+    return w;
+  }
+  async function pending() {
+    const w = await waitingFor(); return w.answers + w.edits + w.notes + w.tags;
   }
   const ready = async () => { await init(); return !!(meta && meta.syncedAt); };
 
@@ -752,7 +777,7 @@ const Mirror = (() => {
   const covers = (scopes) => !!meta && within(scopes.join('\n'), meta.scope || '');
   const ankiweb = () => legacy('sync', {}, 120000);
 
-  return { call: L.call, sync, init, ready, pending, wipe, next, labelsAfter, reach, covers, ankiweb, onChange: (f) => { changed = f; }, onMade: (f) => { made = f; }, direct: legacy, info: () => meta, store: S,
+  return { call: L.call, sync, init, ready, pending, waitingFor, wipe, next, labelsAfter, reach, covers, ankiweb, onChange: (f) => { changed = f; }, onMade: (f) => { made = f; }, direct: legacy, info: () => meta, store: S,
     // for tests
     _: { L, detect, pull, push, ankiToday, toSched } };
 })();

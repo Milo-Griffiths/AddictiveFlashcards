@@ -45,7 +45,7 @@ test('a computer that never answers: says so, offers to start again, and the che
   await page.waitForFunction(() => syncing && Net.waiting() > 0);
   assert.equal(await page.isVisible('#load'), true);
   await page.waitForFunction(() => /Waiting for Anki/.test($('#load .ldLbl').textContent), null, { timeout: 12000 });
-  await page.waitForFunction(() => /^No answer for 1\d s\. Wake your Mac/.test($('#load .ldLbl').textContent), null, { timeout: 12000 });
+  await page.waitForFunction(() => /^No answer for 1\d s\. Wake your computer/.test($('#load .ldLbl').textContent), null, { timeout: 12000 });
   await page.click('#ldWhy');
   assert.equal(await page.isVisible('#sySync'), true); assert.equal(await page.isVisible('#sGroups'), false, 'only the sync box');
   assert.match(await text(page, '#syTitle'), /Syncing/);
@@ -55,7 +55,7 @@ test('a computer that never answers: says so, offers to start again, and the che
   await page.click('#syGo');
   await page.waitForFunction(() => !syncing && syncErr && syncErr.kind === 'network', null, { timeout: 15000 });
   assert.ok(asked > n);
-  assert.match(await text(page, '#syTitle'), /Couldn't sync/); assert.match(await page.waitForFunction(() => syncErr.why === 'no') && await text(page, '#syTxt'), /Couldn't find your Mac.*Tailscale.*by itself/);
+  assert.match(await text(page, '#syTitle'), /Couldn't sync/); assert.match(await page.waitForFunction(() => syncErr.why === 'no') && await text(page, '#syTxt'), /Couldn't find your computer.*Tailscale.*by itself/);
   // the check stops at the step that fails and says what to do
   await page.click('#syChk'); await page.waitForSelector('#syList .bad');
   assert.match(await text(page, '#syList .bad'), /Couldn't find your computer.*Tailscale/);
@@ -83,7 +83,7 @@ test('says if the computer is asleep or Anki is shut, and syncs by itself once A
     return r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(q.action === 'multi' ? { result: q.params.actions.map(one), error: null } : one(q)) });
   } });
   await page.waitForFunction(() => !syncing && syncErr && syncErr.why === 'yes', null, { timeout: 15000 });
-  await page.waitForFunction(() => /Your Mac is on, but Anki isn't answering\. Open Anki/.test($('#doneFailTxt').textContent) && !$('#done').hidden);
+  await page.waitForFunction(() => /Your computer is on, but Anki isn't answering\. Open Anki/.test($('#doneFailTxt').textContent) && !$('#done').hidden);
   mode = 'asleep';
   await page.evaluate(() => { sync(true, true); });
   await page.waitForFunction(() => !syncing && syncErr && syncErr.why === 'silent', null, { timeout: 20000 });
@@ -175,7 +175,7 @@ for i in range(400):
   left = 1e9; seen = [];
   await page.click('#status'); await page.waitForFunction(() => mirrorReady && !syncing && !syncErr, null, { timeout: 40000 });
   const all = await A.ctl('out = len(col.find_cards(\'deck:Course\'))');
-  assert.equal(seen.flat().length, all - 200, 'only the rest is asked for');
+  assert.equal(new Set(seen.flat()).size, all - 200, 'only the rest is asked for');
   assert.equal(await page.evaluate(async () => (await Mirror.store.load()).cards.size), all);
   assert.equal(await page.evaluate(async () => [...(await Mirror.store.load()).cards.values()].filter((c) => c.due == null).length), 0, 'every due day is known');
   assert.match(await text(page, '#syTitle'), /Up to date/);

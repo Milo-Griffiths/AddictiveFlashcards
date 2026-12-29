@@ -68,7 +68,7 @@ if (cfg.source !== 'anki' && cfg.source !== 'phone') cfg.source = !cfg.url && MO
 const onPhone = () => cfg.source === 'phone';
 // Settings → Keep the whole deck on this phone (mirror.js): once downloaded, the app studies from that copy,
 // connected or not, and each sync sends the answers back to Anki
-let mirrorReady = false, mirrorWaiting = 0;
+let mirrorReady = false, mirrorWaiting = 0, mirrorKinds = null;   // what's in the copy that Anki doesn't have yet, and of what kinds
 const mirrorOn = () => !!cfg.mirror && !onPhone() && !!cfg.url && !cfg.demo && mirrorReady;
 const onLocal = () => onPhone() || mirrorOn();
 const hasSource = () => onPhone() || !!cfg.url;
@@ -1292,7 +1292,10 @@ async function syncMirror(full, asked) {
     return e || Net.fail('app', 'unknown');
   }
 }
-async function mirrorCount() { mirrorWaiting = cfg.mirror && !onPhone() ? await Mirror.pending() : 0; }
+async function mirrorCount() {
+  mirrorKinds = cfg.mirror && !onPhone() ? await Mirror.waitingFor() : null;
+  mirrorWaiting = mirrorKinds ? mirrorKinds.answers + mirrorKinds.edits + mirrorKinds.notes + mirrorKinds.tags : 0;
+}
 // Settings: the whole-deck switch, and the days-ahead choice it replaces while it's on
 const MIR_INTRO = 'Every card comes to the phone once, then only what changes. Study for as long as you like with Anki closed: each card is scheduled here exactly as Anki would, and it all goes back to Anki at the next sync.';
 function renderMirrorUI() {
@@ -5537,7 +5540,7 @@ $('#sMirror').onchange = async (e) => {
     $('#sMirMsg').className = 'fine err'; return;
   }
   await Mirror.wipe();
-  cfg.mirror = false; mirrorReady = false; mirrorWaiting = 0; saveCfg();
+  cfg.mirror = false; mirrorReady = false; mirrorWaiting = 0; mirrorKinds = null; saveCfg();
   box.disabled = false; renderMirrorUI();
   Load.asked = true; sync(true, true);
 };
@@ -5835,6 +5838,8 @@ const DEMO = [
 
 /* ---------- boot ---------- */
 (async function boot() {
+  // the scripts after this one may still be arriving (a slow signal), and drawing a card needs them
+  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   let after = null;
   try { after = JSON.parse(sessionStorage.getItem('fc.after') || 'null'); sessionStorage.removeItem('fc.after'); } catch {}
   if (after && after.toast) setTimeout(() => toast(after.toast), 400);
@@ -5858,11 +5863,11 @@ const DEMO = [
   if (!cfg.url) {
     if (!MOBILE) { // first run on desktop: try localhost silently
       cfg.url = 'http://localhost:8765';
-      try { await anki('version', {}, 2500); saveCfg(); return sync(true, true); } catch { cfg.url = ''; }
+      try { await anki('version', {}, 2500); saveCfg(); return sync(true, true); } catch { if (cfg.url !== 'http://localhost:8765') return; cfg.url = ''; }   // (an address set meanwhile stays)
     }
     return openSheet('Connect to Anki on your computer, or try the demo deck.');
   }
-  sync(true, true);
+  sync(true, true, !cur);   // (nothing to study yet, like the first launch of a day: pick it from the whole deck here before looking for Anki)
 })();
 
 // Graded and then the app left the screen moments later: that was the swipe up to go home (or into the app
