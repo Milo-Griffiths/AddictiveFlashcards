@@ -131,5 +131,6 @@ class H(BaseHTTPRequestHandler):
             return self.reply({'result': None, 'error': 'harness: %s' % e}, 500)
 
 open_collection()
+server = HTTPServer(('127.0.0.1', args.port), H)   # listening from here on, so 'ready' is true
 print('ready', flush=True)
-HTTPServer(('127.0.0.1', args.port), H).serve_forever()
+server.serve_forever()

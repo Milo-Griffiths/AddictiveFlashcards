@@ -1,5 +1,5 @@
 // More due than you get through, studied offline: every day must bring the cards that have waited longest, not
-// the same few again. Run: node --test tests/backlog.e2e.test.js
+// the same few again. Cards got wrong come back first. Run: node --test tests/backlog.e2e.test.js
 // On the phone alone needs Playwright; the other two run against real Anki (same setup as mirror-anki.e2e.test.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,22 +34,30 @@ async function study(page) {
   const days = [];
   for (let d = 0; d < DAYS; d++) {
     await page.clock.setFixedTime(START + d * DAY); await page.reload();
-    await page.waitForFunction(() => typeof cur !== 'undefined' && !!cur && !syncing, null, { timeout: 60000 });
+    await page.waitForFunction(() => typeof cur !== 'undefined' && !!cur && !syncing && (!!syncErr || syncedAt >= Date.now() || (onPhone() && fetchDay === ankiDay())), null, { timeout: 60000 });
     days.push(await page.evaluate(async (n) => {
       const out = [];
-      while (out.length < n && cur) { if (!out.includes(cur.id)) out.push(cur.id); reveal(); answer(out.length === 6 ? 1 : 3); }
-      await flush(true).catch(() => {}); await persist(); return out;
+      while (out.length < n && cur) { if (!out.includes(cur.id)) out.push(cur.id); reveal();
+        const id = cur.id, wrong = out.length === 6; answer(wrong ? 1 : 3);
+        // a minute's wait, then right: the card is through its relearning step, due again in a day or so
+        if (wrong) { const c = deck.find((x) => x.id === id); if (c) { cur = null; c.notBefore = 0; pin = c; render(true); if (cur && cur.id === id) { reveal(); answer(3); } } } }
+      await flush(true).catch(() => {}); await persist(); saveAhead(true); await IDB.get('ahead'); return out;
     }, EACH));
   }
   return days;
 }
-function check(days, dueOn) {
-  const all = days.flat(), wrong = days.map((d) => d[5]);   // (a card got wrong and left in its relearning step does come straight back)
+function check(days, dueOn, resched) {
+  const all = days.flat(), wrong = days.map((d) => d[5]);
   const right = days.map((d, i) => d.filter((id) => !wrong.slice(0, i).includes(id))).flat();
   assert.deepEqual(days.map((d) => d.length), Array(DAYS).fill(EACH));
   assert.equal(new Set(right).size, right.length, 'no card came up on two days while others were still waiting: ' + JSON.stringify(days));
-  // apart from the warm-up, nobody jumps the queue: the longest waiting are done
-  const waited = [...dueOn].sort((a, b) => a[1] - b[1]).slice(0, DAYS * (EACH - 3) - DAYS).map(([id]) => id);
+  // a card got wrong is among the first of the day it's due again (after the warm-up), not behind the backlog
+  if (resched) for (const id of wrong.slice(0, 2)) {
+    const again = days.slice(wrong.indexOf(id) + 1).find((d) => d.includes(id));
+    assert.ok(again && again.indexOf(id) < 6, `missed card ${id} back early: ` + JSON.stringify(days));
+  }
+  // apart from those, nobody jumps the queue: the longest waiting are done
+  const waited = [...dueOn].sort((a, b) => a[1] - b[1]).slice(0, DAYS * (EACH - 3) - 2 * DAYS).map(([id]) => id);
   assert.deepEqual(waited.filter((id) => !all.includes(id)), []);
 }
 // every card is due, the lowest numbers most recently, eight to a day
@@ -67,7 +75,7 @@ test('decks on this phone', { skip: !chromium && 'Playwright is not installed' }
     await Local.merge({ models: { 1: { id: 1, name: 'Basic', type: 0, flds: ['F', 'B'], tmpls: [{ name: 'C', qfmt: '{{F}}', afmt: '{{B}}' }] } }, decks: { 1: { id: 1, name: 'D', conf: null } }, notes, cards, revlog: [], media: {} });
     await sync(true, true); return out;
   }, [N]);
-  check(await study(page), due);
+  check(await study(page), due, true);
   assert.deepEqual(errors, []);
 });
 
@@ -82,11 +90,21 @@ for i in range(${N}):
     n = col.new_note(m); n['Front'] = 'q%d' % i; n['Back'] = 'a%d' % i; col.add_note(n, did)
     c = col.get_card(n.card_ids()[0]); c.type = 2; c.queue = 2; c.ivl = 5 + i % 9; c.factor = 2500; c.reps = 4
     c.due = col.sched.today - i // 8; col.update_card(c); out.append([c.id, -(i // 8)])
+# one got wrong yesterday, then right, due again tomorrow
+n = col.new_note(m); n['Front'] = 'missed'; n['Back'] = 'a'; col.add_note(n, did)
+c = col.get_card(n.card_ids()[0]); c.type = 2; c.queue = 2; c.ivl = 2; c.factor = 2500; c.reps = 6; c.lapses = 1; c.due = col.sched.today + 1; col.update_card(c)
+at = int(__import__('time').time() * 1000) - 86400000
+col.db.executemany('insert into revlog values (?,?,-1,?,2,9,2500,4000,1)', [(at, c.id, 1), (at + 600000, c.id, 3)])
+out.append([c.id, 1])
 `);
+    const missed = due.pop()[0];
     const { page, errors } = await start(t, { source: 'anki', url: A.url, deck: 'Big', mirror });
     await page.waitForFunction(([m, n]) => typeof syncing !== 'undefined' && !syncing && deck.length === n && (!m || mirrorReady), [mirror, N], { timeout: 60000 });
+    await page.evaluate(async () => { await persist(); saveAhead(true); await IDB.get('ahead'); });
     await page.context().route(A.url + '/**', (r) => r.abort());
-    check(await study(page), due);
+    const days = await study(page);
+    check(days, due, true);
+    assert.ok(days[1].slice(0, 5).includes(missed), 'the card got wrong before the signal went is there first on its day: ' + missed + JSON.stringify(days));
     assert.deepEqual(errors, []);
   });
 }

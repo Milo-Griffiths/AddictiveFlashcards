@@ -210,6 +210,10 @@ function makeLocal(opt = {}) {
     if (key === 'cid') { const ids = new Set(v.split(',').map(Number)); return (c) => ids.has(c.id); }
     if (key === 'flag') { const k = +v; return (c) => ((c.flags || 0) & 7) === k; }
     if (key === 'introduced') { const n = Math.max(1, +v || 1); return (c, _, x) => !!c.first && c.first >= dayStart(x.today - n + 1); }
+    if (key === 'rated' && v.includes(':')) {   // rated:7:1 = answered Again in the last 7 days
+      const [n, ease] = v.split(':').map(Number);
+      return (c, _, x) => (col.revlog.get(c.id) || []).some((r) => r.ease === ease && r.id >= dayStart(x.today - Math.max(1, n || 1) + 1));
+    }
     if (key === 'rated') { const n = Math.max(1, +v || 1); return (c, _, x) => !!c.lr && c.lr >= dayStart(x.today - n + 1); }
     if (key === 'prop') {
       const p = /^([a-z]+)(<=|>=|!=|=|<|>)(-?[\d.]+)$/i.exec(v);
