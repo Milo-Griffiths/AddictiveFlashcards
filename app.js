@@ -711,6 +711,7 @@ async function fetchDeckNow() {
   // chose to study, an earlier sync): Anki's own count only covers its limit, not this app's
   const introP = ak('findCards', { query: `${scope} introduced:1` }).catch(() => null);
   const dueP = ak('findCards', { query: `${scope} is:due -is:suspended -is:buried` });
+  const lateP = askLate(live);
   const learnP = ak('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` });   // learning cards due later today
   // the coming week: the reviews Anki has due on each day
   const AHEAD = mirrorOn() ? 0 : aheadN();   // with the whole deck on the phone, every later day comes from it
@@ -721,7 +722,8 @@ async function fetchDeckNow() {
   for (const d of (lastDecks || []).filter(inScope)) ak('getDeckConfig', { deck: d }).catch(() => {});
   warmNew(scope, `${scope} is:new -is:suspended -is:buried`, lastTags);
 
-  const [decks, st, intro, due, learn, mods] = await Promise.all([namesP, statsP, introP, dueP, learnP, modsP]);
+  const [decks, st, intro, dueIds, learn, mods, late] = await Promise.all([namesP, statsP, introP, dueP, learnP, modsP, lateP]);
+  const due = longestWaiting(dueIds, late);
   LS.set('decks', decks);
   tagsP.catch(() => {});
   // which decks are topics (if any) before the new cards are picked: mixing and learn-by dates go by topic
@@ -788,7 +790,20 @@ function phaseOf(c, steps) {
     notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
   };
 }
-// reviews in due order, new cards woven in every ~4th slot
+// Anki lists due cards by card number. In that order, stopping part-way through each day would show the same
+// low-numbered cards day after day and never reach the rest, so the ones waiting longest come first. Asked as
+// a few searches, since a list of due cards doesn't say when each was due: [from, to) days ago, longest first.
+const LATE = [[90, 0], [60, 90], [30, 60], [21, 30], [14, 21], [10, 14], ...[9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => [n, n + 1])];
+const askLate = (live) => Promise.all(LATE.map(([a, b]) => findIds(`${live} is:due prop:due<=${-a}${b ? ` prop:due>${-b}` : ''}`)));
+// Cards due the same day are shuffled, differently each day but the same all day, so a sync doesn't reorder
+// them. Cards in no group (a learning step that's up) go first.
+function longestWaiting(ids, late) {
+  const at = new Map(), day = ankiDay(), mix = new Map();
+  late.forEach((l, i) => { for (const id of l) if (!at.has(id)) at.set(id, i + 1); });
+  for (const id of ids) { let h = 2166136261; for (const ch of `${day}:${id}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); mix.set(id, (h ^ (h >>> 13)) >>> 0); }
+  return ids.slice().sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0) || mix.get(a) - mix.get(b) || a - b);
+}
+// reviews longest waiting first, new cards woven in every ~4th slot
 function weave(cards) {
   const revs = cards.filter((c) => !c.isNew), news = cards.filter((c) => c.isNew), out = [];
   while (revs.length || news.length) {
