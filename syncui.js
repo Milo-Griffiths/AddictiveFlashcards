@@ -9,8 +9,6 @@ const SyncUI = (() => {
   const local = (u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(u);
   const plural = (n, w) => `${n.toLocaleString('en-GB')} ${w}${n === 1 ? '' : 's'}`;
 
-  // what to call the computer: its Tailscale name usually says if it's a Mac
-  const pc = () => { try { return /mac/i.test(new URL(cfg.url).hostname.split('.')[0]) ? 'Mac' : 'computer'; } catch { return 'computer'; } };
   const LOST = ['network', 'timeout', 'http'];   // failures that mean Anki wasn't there, so it's worth looking for it again
 
   // what a failure means, in words: [what happened, what to do]. `why` is what diagnose() found out afterwards.
@@ -21,12 +19,12 @@ const SyncUI = (() => {
     if (local(u) && MOBILE) return ['The address says localhost, which means this phone, not your computer.', 'Use your Tailscale https://….ts.net address.'];
     if (kind === 'stopped') return ['Stopped.', 'Tap Sync now to go again. It carries on from where it got to.'];
     if (LOST.includes(kind) && e.why) {
-      if (e.why === 'silent') return [`Your ${pc()} isn't answering.`, "It's probably asleep. Wake it and open Anki."];
-      if (e.why === 'no') return local(u) ? ["Anki isn't open.", 'Open Anki.'] : [`Couldn't find your ${pc()}.`, /\.ts\.net/i.test(u) ? `Turn on Tailscale on this phone and on your ${pc()}, and check it's awake.` : "Check that it's on and that the address is right."];
-      if (kind === 'timeout') return ['Anki stopped answering.', `Look at Anki on your ${pc()} and close any message it has open.`];
-      if (kind === 'network') return [`Your ${pc()} is on, but Anki isn't answering.`, 'Open Anki on it.'];
+      if (e.why === 'silent') return [`Your computer isn't answering.`, "It's probably asleep. Wake it and open Anki."];
+      if (e.why === 'no') return local(u) ? ["Anki isn't open.", 'Open Anki.'] : [`Couldn't find your computer.`, /\.ts\.net/i.test(u) ? `Turn on Tailscale on this phone and on your computer, and check it's awake.` : "Check that it's on and that the address is right."];
+      if (kind === 'timeout') return ['Anki stopped answering.', `Look at Anki on your computer and close any message it has open.`];
+      if (kind === 'network') return [`Your computer is on, but Anki isn't answering.`, 'Open Anki on it.'];
     }
-    if (kind === 'timeout') return ['Anki stopped answering.', `Wake your ${pc()} and open Anki.`];
+    if (kind === 'timeout') return ['Anki stopped answering.', `Wake your computer and open Anki.`];
     if (kind === 'http') return ["Something answered at that address, but it wasn't Anki.", 'Open Anki on your computer and check the address is right.'];
     if (/api key/i.test(msg)) return ['Anki wants a password.', "Enter AnkiConnect's API key under Your cards."];
     if (msg === 'unsupported') return ['This AnkiConnect is too old to keep the whole deck here.', 'In Anki: Tools, Add-ons, Check for Updates. Then restart Anki.'];
@@ -34,10 +32,16 @@ const SyncUI = (() => {
     if (kind === 'anki') return [`Anki reported a problem: ${msg}`, 'Try again. If it keeps happening, copy the details below.'];
     if (kind && kind !== 'network') return [msg || 'Something went wrong.', 'Try again. If it keeps happening, copy the details below.'];
     if (!kind) return [`Something went wrong in the app: ${msg || 'unknown error'}`, 'Try again. If it keeps happening, copy the details below.'];
-    return [`Couldn't reach your ${pc()}.`, "Check that it's awake with Anki open."];
+    return [`Couldn't reach your computer.`, "Check that it's awake with Anki open."];
   }
   // the slow request being waited for, once it's worth mentioning
-  const waitText = () => { const w = Net.waiting(); return w > STUCK ? `No answer for ${secs(w)}. Wake your ${pc()} and open Anki.` : w > WAIT ? `Waiting for Anki on your ${pc()} · ${secs(w)}` : ''; };
+  const waitText = () => { const w = Net.waiting(); return w > STUCK ? `No answer for ${secs(w)}. Wake your computer and open Anki.` : w > WAIT ? `Waiting for Anki on your computer · ${secs(w)}` : ''; };
+
+  // what's waiting, in words: "3 answers and 1 edit"
+  function kinds() {
+    const k = mirrorKinds || {}, parts = [[queue.length + (k.answers || 0), 'answer'], [k.edits || 0, 'edit'], [k.notes || 0, 'added or deleted card'], [tagQueue.length + (k.tags || 0), 'tag change'], [ExStore.count(), 'explanation']].filter((x) => x[0]).map(([n, w]) => (w === 'added or deleted card' && n > 1 ? `${n} added or deleted cards` : plural(n, w)));
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0] || '';
+  }
 
   const usable = () => !onPhone() && !cfg.demo && !!cfg.url;
   function draw() {
@@ -46,15 +50,20 @@ const SyncUI = (() => {
     const busy = syncing, stuck = busy && Math.max(Net.waiting(), Net.idle()) > STUCK;
     box.dataset.state = busy ? 'busy' : syncErr ? 'err' : 'ok';
     const waiting = queue.length + tagQueue.length + mirrorWaiting + ExStore.count();
-    const mine = waiting ? ` ${plural(waiting, 'change')} saved here, waiting to go to Anki.` : '';
+    const mine = waiting ? ` ${kinds()} saved here, still to go to Anki.` : '';
     let a, b;
     if (busy) {
       a = 'Syncing with Anki';
-      b = waitText() || (stuck ? `No progress for a while. Wake your ${pc()} and open Anki.` : '')
+      b = waitText() || (stuck ? `No progress for a while. Wake your computer and open Anki.` : '')
         || (Load.on && Load.label ? Load.label + (Load.count ? ` · ${Load.count}` : '') : 'Sending your answers');
     } else if (syncErr) {
       const [what, fix] = explain(syncErr); a = "Couldn't sync"; b = `${what} ${fix}${LOST.includes(syncErr.kind) ? ' Syncing carries on by itself once Anki answers.' : ''}${mine}`;
-    } else if (syncedAt) { a = waiting ? 'Synced, with changes waiting' : 'Up to date with Anki'; b = `Last synced ${ago(syncedAt)}.${mine}`; }
+    } else if (syncedAt) { 
+      const k = mirrorKinds || {}, stuck = (k.edits || 0) + (k.notes || 0);
+      a = waiting ? 'Not everything is in Anki yet' : 'Up to date with Anki';
+      b = `Last synced ${ago(syncedAt)}.${mine}${stuck && syncedAt > Date.now() - 60000 ? ` If a card is open for editing in Anki on your computer, close it and sync again.` : ''}`
+        + (k.steps ? ` ${plural(k.steps, 'card')} you're still learning: your answers are in Anki, and ${k.steps === 1 ? 'its next date follows' : 'their next dates follow'} once you finish ${k.steps === 1 ? 'it' : 'them'} here.` : '');
+    }
     else { a = 'Not synced yet'; b = 'Tap Sync now to bring your cards here.'; }
     if (T.textContent !== a) T.textContent = a;
     if (X.textContent !== b) X.textContent = b;
@@ -184,7 +193,7 @@ const SyncUI = (() => {
     return [`Flow ${v} · ${new Date().toString().slice(0, 24)}`,
       navigator.userAgent, `address: ${local(u) ? 'this device' : /\.ts\.net/i.test(u) ? 'Tailscale' : 'other'}, ${u.split(':')[0]} · online: ${navigator.onLine}`,
       `whole deck: ${cfg.mirror ? `on, ${mirrorReady ? 'ready' : 'not finished'}${info ? `, AnkiConnect ${info.mode}` : ''}` : 'off'} · on phone: ${deck.length} today, ${ahead.length} ahead`,
-      `waiting: ${queue.length} answers, ${tagQueue.length} tags, ${mirrorWaiting} in the copy`,
+      `waiting: ${queue.length} answers, ${tagQueue.length} tags, ${mirrorWaiting} in the copy${mirrorKinds ? ' ' + JSON.stringify(mirrorKinds) : ''}, ${ExStore.count()} explanations`,
       `last synced: ${syncedAt ? new Date(syncedAt).toString().slice(0, 24) : 'never'}`,
       `last problem: ${syncErr ? `${syncErr.kind || 'app'}: ${syncErr.message}` : 'none'}`, '', ...Net.log().slice(-60).map(line)].join('\n');
   }

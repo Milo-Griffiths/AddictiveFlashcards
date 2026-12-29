@@ -70,6 +70,8 @@ async function run(t, { old, fsrs }) {
         if (pend.has(cid)) {                                   // still in its learning steps (new AnkiConnect): the phone has it
           if (old) bad.push(`${cid} pending with the old AnkiConnect`);
           if (p.reps !== y.reps || p.type !== y.type || p.ivl !== y.ivl) bad.push(`${cid} phone ${JSON.stringify(p)} != control ${y.reps}/${y.type}/${y.ivl}`);
+          const h = (r) => JSON.stringify(r.filter((z) => !(z[6] === 4 && z[1] === 0)));
+          if (h(x.rows) !== h(y.rows)) bad.push(`${cid} in its steps, history\n  A ${h(x.rows)}\n  B ${h(y.rows)}`);
           continue;
         }
         const keys = ['type', 'queue', 'due', 'ivl', 'factor', 'reps', 'lapses', 'tags', 'did'];
@@ -144,6 +146,8 @@ async function run(t, { old, fsrs }) {
     await sync(t + 60e3);
     const waiting = await page.evaluate(async () => [...(await Mirror._.L.load()).cards.values()].filter((c) => c.dirty).length);
     assert.equal(waiting, old ? 0 : reviews.length, 'cards in their steps wait on the phone only with the new AnkiConnect');
+    assert.deepEqual(await page.evaluate(() => Mirror.waitingFor()), { answers: 0, edits: 0, notes: 0, tags: 0, steps: old ? 0 : reviews.length }, 'their answers are not waiting');
+    await sync(t + 90e3); await sync(t + 100e3);              // syncing again changes nothing and logs nothing twice
     await check('lapsed, at a sync');
     t += 3600e3;
     for (const cid of reviews) { await give(cid, 3, t); t += 60e3; }
