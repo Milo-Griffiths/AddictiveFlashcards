@@ -1151,7 +1151,7 @@ async function sync(refetch = true, all = false, here = false) {
     else { syncFails = 0; if (!onPhone()) { syncedAt = Date.now(); LS.set('syncedAt', syncedAt); } Net.note('sync done'); }
     await mirrorCount(); setStatus(); updateUndo();
     if (!cur) showDone();
-    SyncUI.draw();
+    SyncUI.draw(); SyncUI.diagnose(syncErr);
   }
   if (online) ExStore.send().catch((e) => console.warn('could not send explanations', e)).then(refreshExtras).catch((e) => console.warn('could not refresh explanations', e))
     .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(async () => CardSound.keep([deck, ahead, bench, practice ? practice.saved.deck : [], Object.values((await IDB.get('lcache')) || {}), Object.values((await IDB.get('pcache')) || {})])).then(() => LecMap.save()).then(() => Recap.save());
@@ -1786,7 +1786,7 @@ function showDone() {
   // a sync that failed: say so here, instead of "all caught up" on a phone with no cards
   const failed = !practice && !!syncErr && !syncing && !cfg.demo && !onPhone();
   $('#doneFail').hidden = !failed;
-  if (failed) $('#doneFailTxt').textContent = SyncUI.explain(syncErr)[0];
+  if (failed) $('#doneFailTxt').textContent = SyncUI.explain(syncErr).join(' ');
   if (failed && !stats.reviewed && !deck.length && !ahead.length) { $('#done .big').textContent = 'No cards here yet'; $('#doneStats').textContent = ''; $('#doneMistakes').hidden = true; $('#refresh').hidden = true; showReceipt(stats); return; }
   if (practice) {
     const s = practice.stats;

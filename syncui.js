@@ -4,19 +4,29 @@
    (data-mode="sync"), already syncing. app.js keeps `syncErr` (the last failure) and `syncedAt`. */
 const SyncUI = (() => {
   const box = $('#sySync'), T = $('#syTitle'), X = $('#syTxt'), go = $('#syGo'), chk = $('#syChk'), list = $('#syList');
-  const WAIT = 6000, STUCK = 20000;   // ms unanswered before saying so, and before offering to start again
+  const WAIT = 3000, STUCK = 10000;   // ms unanswered before saying so, and before offering to start again
   const secs = (ms) => `${Math.round(ms / 1000)} s`;
   const local = (u) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(u);
   const plural = (n, w) => `${n.toLocaleString('en-GB')} ${w}${n === 1 ? '' : 's'}`;
 
-  // what a failure means, in words: [what happened, what to do]
+  // what to call the computer: its Tailscale name usually says if it's a Mac
+  const pc = () => { try { return /mac/i.test(new URL(cfg.url).hostname.split('.')[0]) ? 'Mac' : 'computer'; } catch { return 'computer'; } };
+  const LOST = ['network', 'timeout', 'http'];   // failures that mean Anki wasn't there, so it's worth looking for it again
+
+  // what a failure means, in words: [what happened, what to do]. `why` is what diagnose() found out afterwards.
   function explain(e) {
     const u = cfg.url || '', msg = (e && e.message) || '', kind = e && e.kind;
     if (navigator.onLine === false) return ['This phone has no internet connection.', 'Turn on Wi-Fi or mobile data, then try again.'];
     if (location.protocol === 'https:' && /^http:/i.test(u) && !local(u)) return ["The address starts with http, which phones block here.", 'Use the https:// address from Tailscale Serve.'];
     if (local(u) && MOBILE) return ['The address says localhost, which means this phone, not your computer.', 'Use your Tailscale https://….ts.net address.'];
     if (kind === 'stopped') return ['Stopped.', 'Tap Sync now to go again. It carries on from where it got to.'];
-    if (kind === 'timeout') return ['Anki stopped answering.', 'Wake your computer, open Anki, and close any message or window it has open. Then try again: it carries on from where it got to.'];
+    if (LOST.includes(kind) && e.why) {
+      if (e.why === 'silent') return [`Your ${pc()} isn't answering.`, "It's probably asleep. Wake it and open Anki."];
+      if (e.why === 'no') return local(u) ? ["Anki isn't open.", 'Open Anki.'] : [`Couldn't find your ${pc()}.`, /\.ts\.net/i.test(u) ? `Turn on Tailscale on this phone and on your ${pc()}, and check it's awake.` : "Check that it's on and that the address is right."];
+      if (kind === 'timeout') return ['Anki stopped answering.', `Look at Anki on your ${pc()} and close any message it has open.`];
+      if (kind === 'network') return [`Your ${pc()} is on, but Anki isn't answering.`, 'Open Anki on it.'];
+    }
+    if (kind === 'timeout') return ['Anki stopped answering.', `Wake your ${pc()} and open Anki.`];
     if (kind === 'http') return ["Something answered at that address, but it wasn't Anki.", 'Open Anki on your computer and check the address is right.'];
     if (/api key/i.test(msg)) return ['Anki wants a password.', "Enter AnkiConnect's API key under Your cards."];
     if (msg === 'unsupported') return ['This AnkiConnect is too old to keep the whole deck here.', 'In Anki: Tools, Add-ons, Check for Updates. Then restart Anki.'];
@@ -24,10 +34,10 @@ const SyncUI = (() => {
     if (kind === 'anki') return [`Anki reported a problem: ${msg}`, 'Try again. If it keeps happening, copy the details below.'];
     if (kind && kind !== 'network') return [msg || 'Something went wrong.', 'Try again. If it keeps happening, copy the details below.'];
     if (!kind) return [`Something went wrong in the app: ${msg || 'unknown error'}`, 'Try again. If it keeps happening, copy the details below.'];
-    return ["Couldn't reach your computer.", 'Check that it’s awake with Anki open, and that Tailscale is on, on both this phone and the computer.'];
+    return [`Couldn't reach your ${pc()}.`, "Check that it's awake with Anki open."];
   }
   // the slow request being waited for, once it's worth mentioning
-  const waitText = () => { const w = Net.waiting(); return w > WAIT ? `Waiting for Anki to answer · ${secs(w)}` : ''; };
+  const waitText = () => { const w = Net.waiting(); return w > STUCK ? `No answer for ${secs(w)}. Wake your ${pc()} and open Anki.` : w > WAIT ? `Waiting for Anki on your ${pc()} · ${secs(w)}` : ''; };
 
   const usable = () => !onPhone() && !cfg.demo && !!cfg.url;
   function draw() {
@@ -40,10 +50,10 @@ const SyncUI = (() => {
     let a, b;
     if (busy) {
       a = 'Syncing with Anki';
-      b = stuck ? `${waitText() || 'No progress for a while'}. Is the computer awake, with Anki open?`
-        : waitText() || (Load.on && Load.label ? Load.label + (Load.count ? ` · ${Load.count}` : '') : 'Sending your answers');
+      b = waitText() || (stuck ? `No progress for a while. Wake your ${pc()} and open Anki.` : '')
+        || (Load.on && Load.label ? Load.label + (Load.count ? ` · ${Load.count}` : '') : 'Sending your answers');
     } else if (syncErr) {
-      const [what, fix] = explain(syncErr); a = "Couldn't sync"; b = `${what} ${fix}${mine}`;
+      const [what, fix] = explain(syncErr); a = "Couldn't sync"; b = `${what} ${fix}${LOST.includes(syncErr.kind) ? ' Syncing carries on by itself once Anki answers.' : ''}${mine}`;
     } else if (syncedAt) { a = waiting ? 'Synced, with changes waiting' : 'Up to date with Anki'; b = `Last synced ${ago(syncedAt)}.${mine}`; }
     else { a = 'Not synced yet'; b = 'Tap Sync now to bring your cards here.'; }
     if (T.textContent !== a) T.textContent = a;
@@ -66,6 +76,32 @@ const SyncUI = (() => {
     draw();
   }
   go.onclick = () => { haptic(1); start(); };
+
+  // After a sync that found no Anki: is the computer silent (asleep), nowhere to be found, or on with Anki shut?
+  async function diagnose(e) {
+    if (!usable() || !e || !LOST.includes(e.kind) || navigator.onLine === false) return;
+    const k = await knock(4000);
+    if (syncErr !== e || syncing) return;
+    e.why = k; Net.note(`looked for the computer: ${k === 'yes' ? 'it answers' : k === 'silent' ? 'silent' : 'not found'}`);
+    if (!cur && !practice) showDone();
+    draw();
+  }
+  // While you're looking at a failed sync, keep looking for Anki, and sync as soon as it answers. (Asked outside Net,
+  // so the log isn't filled with it.)
+  let looking = false, lookAt = 0;
+  async function look() {
+    const e = syncErr, seen = $('#sheet').hidden ? !$('#doneFail').hidden && !$('#done').hidden : $('#sheet').dataset.mode === 'sync';
+    if (looking || checking || syncing || !seen || !e || !LOST.includes(e.kind) || !usable() || document.visibilityState !== 'visible' || Date.now() < lookAt) return;
+    looking = true;
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 5000);
+    let there = false;
+    try {
+      const r = await fetch(cfg.url.replace(/\/+$/, ''), { method: 'POST', body: JSON.stringify({ action: 'version', version: 6, ...(cfg.key ? { key: cfg.key } : {}) }), signal: ctl.signal });
+      const j = await r.json(); there = !!j && typeof j === 'object' && 'result' in j;
+    } catch {} finally { clearTimeout(tm); looking = false; }
+    lookAt = Date.now() + (there ? 30000 : 5000);   // (if it answers but the sync still fails, don't go round and round)
+    if (there && syncErr === e && !syncing && !checking) { Net.note('Anki is back'); sync(true, true); }
+  }
 
   /* ---------- the connection check ---------- */
   let checking = false;
@@ -168,6 +204,6 @@ const SyncUI = (() => {
   function mode(m) { const s = $('#sheet'); if (m) s.dataset.mode = m; else delete s.dataset.mode; $('#sheet h2').textContent = m ? 'Sync' : 'Settings'; }
   $('#syAll').onclick = () => { mode(''); if (syncErr) openGroup('gCards'); haptic(1); };
   $('#ldWhy').onclick = $('#doneWhy').onclick = () => open(false);
-  setInterval(() => { if (syncing) { Load.paint(); $('#ldWhy').hidden = Net.waiting() < WAIT; draw(); } }, 1000);
-  return { draw, open, mode, explain, waitText, check };
+  setInterval(() => { look(); if (syncing) { Load.paint(); $('#ldWhy').hidden = Net.waiting() < WAIT; draw(); } }, 1000);
+  return { draw, open, mode, explain, waitText, check, diagnose };
 })();

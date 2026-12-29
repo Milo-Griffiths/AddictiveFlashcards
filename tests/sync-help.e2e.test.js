@@ -45,7 +45,7 @@ test('a computer that never answers: says so, offers to start again, and the che
   await page.waitForFunction(() => syncing && Net.waiting() > 0);
   assert.equal(await page.isVisible('#load'), true);
   await page.waitForFunction(() => /Waiting for Anki/.test($('#load .ldLbl').textContent), null, { timeout: 12000 });
-  await page.waitForSelector('#ldWhy:not([hidden])');
+  await page.waitForFunction(() => /^No answer for 1\d s\. Wake your Mac/.test($('#load .ldLbl').textContent), null, { timeout: 12000 });
   await page.click('#ldWhy');
   assert.equal(await page.isVisible('#sySync'), true); assert.equal(await page.isVisible('#sGroups'), false, 'only the sync box');
   assert.match(await text(page, '#syTitle'), /Syncing/);
@@ -55,7 +55,7 @@ test('a computer that never answers: says so, offers to start again, and the che
   await page.click('#syGo');
   await page.waitForFunction(() => !syncing && syncErr && syncErr.kind === 'network', null, { timeout: 15000 });
   assert.ok(asked > n);
-  assert.match(await text(page, '#syTitle'), /Couldn't sync/); assert.match(await text(page, '#syTxt'), /Tailscale/);
+  assert.match(await text(page, '#syTitle'), /Couldn't sync/); assert.match(await page.waitForFunction(() => syncErr.why === 'no') && await text(page, '#syTxt'), /Couldn't find your Mac.*Tailscale.*by itself/);
   // the check stops at the step that fails and says what to do
   await page.click('#syChk'); await page.waitForSelector('#syList .bad');
   assert.match(await text(page, '#syList .bad'), /Couldn't find your computer.*Tailscale/);
@@ -69,6 +69,28 @@ test('a computer that never answers: says so, offers to start again, and the che
   await page.click('#syAll'); assert.equal(await page.isVisible('#sGroups'), true);
   await page.click('#sClose'); await page.waitForTimeout(600);
   assert.equal(await page.isVisible('#doneFail'), true); assert.match(await text(page, '#done .big'), /No cards here yet/);
+  assert.deepEqual(errors, []);
+});
+
+test('says if the computer is asleep or Anki is shut, and syncs by itself once Anki is back', { skip }, async (t) => {
+  let mode = 'shut';
+  const cors = { 'access-control-allow-origin': '*' };
+  const { page, errors } = await setUp(t, { ...CFG, mirror: false }, { route: (r) => {
+    const get = r.request().method() === 'GET';
+    if (mode === 'shut') return get ? r.fulfill({ status: 502, body: '' }) : r.abort();   // what Tailscale does with Anki shut
+    if (mode === 'asleep') return get ? undefined : r.abort();
+    const q = JSON.parse(r.request().postData()), one = (a) => ({ result: a.action === 'version' ? 6 : a.action === 'getNumCardsReviewedToday' ? 0 : a.action === 'getDeckConfig' ? null : a.action === 'getReviewsOfCards' ? {} : [], error: null });
+    return r.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(q.action === 'multi' ? { result: q.params.actions.map(one), error: null } : one(q)) });
+  } });
+  await page.waitForFunction(() => !syncing && syncErr && syncErr.why === 'yes', null, { timeout: 15000 });
+  await page.waitForFunction(() => /Your Mac is on, but Anki isn't answering\. Open Anki/.test($('#doneFailTxt').textContent) && !$('#done').hidden);
+  mode = 'asleep';
+  await page.evaluate(() => { sync(true, true); });
+  await page.waitForFunction(() => !syncing && syncErr && syncErr.why === 'silent', null, { timeout: 20000 });
+  await page.waitForFunction(() => /probably asleep\. Wake it/.test($('#doneFailTxt').textContent));
+  mode = 'up';                                                 // nobody taps anything
+  await page.waitForFunction(() => !syncing && !syncErr && syncedAt, null, { timeout: 15000 });
+  await page.waitForFunction(() => $('#doneFail').hidden && !$('#done').hidden);
   assert.deepEqual(errors, []);
 });
 

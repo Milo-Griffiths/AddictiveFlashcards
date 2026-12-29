@@ -194,7 +194,7 @@ Syncing is quick: the requests go to Anki together (a sync is a couple of round 
 
 The dot next to the cards-left count (top left) shows the state: **green** synced, **blinking blue** syncing, **amber** answers waiting (shown as e.g. **↑3**; on a narrow screen this note is hidden, but the count always shows), **grey** offline. Tap it to sync and see how it's going.
 
-**The Sync box** at the top of Settings says when you last synced, how far a sync has got, or what went wrong and how to fix it. **Check** goes through the connection one step at a time (phone online, address, computer, Anki, speed, storage) and stops at the step that fails. **Details** keeps a log of recent syncs, with a button to copy it. A sync that loses its connection tries again by itself, and one that was cut short carries on from the cards it already has.
+**The Sync box** at the top of Settings says when you last synced, how far a sync has got, or what went wrong and how to fix it. **Check** goes through the connection one step at a time (phone online, address, computer, Anki, speed, storage) and stops at the step that fails. **Details** keeps a log of recent syncs, with a button to copy it. If your computer is asleep or Anki is shut, it says which, and syncs by itself once Anki answers. A sync that loses its connection tries again, and one that was cut short carries on from the cards it already has.
 
 ## The whole deck on the phone (no time limit)
 
