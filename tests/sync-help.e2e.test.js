@@ -140,7 +140,7 @@ test('the status bar has the colour of the top of the page, whatever is open', {
     await page.evaluate((x) => applyTheme(x), th);
     for (const open of [[], ['ex'], ['sheet'], ['topics'], ['stats'], ['stats', 'ex'], ['report'], ['edit']]) {
       await page.evaluate((ids) => { for (const id of ['ex', 'sheet', 'topics', 'stats', 'report', 'edit']) document.getElementById(id).hidden = !ids.includes(id); }, open);
-      await page.waitForTimeout(open.length ? 230 : 30);
+      await page.waitForTimeout(300);
       const want = await page.evaluate(() => getComputedStyle($('#sbar')).backgroundColor);
       const shot = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 4 }, scale: 'css' });
       const got = await page.evaluate(async (b64) => {
@@ -180,5 +180,40 @@ for i in range(400):
   assert.equal(await page.evaluate(async () => [...(await Mirror.store.load()).cards.values()].filter((c) => c.due == null).length), 0, 'every due day is known');
   assert.match(await text(page, '#syTitle'), /Up to date/);
   seen = []; await page.click('#syGo'); await page.waitForFunction(() => !syncing); assert.equal(seen.length, 0, 'nothing is downloaded twice');
+  assert.deepEqual(errors, []);
+});
+
+// iOS fades its strip from the last colour it was given, so at any frame it shows the colour set the frame before:
+// that has to be what the dimming makes of the header right then.
+test('the status bar darkens and lightens in step with the dimming', { skip }, async (t) => {
+  const { page, errors } = await setUp(t, null);
+  await page.waitForFunction(() => !$('#sheet').hidden); await page.click('#sDemo'); await page.waitForFunction(() => cur && $('#sheet').hidden);
+  await page.waitForTimeout(400);
+  const film = (act) => page.evaluate(async (act) => {
+    const num = (c) => c.match(/[\d.]+/g).map(Number), rows = [], base = num(getComputedStyle($('#sbar')).backgroundColor), t0 = performance.now();
+    let given = base, pokes = 0; const m = new MutationObserver((l) => { pokes += l.length; }); m.observe(document.body.lastElementChild.tagName === 'I' ? document.body.lastElementChild : [...document.querySelectorAll('body > i')].pop(), { attributes: true, attributeFilter: ['style'] });
+    const hdr = window.hdr || (window.hdr = base);   // the header with nothing open
+    document.getElementById(act[0]).hidden = act[1];
+    if (act[2]) document.getElementById(act[2]).hidden = false;
+    while (performance.now() - t0 < 420) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const l = [...document.querySelectorAll('.scrim, .dimout')].filter((s) => s.getClientRects().length).map((s) => { const c = getComputedStyle(s); return [num(c.backgroundColor), +c.opacity]; });
+      const page = l.reduce((b, [c, o]) => b.slice(0, 3).map((v, i) => v + (c[i] - v) * (c[3] ?? 1) * o), hdr);
+      rows.push({ t: Math.round(performance.now() - t0), page: page[0], strip: given[0], k: l.map((x) => +x[1].toFixed(2)).join() });
+      given = num(getComputedStyle($('#sbar')).backgroundColor);
+    }
+    return { rows, pokes, left: document.querySelectorAll('.dimout').length };
+  }, act);
+  for (const th of ['paper', 'print']) {
+    await page.evaluate((x) => { delete window.hdr; applyTheme(x); }, th); await page.waitForTimeout(100);
+    for (const act of [['ex', false], ['ex', true], ['sheet', false], ['sheet', true, 'topics'], ['topics', true]]) {
+      const { rows, pokes, left } = await film(act), off = rows.map((r) => Math.abs(r.page - r.strip)), swap = !!act[2];
+      if (process.env.TINT_DEBUG) console.log(th, act.join(), 'worst', Math.max(...off).toFixed(1), 'pokes', pokes, JSON.stringify(rows.map((r) => [r.t, Math.round(r.page), Math.round(r.strip)])));
+      assert.ok(off.reduce((x, y) => x + y, 0) / off.length < 1.5 && Math.max(...off) <= 14, `${th} ${act}: ${off.map(Math.round)} apart`);   // (a dropped frame on a busy machine is a step out for one frame)
+      if (swap) assert.ok(Math.max(...rows.map((r) => r.page)) - Math.min(...rows.map((r) => r.page)) < 1, 'no flicker from one sheet to another');
+      else { assert.ok(pokes >= 5, 'iOS is told at each step'); assert.ok(new Set(rows.map((r) => Math.round(r.page))).size >= 5, 'it fades'); }
+      assert.equal(left, 0);
+    }
+  }
   assert.deepEqual(errors, []);
 });

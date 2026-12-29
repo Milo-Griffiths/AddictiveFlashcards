@@ -189,7 +189,8 @@ test('settings with Anki out of reach', { skip: !chromium && 'Playwright is not 
       const kept = await page.evaluate(async () => { await persist(); return [(await IDB.get('deck')).filter((c) => c.isNew).length, (await IDB.get('bench')).length]; });
       assert.deepEqual(kept, [7, await page.evaluate(() => bench.length)]);
       // Anki answers again: the answers go, and the day is fetched with the new numbers without being asked to
-      await page.waitForFunction(() => !syncing, null, { timeout: 60000 });
+      // (a changed setting waits for the sync under way, then starts its own up to 150 ms later: wait for that too)
+      await page.waitForFunction(() => { if (syncing) window.__idle = 0; else window.__idle = window.__idle || performance.now(); return window.__idle && performance.now() - window.__idle > 500; }, null, { timeout: 60000 });
       await page.evaluate(() => { window.__up = true; retryAt = 0; return sync(false, true); });
       assert.deepEqual(await page.evaluate(() => window.__sent.map((a) => a.cardId)), nid);
       assert.equal(await page.evaluate(() => LS.get('refetchDue')), false);

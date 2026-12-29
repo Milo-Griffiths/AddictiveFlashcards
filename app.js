@@ -314,17 +314,17 @@ const ak = (() => {
   let wait = null;
   function send(list) {
     if (list.length === 1) { const x = list[0]; anki(x.action, x.params, x.timeout).then(x.ok, x.rej); return; }
-    const timeout = Math.min(120000, Math.max(...list.map((x) => x.timeout)) + 500 * list.length);
+    const timeout = Math.min(120000, Math.max(...list.map((x) => x.timeout)) + list.reduce((s, x) => s + x.more, 0));
     anki('multi', { actions: list.map((x) => ({ action: x.action, version: 6, params: x.params })) }, timeout).then(
       (res) => list.forEach((x, i) => { try { x.ok(unwrap(res[i])); } catch (e) { x.rej(e); } }),
       (e) => list.forEach((x) => x.rej(e)));
   }
-  return (action, params = {}, timeout = 8000) => {
+  return (action, params = {}, timeout = 8000, more = 500) => {   // more: how much longer a batch may take for having this in it
     const key = akMemo && AK_PURE.has(action) ? action + JSON.stringify(params) : null;
     if (key && akMemo.has(key)) return akMemo.get(key);
     const p = new Promise((ok, rej) => {
       if (!wait) { wait = []; setTimeout(() => { const list = wait; wait = null; send(list); }, 0); }
-      wait.push({ action, params, timeout, ok, rej });
+      wait.push({ action, params, timeout, more, ok, rej });
     });
     if (key) { const memo = akMemo; memo.set(key, p); p.catch(() => memo.delete(key)); }
     return p;
@@ -584,7 +584,7 @@ function migrateExams() {
 }
 migrateExams();
 // a search sent with others (ak); one that fails counts as finding nothing, like a failed action inside a `multi`
-const findIds = (query) => ak('findCards', { query }, 15000).then((r) => (Array.isArray(r) ? r : []), () => []);
+const findIds = (query, more) => ak('findCards', { query }, 15000, more).then((r) => (Array.isArray(r) ? r : []), () => []);
 const resIds = (r) => { const v = r && r.result !== undefined ? r.result : r; return Array.isArray(v) ? v : []; };   // one result of a `multi`
 
 // Today's new cards. Anki hands them out in the order they were added, so a deck imported topic by topic
@@ -630,7 +630,7 @@ async function weakestFirst(scope, base, topic, fresh) {
   const tags = lectureKeys(await ak('getTags', {}, 5000), topic);   // lecture keys (subdecks when decks are topics)
   if (!tags.length) return { ids: fresh, lecs: [] };
   const live = `${scope} -is:suspended`;
-  const res = await Promise.all(tags.flatMap((t) => weakQueries(live, base, t)).map(findIds));
+  const res = await Promise.all(tags.flatMap((t) => weakQueries(live, base, t)).map((s) => findIds(s)));
   const want = new Set(fresh), taken = new Set(), lecs = [];
   tags.forEach((t, i) => {
     const [all, nw, r5, r7, r9] = res.slice(i * 5, i * 5 + 5).map((r) => r.length);
@@ -683,7 +683,7 @@ function warmNew(scope, base, tags) {
   quiet(ak('findCards', { query: base }));
   for (const [t] of activeGoals()) {
     findIds(`${base} ${topicQ(t)}`); findIds(`${scope} -is:suspended ${topicQ(t)} introduced:1`);
-    if (cfg.weakFirst) for (const k of lectureKeys(tags, t)) weakQueries(live, base, k).forEach(findIds);
+    if (cfg.weakFirst) for (const k of lectureKeys(tags, t)) weakQueries(live, base, k).forEach((s) => findIds(s));
   }
   if (cfg.mixNew) for (const t of topicKeys(tags)) quiet(ak('findCards', { query: `${base} ${topicQ(t)}` }, 15000));
 }
@@ -711,6 +711,7 @@ async function fetchDeckNow() {
   // chose to study, an earlier sync): Anki's own count only covers its limit, not this app's
   const introP = ak('findCards', { query: `${scope} introduced:1` }).catch(() => null);
   const dueP = ak('findCards', { query: `${scope} is:due -is:suspended -is:buried` });
+  const lateP = askLate(live), missedP = askMissed(live);
   const learnP = ak('findCards', { query: `${scope} is:learn -is:due -is:suspended -is:buried` });   // learning cards due later today
   // the coming week: the reviews Anki has due on each day
   const AHEAD = mirrorOn() ? 0 : aheadN();   // with the whole deck on the phone, every later day comes from it
@@ -721,7 +722,8 @@ async function fetchDeckNow() {
   for (const d of (lastDecks || []).filter(inScope)) ak('getDeckConfig', { deck: d }).catch(() => {});
   warmNew(scope, `${scope} is:new -is:suspended -is:buried`, lastTags);
 
-  const [decks, st, intro, due, learn, mods] = await Promise.all([namesP, statsP, introP, dueP, learnP, modsP]);
+  const [decks, st, intro, dueIds, learn, mods, late, missed] = await Promise.all([namesP, statsP, introP, dueP, learnP, modsP, lateP, missedP]);
+  const due = longestWaiting(dueIds, late, missed);
   LS.set('decks', decks);
   tagsP.catch(() => {});
   // which decks are topics (if any) before the new cards are picked: mixing and learn-by dates go by topic
@@ -763,7 +765,7 @@ async function fetchDeckNow() {
   const byId = new Map(info.map((c) => [c.cardId, c]));
   for (const c of cards) {
     const row = byId.get(c.id);
-    Object.assign(c, phaseOf(row, steps), dayOf.has(c.id) ? { day: dayAfter(today, dayOf.get(c.id)), notBefore: 0 } : {});
+    Object.assign(c, phaseOf(row, steps), dayOf.has(c.id) ? { day: dayAfter(today, dayOf.get(c.id)), notBefore: 0, ...(missed.has(c.id) ? { missed: true } : {}) } : {});
   }
   return { today: weave(cards.filter((c) => !c.day && !held.has(c.id))), ahead: cards.filter((c) => c.day), bench: cards.filter((c) => held.has(c.id)) };
 }
@@ -788,7 +790,24 @@ function phaseOf(c, steps) {
     notBefore: c.queue === 1 && c.due > 1e9 ? Math.max(0, c.due * 1000) : 0,
   };
 }
-// reviews in due order, new cards woven in every ~4th slot
+// Anki lists due cards by card number. In that order, stopping part-way through each day would show the same
+// low-numbered cards day after day and never reach the rest, so the ones waiting longest come first. Asked as
+// a few searches, since a list of due cards doesn't say when each was due: [from, to) days ago, longest first.
+const LATE = [[90, 0], [60, 90], [30, 60], [21, 30], [14, 21], [10, 14], ...[9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((n) => [n, n + 1])];
+const QUICK = 20;   // (these take a few ms each, and shouldn't make the wait for a sleeping computer longer)
+const askLate = (live) => Promise.all(LATE.map(([a, b]) => findIds(`${live} is:due prop:due<=${-a}${b ? ` prop:due>${-b}` : ''}`, QUICK)));
+// Cards you got wrong the last time you saw them, in the past week, are the easiest to forget again, so they don't
+// wait behind the rest: wrong on the day j days ago, and not answered on any day since.
+const askMissed = (live) => Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((j) => findIds(`${live} rated:${j + 1}:1${j ? ` -rated:${j}` : ''}`, QUICK))).then((r) => new Set(r.flat()));
+// Cards due the same day are shuffled, differently each day but the same all day, so a sync doesn't reorder
+// them. Cards in no group (a learning step that's up) go first.
+function longestWaiting(ids, late, missed) {
+  const at = new Map(), day = ankiDay(), mix = new Map();
+  late.forEach((l, i) => { for (const id of l) if (!at.has(id)) at.set(id, missed.has(id) ? 1 : i + 2); });
+  for (const id of ids) { let h = 2166136261; for (const ch of `${day}:${id}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); mix.set(id, (h ^ (h >>> 13)) >>> 0); }
+  return ids.slice().sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0) || mix.get(a) - mix.get(b) || a - b);
+}
+// reviews in the order above, new cards woven in every ~4th slot
 function weave(cards) {
   const revs = cards.filter((c) => !c.isNew), news = cards.filter((c) => c.isNew), out = [];
   while (revs.length || news.length) {
@@ -807,7 +826,9 @@ function releaseAhead() {
   ahead = ahead.filter((c) => c.day > t);
   const into = practice ? practice.saved : null, list = into ? into.deck : deck, have = new Set(list.map((c) => c.id));
   const add = weave(due.filter((c) => !have.has(c.id)).map((c) => ({ ...c, day: undefined })));
-  list.push(...add);
+  // the ones you got wrong don't wait behind the cards left over from before (the one on screen stays first)
+  const soon = add.filter((c) => c.missed), on = into ? into.cur : cur;
+  list.splice(on && list[0] === on ? 1 : 0, 0, ...soon); list.push(...add.filter((c) => !c.missed));
   if (into) into.total += add.length; else total += add.length;
   persist(); saveAhead();
   return add.length > 0;
@@ -1103,6 +1124,8 @@ const stayAwake = async () => { try { return await navigator.wakeLock.request('s
 async function sync(refetch = true, all = false, here = false) {
   if (cfg.demo || syncing || !hasSource()) { setStatus(); return; }
   const owed = !refetch && !onPhone() && !!LS.get('refetchDue', false);   // settings changed since Anki was last asked
+  // a new day with the whole deck here: today's cards are picked from it at once, not after Anki has failed to answer
+  if (refetch && mirrorOn() && (LS.get('dayPlan', null) || {}).day !== ankiDay()) here = true;
   syncing = true; setStatus();
   // The big loading screen is for when there's nothing on the phone yet, or you asked for more cards;
   // a refresh in the background (back in the app, a new topic) shows a small bar on the done screen instead.
@@ -1115,7 +1138,7 @@ async function sync(refetch = true, all = false, here = false) {
     await flushTags();
     let picked = false;   // today already picked from the copy, and nothing newer came
     if (cfg.mirror && !onPhone() && cfg.url) {
-      if (here && mirrorOn()) { await takeDeck(await fetchDeck()); picked = true; }
+      if (here && mirrorOn()) { await takeDeck(await fetchDeck()); picked = true; lastFetch = Date.now(); fetchDay = ankiDay(); }
       // the whole deck on the phone: send what happened here, then bring the copy up to date. With Anki out of
       // reach, study goes on from the copy.
       const err = await syncMirror(refetch || owed, asked);
@@ -3678,7 +3701,7 @@ function answer(ease, dir, px, py) {
     }
     const d = ns ? 0 : offlineGap(card, ease);
     if (d >= 1 && d <= aheadN() && !mirrorOn()) {
-      h.aheadIn = { ...card, repeat: true, isNew: false, learn: false, phase: 'review', step: 0, next: null, notBefore: 0, gap: d, day: dayAfter(ankiDay(), d) };
+      h.aheadIn = { ...card, repeat: true, isNew: false, learn: false, phase: 'review', step: 0, next: null, notBefore: 0, gap: d, day: dayAfter(ankiDay(), d), missed: ease === 1 || !!(mistakes.day === ankiDay() && mistakes.cards[card.id]) };
       ahead.push(h.aheadIn);
     }
     if (h.aheadIn || h.aheadOut.length) saveAhead();
