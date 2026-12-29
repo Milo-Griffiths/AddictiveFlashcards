@@ -192,7 +192,9 @@ Syncing is quick: the requests go to Anki together (a sync is a couple of round 
 
 **Settings work offline too.** Everything in Settings and the learn-by dates can be changed with Anki closed, and takes effect at once from the cards already on the phone: a higher new-card number brings later days' cards forward, a lower one moves them back. The new settings are used for a full sync as soon as Anki answers. What has to be downloaded first waits for that: a deck that was never on the phone, or more days ahead. Anki's own daily limit still applies, and Settings says so when it's the lower one. Editing, adding and deleting cards offline needs the whole deck on the phone (below).
 
-The dot next to the cards-left count (top left) shows the state: **green** synced, **blinking blue** syncing, **amber** answers waiting (shown as e.g. **↑3**; on a narrow screen this note is hidden, but the count always shows), **grey** offline. Tap it to force a sync.
+The dot next to the cards-left count (top left) shows the state: **green** synced, **blinking blue** syncing, **amber** answers waiting (shown as e.g. **↑3**; on a narrow screen this note is hidden, but the count always shows), **grey** offline. Tap it to sync and see how it's going.
+
+**The Sync box** at the top of Settings says when you last synced, how far a sync has got, or what went wrong and how to fix it. **Check** goes through the connection one step at a time (phone online, address, computer, Anki, speed, storage) and stops at the step that fails. **Details** keeps a log of recent syncs, with a button to copy it. A sync that loses its connection tries again by itself, and one that was cut short carries on from the cards it already has.
 
 ## The whole deck on the phone (no time limit)
 
@@ -448,6 +450,7 @@ Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_f
 | Message or symptom | Fix |
 |---|---|
 | *Can't reach Anki right now* | Is Anki open? Is the URL right? On a phone, check Tailscale is connected on both devices, and that `tailscale serve` is still running (`tailscale serve status`). |
+| A sync stops part way, or is stuck on one percentage | Open Settings and tap **Check**. Usually the computer has gone to sleep or Anki has a window open. On a Mac, update AnkiConnect (Tools → Add-ons → Check for Updates) and restart Anki: older versions let macOS pause Anki in the background. Then tap **Try again**; it carries on from where it got to. |
 | Works on the computer but not the phone | `localhost` on a phone means the phone itself. Use the Tailscale `https://….ts.net` address. |
 | *iOS blocks plain http from an https page* | Use an `https://` address (Tailscale, option C) or run your own copy (option B). |
 | Browser console says *blocked by CORS policy* | The app's origin isn't in `webCorsOriginList`, or Anki wasn't restarted. The origin must match exactly, port included. |
@@ -461,7 +464,7 @@ There's no server, account or analytics (daily reminders, if you turn them on, c
 
 ## Files
 
-`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `qrshare.js` (sharing by QR code), `worker/` (the reminder server, which also holds decks shared by QR code), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
+`index.html`, `style.css`, `themes.css` and `fonts/` (the Look themes), `app.js` (all the logic), `net.js` (every request to Anki: time limits, retries and the sync log), `syncui.js` (the Sync box and connection check), `taps.js` (making sure a tap on a button counts), `tint.js` (the status bar's colour), `local.js` (decks kept on the phone: FSRS scheduling and the AnkiConnect requests answered locally), `apkg.js` and `vendor/` (reading deck files on the phone), `interact.js` (steps, switches and notes), `sw.js` (offline cache and reminder notifications), `remind.js` and `remind-text.js` (daily goal and reminders), `qrshare.js` (sharing by QR code), `worker/` (the reminder server, which also holds decks shared by QR code), `manifest.webmanifest`, and `icons/`. There's no build step. To host your own copy on GitHub Pages: fork the repo, then **Settings → Pages → Deploy from a branch → `main` / root**, and add your Pages origin to `webCorsOriginList`.
 
 ## Tests
 

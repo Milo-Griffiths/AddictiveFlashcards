@@ -167,6 +167,7 @@ function dropMistake(id) { if (mistakes.cards[id]) { delete mistakes.cards[id]; 
 let cur = null, curEl = null, nextEl = null;
 let pin = null;       // the card the next render must show (an undone answer, or the one on screen when the app closed)
 let total = 0, doneCount = 0, combo = 0;
+let syncErr = null, syncedAt = LS.get('syncedAt', 0), syncFails = 0;   // the last sync's failure ({kind, message}: net.js), and when one last worked
 let online = false, syncing = false, lastFetch = 0, retryAt = 0, fetchDay = null;
 let phoneCards = 0;   // cards in the decks on this phone (Settings → On this phone)
 let stats = LS.get('stats', {});
@@ -287,17 +288,15 @@ async function anki(action, params = {}, timeout = 8000) {
   if (!cfg.url) throw new Error('No AnkiConnect URL set');
   const body = { action, version: 6, params };
   if (cfg.key) body.key = cfg.key;
-  const ctl = new AbortController();
-  const tm = setTimeout(() => ctl.abort(), timeout);
   try {
-    const r = await fetch(cfg.url.replace(/\/+$/, ''), { method: 'POST', body: JSON.stringify(body), signal: ctl.signal });
-    const j = await r.json();
-    if (j.error) throw new Error(j.error);
+    const j = await Net.post(cfg.url.replace(/\/+$/, ''), body, timeout);
+    if (!j || typeof j !== 'object') throw Net.fail('http', 'That address answered, but not as AnkiConnect');
+    if (j.error) throw Net.fail('anki', typeof j.error === 'string' ? j.error : JSON.stringify(j.error));
     return j.result;
   } catch (e) {
     if (mirrorOn()) return Mirror.call(action, params);   // the deck list, with Anki out of reach: the copy's own
     throw e;
-  } finally { clearTimeout(tm); }
+  }
 }
 
 // Every request to Anki costs a round trip (a phone on 4G reaching a Mac over Tailscale: ~100-200 ms), and Anki
@@ -878,10 +877,10 @@ async function cardsInfo(ids, track, reuse) {
   let done = 0;
   if (track) Load.at('cards', 0, ids.length);
   const res = await pool(parts.map((part) => async () => {
-    const [ci, ni] = await anki('multi', { actions: [
+    const [ci, ni] = await Net.again((ms) => anki('multi', { actions: [
       { action: 'cardsInfo', version: 6, params: { cards: part } },
       { action: 'notesInfo', version: 6, params: { query: 'cid:' + part.join(',') } },
-    ] }, 30000);
+    ] }, ms), 60000);
     const rows = await CardSound.resolve(unwrap(ci));   // the file names of its sounds (cardsound.js)
     try { notes.push(...unwrap(ni)); } catch {}
     done += part.length; if (track) Load.at('cards', done, ids.length);
@@ -902,7 +901,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
   const missing = noteIds.filter((id) => !got.has(id)), parts = [];
   for (let i = 0; i < missing.length; i += 200) parts.push(missing.slice(i, i + 200));
   if (track) Load.at('tags', 0, 1);
-  for (const list of await pool(parts.map((p) => () => anki('notesInfo', { notes: p }, 20000)))) for (const n of list) if (n && n.noteId) got.set(n.noteId, n);
+  for (const list of await pool(parts.map((p) => () => Net.again((ms) => anki('notesInfo', { notes: p }, ms), 40000)))) for (const n of list) if (n && n.noteId) got.set(n.noteId, n);
   {
     for (const n of got.values()) {
       const tags = tagsNow(n.noteId, n.tags);
@@ -1097,6 +1096,8 @@ async function takeDeck(got) {
   }
 }
 
+// A phone that locks itself cuts its downloads off, so the screen stays on during a sync you asked for.
+const stayAwake = async () => { try { return await navigator.wakeLock.request('screen'); } catch { return null; } };
 // `here`: settings changed, so with the whole deck on the phone pick today again from the copy before
 // asking Anki anything.
 async function sync(refetch = true, all = false, here = false) {
@@ -1105,9 +1106,11 @@ async function sync(refetch = true, all = false, here = false) {
   syncing = true; setStatus();
   // The big loading screen is for when there's nothing on the phone yet, or you asked for more cards;
   // a refresh in the background (back in the app, a new topic) shows a small bar on the done screen instead.
-  if (refetch) Load.begin(!$('#sheet').hidden ? $('#sMsg') : null, !Load.asked && (deck.length || doneCount || ahead.length || stats.reviewed));
-  Load.asked = false;
-  try {
+  if (refetch) Load.begin(!$('#sheet').hidden && onPhone() ? $('#sMsg') : null, !Load.asked && (deck.length || doneCount || ahead.length || stats.reviewed));
+  const asked = Load.asked, awake = asked ? await stayAwake() : null;
+  Load.asked = false; Net.touch(); Net.note(refetch ? 'sync' : 'sync (send only)');
+  let watch = 0, over = false;
+  const work = async () => {
     await flush(all);
     await flushTags();
     let picked = false;   // today already picked from the copy, and nothing newer came
@@ -1115,22 +1118,41 @@ async function sync(refetch = true, all = false, here = false) {
       if (here && mirrorOn()) { await takeDeck(await fetchDeck()); picked = true; }
       // the whole deck on the phone: send what happened here, then bring the copy up to date. With Anki out of
       // reach, study goes on from the copy.
-      const ok = await syncMirror(refetch || owed);
-      if (!ok && !mirrorReady) throw new Error('offline');
-      online = ok; if (ok) { retryAt = 0; picked = false; } else retryAt = Date.now() + 30000;
+      const err = await syncMirror(refetch || owed, asked);
+      if (over) return;
+      if (err) { syncErr = err; if (refetch) LS.set('refetchDue', true); }
+      // no copy yet: if Anki is answering, today's cards can still come the ordinary way
+      if (err && !mirrorReady && err.kind !== 'anki' && err.message !== 'unsupported') throw err;
+      online = !err; if (!err) { retryAt = 0; picked = false; } else retryAt = Date.now() + 30000;
     } else if (!owed) { online = true; retryAt = 0; }
     if ((refetch && !picked) || (owed && (online || !mirrorOn()))) {
-      const asked = settingsKey(), got = await fetchDeck();
+      const key = settingsKey(), got = await fetchDeck();
+      if (over) return;
       if (!mirrorOn()) { online = true; retryAt = 0; }
       lastFetch = Date.now(); fetchDay = ankiDay();
-      if (online && asked === settingsKey()) LS.set('refetchDue', false);
+      if (online && !syncErr && key === settingsKey()) LS.set('refetchDue', false);
       Search.build();   // refresh the offline search index in the background (at most every 12 hours)
       await takeDeck(got);
     }
+  };
+  syncErr = null;
+  try {
+    // Nothing asked and nothing answered for over a minute means something here has hung (iOS can leave this phone's
+    // storage unanswered for good): say so instead of syncing forever.
+    await Promise.race([work(), new Promise((_, no) => { watch = setInterval(() => { if (Net.idle() > 75000) no(Net.fail('storage', 'The sync stopped moving')); }, 2000); })]);
   } catch (e) {
-    online = false; retryAt = Date.now() + 30000;
+    over = true; online = false; retryAt = Date.now() + 30000; syncErr = e;
+    if (refetch && !onPhone()) LS.set('refetchDue', true);   // tried again by itself as soon as Anki answers
     console.warn('sync failed', e);
-  } finally { syncing = false; Load.end(); await mirrorCount(); setStatus(); updateUndo(); }
+  } finally {
+    clearInterval(watch); syncing = false; Load.end();
+    if (awake) awake.release().catch(() => {});
+    if (syncErr) { retryAt = Date.now() + Math.min(300e3, 30e3 * 2 ** syncFails++); Net.note('sync failed', null, `${syncErr.kind || 'app'}: ${syncErr.message}`); }
+    else { syncFails = 0; if (!onPhone()) { syncedAt = Date.now(); LS.set('syncedAt', syncedAt); } Net.note('sync done'); }
+    await mirrorCount(); setStatus(); updateUndo();
+    if (!cur) showDone();
+    SyncUI.draw();
+  }
   if (online) ExStore.send().catch((e) => console.warn('could not send explanations', e)).then(refreshExtras).catch((e) => console.warn('could not refresh explanations', e))
     .then(() => checkMedia()).catch((e) => console.warn('could not check pictures', e)).then(() => cacheLectures()).then(async () => CardSound.keep([deck, ahead, bench, practice ? practice.saved.deck : [], Object.values((await IDB.get('lcache')) || {}), Object.values((await IDB.get('pcache')) || {})])).then(() => LecMap.save()).then(() => Recap.save());
 }
@@ -1241,24 +1263,24 @@ function dealNew(cards, cap) {
   return [...days, left];
 }
 
-// One sync of the whole deck kept on the phone (mirror.js). True if Anki took everything and the copy is up to date.
+// One sync of the whole deck kept on the phone (mirror.js). Null if Anki took everything and the copy is up to date, otherwise the error.
 let mirrorPulledAt = 0;
-async function syncMirror(full) {
+async function syncMirror(full, asked) {
   // a quick sync (answers waiting) only sends; the copy itself is brought up to date on the normal syncs
   try {
     Load.use(MIRROR_PLAN);
     // A computer that's asleep doesn't refuse, it just never answers, and the sync's own requests wait up to a
     // minute. The copy is here to study from, so ask once, briefly, before starting.
-    if (mirrorReady) await Mirror.reach(cfg.url, cfg.key);
+    if (mirrorReady) await (asked ? Net.again((ms) => Mirror.reach(cfg.url, cfg.key, ms), 12000) : Mirror.reach(cfg.url, cfg.key));   // (a slow computer gets longer when you asked)
     const r = await Mirror.sync({ url: cfg.url, key: cfg.key, scope: scopeDecks().join('\n'), track: (k, d, n) => Load.at(k, d, n),
       media: full || !mirrorPulledAt, extras: full && Date.now() - mirrorPulledAt > 6 * 3600e3, pullCards: full || !mirrorReady });
-    if (r.pulled) mirrorPulledAt = Date.now();
+    if (r.pulled && r.media !== false) mirrorPulledAt = Date.now();
     mirrorReady = true;
     const info = Mirror.info();
     if (info && info.roll != null && cfg.rollHour !== info.roll) { cfg.rollHour = info.roll; saveCfg(); }
     if (cfg.ankiweb && r.sent) Mirror.ankiweb().catch(() => {});
     mirrorMsg(null);
-    return true;
+    return null;
   } catch (e) {
     console.warn('whole-deck sync failed', e);
     if (e && e.message === 'unsupported') {   // an AnkiConnect that can't take the answers back: study ahead instead
@@ -1267,7 +1289,7 @@ async function syncMirror(full) {
       renderMirrorUI();
     }
     mirrorMsg(e);
-    return false;
+    return e || Net.fail('app', 'unknown');
   }
 }
 async function mirrorCount() { mirrorWaiting = cfg.mirror && !onPhone() ? await Mirror.pending() : 0; }
@@ -1290,7 +1312,7 @@ async function mirrorMsg(e) {
   if (!cfg.mirror) { el.textContent = MIR_INTRO; el.className = 'muted fine'; return; }
   if (e && !mirrorReady) {
     el.textContent = e.message === 'unsupported' ? "This AnkiConnect can't take answers back, so the whole deck can't be kept here."
-      : "Couldn't reach Anki to download the deck. Open Anki on your computer and try again.";
+      : 'The whole deck isn’t here yet. ' + SyncUI.explain(e).join(' ');
     el.className = 'fine err'; return;
   }
   const info = Mirror.info();
@@ -1329,25 +1351,27 @@ const Load = {
     if (this.msg) this.was = this.msg.textContent;
     this.paint();
     // with nothing to study it shows at once (instead of a flash of "All caught up"); otherwise only if it's slow
-    if (!cur && !msg && !quiet) this.show(); else this.timer = setTimeout(() => this.show(), 250);
+    if (!cur && !msg && !quiet && $('#sheet').hidden) this.show(); else this.timer = setTimeout(() => this.show(), 250);
   },
   use(plan) { this.steps = plan; },
   // step `k` of the plan, `done` of `of` batches through it
   at(k, done, of) {
+    Net.touch();
     if (!this.on || !this.steps[k]) return;
     const [a, b, label] = this.steps[k];
     this.p = Math.max(this.p, a + (b - a) * (of ? Math.min(1, done / of) : 0));
     this.label = label;
-    this.count = (k === 'cards' || k === 'media') && of > 1 ? `${Math.min(done, of)} of ${of}` : '';
+    this.count = (k === 'cards' || k === 'media') && of > 1 ? `${Math.min(done, of).toLocaleString('en-GB')} of ${of.toLocaleString('en-GB')}` : '';
     this.paint();
   },
   paint() {
     const pct = Math.round(this.p * 100);
     for (const b of document.querySelectorAll('.ld')) { b.firstElementChild.style.width = pct + '%'; b.setAttribute('aria-valuenow', pct); }
-    $('#load .ldLbl').textContent = this.label;
+    $('#load .ldLbl').textContent = SyncUI.waitText() || this.label;
     $('#load .ldCnt').textContent = this.count;
     $('#dLoad .ldLbl').textContent = 'Checking Anki for new cards';
     if (this.msg && this.shown && this.on) this.msg.textContent = this.label + (this.count ? ` · ${this.count}` : '') + '…';
+    SyncUI.draw();
   },
   show() {
     if (!this.on) return;
@@ -1361,7 +1385,7 @@ const Load = {
   end() {
     clearTimeout(this.timer);
     if (!this.on) return;
-    this.on = false;
+    this.on = false; $('#ldWhy').hidden = true;
     if (!this.shown) return;
     this.p = 1; this.paint();
     // let the bar reach the end before it goes
@@ -1382,10 +1406,10 @@ function setStatus() {
   // the count of cards left always comes first; sync state is secondary (the dot colour shows it too)
   // (no "syncing" word: the dot blinks blue while it syncs, and the extra text crowded the header)
   // waiting answers show as "↑3" (3 waiting to upload) so it fits beside a long topic name on a phone
-  const state = cfg.demo ? '' : waiting ? `↑${waiting}` : online || syncing || onPhone() ? '' : 'offline';
+  const state = cfg.demo ? '' : waiting ? `↑${waiting}` : online || syncing || onPhone() ? '' : syncErr && !['network', 'timeout', 'http', 'stopped'].includes(syncErr.kind) ? 'sync problem' : 'offline';
   t.textContent = !hasSource() && !cfg.demo ? 'Set up' : `${left} left`;
   st.textContent = !hasSource() && !cfg.demo ? '' : state ? `· ${state}` : '';
-  el.setAttribute('aria-label', `${left} cards left` + (waiting ? `, ${waiting} waiting to sync` : '') + '. Tap to sync now.');
+  el.setAttribute('aria-label', `${left} cards left` + (waiting ? `, ${waiting} waiting to sync` : '') + '. Tap to sync now.' + (syncErr && !syncing ? ' The last sync failed.' : ''));
   // the topic / practice button says what you're looking at
   const b = $('#topicBtn');
   $('#topicLbl').textContent = practice ? 'Practice' : cfg.topic ? topicName(cfg.topic) + (cfg.lecture ? ` · ${lecNum(cfg.lecture) < 999 ? 'L' + lecNum(cfg.lecture) : lecTitle(cfg.lecture)}` : '') : 'All topics';
@@ -1759,6 +1783,11 @@ function showDone() {
   $('#doneMistakes').hidden = !nm || (practice && !replaying);
   $('#doneMistakes').textContent = replaying ? 'Replay them again' : `Replay today's mistakes · ${nm}`;
   $('#done .big').textContent = practice ? 'Practice complete' : 'All caught up';
+  // a sync that failed: say so here, instead of "all caught up" on a phone with no cards
+  const failed = !practice && !!syncErr && !syncing && !cfg.demo && !onPhone();
+  $('#doneFail').hidden = !failed;
+  if (failed) $('#doneFailTxt').textContent = SyncUI.explain(syncErr)[0];
+  if (failed && !stats.reviewed && !deck.length && !ahead.length) { $('#done .big').textContent = 'No cards here yet'; $('#doneStats').textContent = ''; $('#doneMistakes').hidden = true; $('#refresh').hidden = true; showReceipt(stats); return; }
   if (practice) {
     const s = practice.stats;
     $('#refresh').textContent = 'Practice again';
@@ -4057,7 +4086,7 @@ stage.addEventListener('pointermove', (e) => {
   drag.x = e.clientX; drag.y = e.clientY;
   drag.samples.push([e.clientX, e.clientY, performance.now()]); if (drag.samples.length > 6) drag.samples.shift();
 
-  if (!drag.mode && Math.hypot(dx, dy) > 8) {
+  if (!drag.mode && Math.hypot(dx, dy) > (drag.btn ? 14 : 8)) {   // (a finger rolls a little as it presses a button)
     const b = drag.body, vertical = Math.abs(dy) > Math.abs(dx);
     const canScroll = vertical && (dy < 0 ? hiddenBelow(b) > 2 : b.scrollTop > 0);   // only blank space left below: the swipe grades
     drag.mode = canScroll ? 'scroll' : 'drag';
@@ -4112,6 +4141,7 @@ const endDrag = (e) => {
   if (d.mode === 'scroll') return;
   if (!d.mode) { // tap
     if (d.btn) return reset();
+    if (Taps.header(d.x0, d.y0, curEl)) return reset();   // meant for a header button (taps.js)
     if (performance.now() - d.t0 < 400) {
       if (d.gl) { reset(); Nudge.found(); return Interact.note(d.gl); }                     // an underlined part: show its note
       if (d.img) { reset(); return Zoom.open(d.img); }
@@ -5402,7 +5432,7 @@ function openSheet(msg, cls) {
   cardsDirty = false;
   // nothing set up yet, or something to fix: open "Your cards"; otherwise every group starts closed
   for (const g of document.querySelectorAll('#sGroups .grp')) g.open = g.id === 'gCards' && (!hasSource() || cls === 'err' || (onPhone() && !phoneCards && !cfg.demo));
-  $('#sheet').hidden = false;
+  $('#sheet').hidden = false; SyncUI.mode(''); SyncUI.draw();
   $('#sheet .panel').scrollTop = 0;
   readSpeedUI();   // again, now Settings is showing, so the sample plays
   syncSourceUI();
@@ -5457,7 +5487,7 @@ for (const g of document.querySelectorAll('#sGroups .grp')) g.addEventListener('
   if (!$('#sheet').hidden) { SFX.pick(); setTimeout(() => g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); }
 });
 $('#gear').onclick = () => openSheet();
-$('#status').onclick = () => { Load.asked = true; sync(true, true); };
+$('#status').onclick = () => { if (onPhone() || cfg.demo) { Load.asked = true; sync(true, true); } else if (cfg.url) { SyncUI.open(true); SFX.open(); } else openSheet(); };
 $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
 $('#sClose').onclick = () => { closeSheet(); SFX.close(); };
 // instant-apply toggles, no connection needed
@@ -5520,15 +5550,7 @@ function applyTheme(t) {
   if (!THEMES[t]) t = 'classic';
   const root = document.documentElement;
   if (t === 'classic') root.removeAttribute('data-theme'); else root.dataset.theme = t;
-  // iOS Home Screen apps ignore a change to the existing tag's colour, so put in a fresh tag; that it does repaint
-  const old = $('meta[name=theme-color]');
-  if (!old || old.content !== THEMES[t]) {
-    const m = document.createElement('meta'); m.name = 'theme-color'; m.content = THEMES[t];
-    if (old) old.remove(); document.head.appendChild(m);
-  }
-  // iOS colours the status bar from #sbar, but only looks again when the fixed layers change: put it back in afresh
-  const bar = document.getElementById('sbar');
-  if (bar && document.body) document.body.insertBefore(bar, document.body.firstChild);
+  if (typeof Tint !== 'undefined') Tint.draw();   // the iPhone's status bar (tint.js)
   SFX.theme(t);
   for (const b of document.querySelectorAll('#sTheme button')) b.setAttribute('aria-checked', b.dataset.theme === t);
   if (document.body) Ink.redo();       // and colours written on the cards are checked against it
@@ -5570,17 +5592,15 @@ $('#sSave').onclick = async () => {
   if (!url) { m.className = 'err'; m.textContent = "Type your computer's Anki address first."; return; }
   try {
     const v = await anki('version', {}, 5000);
-    m.className = 'ok'; m.textContent = `Connected (AnkiConnect v${v}). Loading cards…`;
-    cardsDirty = false;
+    m.className = 'ok'; m.textContent = `Connected (AnkiConnect v${v}).`;
+    cardsDirty = false; Load.asked = true;
+    $('#sheet .panel').scrollTop = 0;
+    for (let i = 0; syncing && i < 100; i++) await new Promise((r) => setTimeout(r, 100));   // one already under way finishes first
     await sync(true, true);
-    closeSheet();
+    if (syncErr) m.textContent = ''; else closeSheet();   // what went wrong is in the sync box
   } catch (e) {
-    m.className = 'err';
-    m.textContent = 'Saved, but ' + (location.protocol === 'https:' && url.startsWith('http:') && !/localhost|127\.0\.0\.1/.test(url)
-      ? 'iPhones block plain http addresses here. Use an https one (for example from Tailscale Serve).'
-      : /localhost|127\.0\.0\.1/.test(url) && MOBILE
-      ? 'localhost means this phone, not your computer. Use your Tailscale https://….ts.net address.'
-      : "Anki can't be reached right now. You can keep studying the cards already here; answers are sent when it's back.");
+    m.className = 'err'; $('#sheet .panel').scrollTop = 0;
+    m.textContent = 'Saved, but not connected. ' + SyncUI.explain(e).join(' ');
   }
 };
 $('#sDemo').onclick = () => (cfg.demo ? exitDemo() : startDemo());

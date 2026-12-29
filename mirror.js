@@ -113,31 +113,29 @@ const Mirror = (() => {
 
   /* ---------- talking to Anki ---------- */
   const base = () => conn.url.replace(/\/+$/, '');
-  async function post(url, body, timeout, headers = {}) {
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), timeout);
-    try {
-      const r = await fetch(url, { method: 'POST', body: JSON.stringify(body), signal: ctl.signal, headers });
-      return await r.json();
-    } finally { clearTimeout(tm); }
-  }
+  const post = Net.post;
   async function legacy(action, params = {}, timeout = 30000) {
     const body = { action, version: 6, params }; if (conn.key) body.key = conn.key;
     const j = await post(base(), body, timeout);
-    if (j && j.error) throw new Error(j.error);
+    if (!j || typeof j !== 'object') throw Net.fail('http', "That address answered, but not as AnkiConnect");
+    if (j.error) throw Net.fail('anki', typeof j.error === 'string' ? j.error : JSON.stringify(j.error));
     return j.result;
   }
+  // the same, asked again if nothing comes back (reading only: see Net.again)
+  const read = (action, params, timeout = 60000) => Net.again((ms) => legacy(action, params, ms), timeout);
+  const readAll = (list, timeout = 60000) => Net.again((ms) => multi(list, ms), timeout);
   // several actions in one request: [{result} | {error}] (one failing doesn't stop the rest)
   async function multi(list, timeout = 60000) {
     if (!list.length) return [];
     const res = await legacy('multi', { actions: list.map(([action, params]) => ({ action, version: 6, params: params || {} })) }, timeout);
     return res.map((r) => (r && typeof r === 'object' && !Array.isArray(r) && 'error' in r ? r : { result: r, error: null }));
   }
-  const must = (r) => { if (r.error) throw new Error(r.error); return r.result; };
+  const must = (r) => { if (r.error) throw Net.fail('anki', String(r.error)); return r.result; };
   let rpcId = 0;
   async function v1(method, params = {}, timeout = 30000) {
     const headers = conn.key ? { Authorization: 'Bearer ' + conn.key } : {};
     const j = await post(base() + '/api/v1', { jsonrpc: '2.0', id: ++rpcId, method, params }, timeout, headers);
-    if (!j || j.error || !('result' in j)) throw new Error((j && j.error && (j.error.message || j.error.data || JSON.stringify(j.error))) || 'no answer');
+    if (!j || j.error || !('result' in j)) throw Net.fail('anki', (j && j.error && (j.error.message || j.error.data || JSON.stringify(j.error))) || 'no answer');
     return j.result;
   }
   const chunks = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
@@ -148,13 +146,18 @@ const Mirror = (() => {
   }
 
   // Which AnkiConnect is on the computer, and what it can write. null: it can't keep a copy in step.
-  async function detect() {
+  async function isNew() {
     try {
-      const c = await v1('collection.get', {}, 8000);
+      const c = await Net.again((ms) => v1('collection.get', {}, ms), 16000);
       if (c && c.scheduler) return { mode: 'new', fsrs: c.scheduler === 'fsrs' };
-    } catch {}
+    } catch (e) { if (e.kind === 'timeout' || e.kind === 'stopped') throw e; }   // no answer says nothing about which one it is
+    return null;
+  }
+  async function detect() {
+    const now = await isNew();
+    if (now) return now;
     // before the rewrite: setSpecificValueOfCard and insertReviews must both be there (2023 and later)
-    const [ver, ins, ids] = await multi([['version'], ['insertReviews', { reviews: [] }], ['findCards', { query: '-is:new' }]], 8000);
+    const [ver, ins, ids] = await readAll([['version'], ['insertReviews', { reviews: [] }], ['findCards', { query: '-is:new' }]], 16000);
     if (must(ver) < 6 || ins.error) return null;
     const one = (ids.result || [])[0];
     if (one) {
@@ -173,7 +176,7 @@ const Mirror = (() => {
       const step = Math.max(1, Math.ceil((hi - lo) / 48)), ks = [];
       for (let k = lo + step; k < hi; k += step) ks.push(k);
       if (!ks.length) break;
-      const res = await multi(ks.map((k) => ['findCards', { query: `cid:${card} prop:due<=${k}` }]), 20000);
+      const res = await readAll(ks.map((k) => ['findCards', { query: `cid:${card} prop:due<=${k}` }]), 20000);
       let nlo = lo, nhi = hi;
       ks.forEach((k, i) => { const yes = (must(res[i]) || []).length > 0; if (yes) nhi = Math.min(nhi, k); else nlo = Math.max(nlo, k); });
       if (nlo === lo && nhi === hi) break;
@@ -192,16 +195,17 @@ const Mirror = (() => {
 
   // Downloads what changed in Anki since last time (everything, the first time or after `full`).
   async function pull(scope, track = () => {}, full = false) {
-    const col = await L.load();
-    const deckMap = await legacy('deckNamesAndIds', {}, 20000);
+    const col = await Net.within(L.load());
+    track('find', 0, 6);
+    const deckMap = await read('deckNamesAndIds', {}, 40000);
     // scope: the deck studied, or several separated by new lines ('' = every deck)
     const scopes = scope ? scope.split('\n') : [];
     const inScope = (name) => !scopes.length || scopes.some((s) => name === s || name.startsWith(s + '::'));
     const deckNames = Object.keys(deckMap).filter(inScope);
     const dq = (s) => `deck:"${s.replace(/[\\"*_]/g, '\\$&')}"`;
     const q = scopes.length === 1 ? dq(scopes[0]) : scopes.length ? '(' + scopes.map(dq).join(' OR ') + ')' : 'deck:*';
-    track('find', 0, 1);
-    const [idsR, modelsR, fsrsR, statR] = await multi([
+    track('find', 1, 6);
+    const [idsR, modelsR, fsrsR, statR] = await readAll([
       ['findCards', { query: `${q} -deck:filtered` }],
       ['modelNames'],
       ...(meta.mode === 'old' ? [['findCards', { query: 'prop:s>0' }]] : [['version']]),
@@ -218,7 +222,8 @@ const Mirror = (() => {
     }
     S.setRoll(meta.roll ?? 4);
     // deck presets (one per deck: Anki's own settings for it)
-    const presets = await multi(deckNames.map((name) => ['getDeckConfig', { deck: name }]), 60000);
+    track('find', 2, 6);
+    const presets = await readAll(deckNames.map((name) => ['getDeckConfig', { deck: name }]), 60000);
     const decks = {};
     deckNames.forEach((name, i) => {
       const p = presets[i].result;
@@ -231,14 +236,17 @@ const Mirror = (() => {
     const have = col.cards, wanted = new Set(ids);
     const gone = [...have.keys()].filter((id) => !wanted.has(id));
     const cm = new Map();
-    for (const part of chunks(ids, 2000)) for (const r of await legacy('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) cm.set(r.cardId, r.mod);
+    track('find', 3, 6);
+    for (const part of chunks(ids, 2000)) for (const r of await read('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) cm.set(r.cardId, r.mod);
     let todo = full ? ids.slice() : ids.filter((id) => { const c = have.get(id); return !c || c.amod !== cm.get(id) || !col.decks[c.did] || CardSound.marked({ question: c.q, answer: c.a }); });
+    track('find', 4, 6);
     const nids = [...new Set([...have.values()].filter((c) => wanted.has(c.id)).map((c) => c.nid))], nm = new Map();
-    for (const part of chunks(nids, 2000)) for (const r of await legacy('notesModTime', { notes: part }, 60000)) if (r && r.noteId) nm.set(r.noteId, r.mod);
+    for (const part of chunks(nids, 2000)) for (const r of await read('notesModTime', { notes: part }, 60000)) if (r && r.noteId) nm.set(r.noteId, r.mod);
     const noteChanged = new Set(nids.filter((n) => { const x = col.notes.get(n); return !x || x.amod !== nm.get(n); }));
+    track('find', 5, 6);
     // a note type's templates changed (findModelsByName carries its mod time): its cards look different
     const modelMods = {}, modelFull = {};
-    try { for (const m of await legacy('findModelsByName', { modelNames: must(modelsR) }, 30000)) if (m && m.name) { modelMods[m.name] = m.mod; modelFull[m.name] = m; } } catch {}
+    try { for (const m of await read('findModelsByName', { modelNames: must(modelsR) }, 30000)) if (m && m.name) { modelMods[m.name] = m.mod; modelFull[m.name] = m; } } catch {}
     // the templates, so a card edited on the phone can be drawn again there before Anki has the change
     const tmplsOf = (name, prev) => { const m = modelFull[name]; return m && Array.isArray(m.tmpls) ? m.tmpls.map((t) => ({ name: t.name, ord: t.ord, qfmt: t.qfmt || '', afmt: t.afmt || '' })) : (prev && prev.tmpls) || []; };
     const typeOf = (name, prev) => (modelFull[name] && modelFull[name].type != null ? modelFull[name].type : (prev && prev.type) || 0);
@@ -250,99 +258,127 @@ const Mirror = (() => {
 
     // download them: content and schedule, their notes, history and (new AnkiConnect) FSRS memory
     const fields = meta.mode === 'new' ? { fields: ['cardId', 'note', 'deckName', 'modelName', 'css', 'ord', 'type', 'queue', 'due', 'interval', 'factor', 'reps', 'lapses', 'left', 'mod', 'question', 'answer', 'flags', 'fields'] } : {};
-    const rows = [], notes = new Map(), logs = new Map(), mems = new Map();
-    let done = 0;
-    track('cards', 0, todo.length);
-    await pool(chunks(todo, 100).map((part) => async () => {
-      const [ci, ni, rv] = await multi([
+    // Each batch is saved as it arrives. If the phone locks, the app closes or Anki goes quiet half way, the next sync
+    // carries on from there: a card saved with Anki's own modification time isn't asked for again. What says a note or
+    // a note type is up to date (its `amod`) is only moved on at the end, so its other cards aren't forgotten.
+    const models = { ...col.models }, busyCards = new Set(todo.filter((id) => (have.get(id) || {}).dirty)), putIds = new Set(), sounds = {};
+    let done = 0, offP = null, saved = 0;
+    const dayIn = (d) => (meta.offset == null ? null : d + meta.offset);
+    // today's day number in Anki, to turn its due days into this phone's (from the first card due on a known day)
+    const placeDays = (rows) => {
+      if (offP || (meta.offsetDay === S.dayNo() && meta.offset != null)) return offP;
+      const live = rows.find((r) => r.queue === 2 || r.queue === 3);
+      if (live) offP = ankiToday(live.cardId || live.id, live.cardId ? live.due : live.adue).then((t) => { meta.offset = S.dayNo() - t; meta.offsetDay = S.dayNo(); }).catch((e) => { offP = null; throw e; });
+      return offP;
+    };
+    const noteRow = (n, last) => {
+      const flds = Object.entries(n.fields || {}).sort((a, b) => a[1].order - b[1].order), old = col.notes.get(n.noteId);
+      const amod = nm.get(n.noteId) ?? n.mod ?? null;
+      if (n.modelName && !models[n.modelName]) models[n.modelName] = { id: n.modelName, name: n.modelName, css: '', amod: modelMods[n.modelName] ?? null, type: typeOf(n.modelName), flds: flds.map(([k]) => k), tmpls: tmplsOf(n.modelName) };
+      return { id: n.noteId, guid: '', mid: n.modelName, flds: flds.map(([, v]) => v.value), tags: n.tags || [], amod: last || !old ? amod : old.amod };
+    };
+    // the decks first: a card is only any use with its deck
+    await Net.within(S.write((s) => { s('meta').put({ ...col.decks, ...decks }, 'decks'); s('meta').put(meta, 'mirror'); }, ['meta']));
+    async function save(rows, notes, logs, mems) {
+      await placeDays(rows);
+      const putCards = [], dropLogs = [], putLogs = [], putNotes = [...notes.values()].map((n) => noteRow(n, false));
+      for (const r of rows) {
+        const did = deckOf(r.deckName); if (did == null) continue;
+        const old = have.get(r.cardId), log = logs.get(r.cardId) || [], m = mems.get(r.cardId);
+        if (old && old.dirty && !busyCards.has(old.id)) continue;   // answered on the phone while this was on its way
+        const unsent = old ? (col.revlog.get(old.id) || []).filter((x) => x.mine) : [];
+        const dayDue = isDayDue(r.type, r.queue, r.due);
+        if (r.modelName) models[r.modelName] = { ...(models[r.modelName] || {}), id: r.modelName, name: r.modelName, css: r.css || '', amod: modelChanged.has(r.modelName) ? col.models[r.modelName].amod : modelMods[r.modelName] ?? null, type: typeOf(r.modelName, models[r.modelName]),
+          flds: r.fields ? Object.entries(r.fields).sort((a, b) => a[1].order - b[1].order).map(([k]) => k) : (models[r.modelName] || {}).flds || [], tmpls: tmplsOf(r.modelName, models[r.modelName]) };
+        const allLog = [...log, ...unsent.filter((u) => !log.some((x) => x.id === u.id))].sort((a, b) => a.id - b.id);
+        // The FSRS memory. A card the phone just sent keeps the phone's own: exactly what Anki would hold had you
+        // studied it there (the new AnkiConnect can't write it, so Anki works its own out again from the history,
+        // as it does whenever its FSRS settings change: a hair different). Otherwise Anki's: the new AnkiConnect
+        // reports it; the old one can't, and then (as in Anki) sched.js works it out from the review history.
+        const mem = old && old.wrote ? old.mem : m ? m.mem : old && old.amod === r.mod ? old.mem : null;
+        putCards.push({
+          id: r.cardId, nid: r.note, did, ord: r.ord, type: r.type, queue: r.queue,
+          due: r.queue === 1 || (!dayDue && r.type !== 0) ? r.due * 1000 : dayDue ? dayIn(r.due) : r.due, adue: dayDue ? r.due : null,
+          ivl: r.interval || 0, factor: r.factor || 0, left: r.left || 0, reps: r.reps || 0, lapses: r.lapses || 0, flags: r.flags || 0,
+          mem, s: mem ? mem.stability : 0, d: mem ? mem.difficulty : 0, dr: m ? m.dr ?? null : null, decay: null,
+          lr: lastAt(allLog) || 0, first: firstAt(allLog) || 0, q: r.question, a: r.answer, amod: r.mod,
+          dirty: false, susp: false, bury: old ? old.bury : undefined,
+        });
+        putIds.add(r.cardId);
+        dropLogs.push(...(col.revlog.get(r.cardId) || []).filter((x) => !x.mine).map((x) => x.id));
+        putLogs.push(...log);
+      }
+      await Net.within(S.write((s) => {
+        for (const id of dropLogs) s('revlog').delete(id);
+        for (const r of putLogs) s('revlog').put(r);
+        for (const n of putNotes) s('notes').put(n);
+        for (const c of putCards) s('cards').put(c);
+        s('meta').put(models, 'models'); s('meta').put(meta, 'mirror');
+      }, ['cards', 'notes', 'revlog', 'meta']));
+      saved += putCards.length;
+    }
+    async function fetchPart(part) {
+      const rows = [], notes = new Map(), logs = new Map(), mems = new Map();
+      const ask = [
         ['cardsInfo', { cards: part, ...fields }],
         ['notesInfo', { query: 'cid:' + part.join(',') }],
         ['getReviewsOfCards', { cards: part }],
-      ], 120000);
+      ];
+      let got;
+      // a slow computer that can't manage a hundred cards in time may manage fifty
+      try { got = await multi(ask, part.length > 25 ? 30000 : 60000); } catch (e) {
+        if (e.kind === 'timeout' && part.length > 12) { const h = part.length >> 1; await fetchPart(part.slice(0, h)); return fetchPart(part.slice(h)); }
+        if (e.kind !== 'timeout' && e.kind !== 'network' && e.kind !== 'http') throw e;
+        got = await readAll(ask, 60000);
+      }
+      const [ci, ni, rv] = got;
       rows.push(...must(ci).filter((r) => r && r.cardId));
       for (const n of must(ni)) if (n && n.noteId) notes.set(n.noteId, n);
       const rv1 = must(rv) || {};
       for (const [id, list] of Object.entries(rv1)) logs.set(+id, (list || []).map((r) => ({ id: r.id, cid: +id, usn: r.usn, ease: r.ease, ivl: r.ivl, lastIvl: r.lastIvl, factor: r.factor, time: r.time, type: r.type })));
       if (meta.mode === 'new' && meta.fsrs) {
-        const got = await v1('cards.getMany', { ids: part.map(String) }, 120000);
+        const got = await Net.again((ms) => v1('cards.getMany', { ids: part.map(String) }, ms), 60000);
         for (const it of got.items || []) {
           const r = it.result; if (!r) continue;
           const m = r.scheduling && r.scheduling.fsrsMemory;
           mems.set(+r.id, { mem: m ? { stability: m.stabilityDays, difficulty: m.difficulty } : null, dr: r.scheduling ? r.scheduling.desiredRetention : null });
         }
       }
-      done += part.length; track('cards', done, todo.length);
-    }));
-    // the file names of the cards' sounds, from their templates (cardsound.js)
-    await CardSound.resolve(rows, async (names) => {
-      const res = await multi(names.map((modelName) => ['modelTemplates', { modelName }]), 30000), out = {};
-      names.forEach((n, i) => { if (res[i].result) out[n] = Object.values(res[i].result); });
-      return out;
-    });
-    // notes whose text or tags changed, though none of their cards did
-    const moreNotes = [...noteChanged].filter((n) => !notes.has(n));
-    for (const part of chunks(moreNotes, 200)) for (const n of await legacy('notesInfo', { notes: part }, 60000)) if (n && n.noteId) notes.set(n.noteId, n);
-
-    // today's day number in Anki, to turn its due days into this phone's
-    const live = rows.find((r) => r.queue === 2 || r.queue === 3) || [...have.values()].find((c) => !c.dirty && (c.queue === 2 || c.queue === 3) && c.adue != null);
-    if (live && (meta.offsetDay !== S.dayNo() || meta.offset == null)) {
-      const id = live.cardId || live.id, due = live.cardId ? live.due : live.adue;
-      meta.offset = S.dayNo() - (await ankiToday(id, due)); meta.offsetDay = S.dayNo();
-    }
-    const dayIn = (d) => (meta.offset == null ? null : d + meta.offset);
-
-    // write it all in one go
-    const models = { ...col.models }, putCards = [], putNotes = [], dropLogs = [], putLogs = [];
-    for (const r of rows) {
-      const did = deckOf(r.deckName); if (did == null) continue;
-      const old = have.get(r.cardId), log = logs.get(r.cardId) || [], m = mems.get(r.cardId);
-      const unsent = old ? (col.revlog.get(old.id) || []).filter((x) => x.mine) : [];
-      const dayDue = isDayDue(r.type, r.queue, r.due);
-      if (r.modelName) models[r.modelName] = { ...(models[r.modelName] || {}), id: r.modelName, name: r.modelName, css: r.css || '', amod: modelMods[r.modelName] ?? null, type: typeOf(r.modelName, models[r.modelName]),
-        flds: r.fields ? Object.entries(r.fields).sort((a, b) => a[1].order - b[1].order).map(([k]) => k) : (models[r.modelName] || {}).flds || [], tmpls: tmplsOf(r.modelName, models[r.modelName]) };
-      const allLog = [...log, ...unsent.filter((u) => !log.some((x) => x.id === u.id))].sort((a, b) => a.id - b.id);
-      // The FSRS memory. A card the phone just sent keeps the phone's own: exactly what Anki would hold had you
-      // studied it there (the new AnkiConnect can't write it, so Anki works its own out again from the history,
-      // as it does whenever its FSRS settings change: a hair different). Otherwise Anki's: the new AnkiConnect
-      // reports it; the old one can't, and then (as in Anki) sched.js works it out from the review history.
-      const mem = old && old.wrote ? old.mem : m ? m.mem : old && old.amod === r.mod ? old.mem : null;
-      putCards.push({
-        id: r.cardId, nid: r.note, did, ord: r.ord, type: r.type, queue: r.queue,
-        due: r.queue === 1 || (!dayDue && r.type !== 0) ? r.due * 1000 : dayDue ? dayIn(r.due) : r.due, adue: dayDue ? r.due : null,
-        ivl: r.interval || 0, factor: r.factor || 0, left: r.left || 0, reps: r.reps || 0, lapses: r.lapses || 0, flags: r.flags || 0,
-        mem, s: mem ? mem.stability : 0, d: mem ? mem.difficulty : 0, dr: m ? m.dr ?? null : null, decay: null,
-        lr: lastAt(allLog) || 0, first: firstAt(allLog) || 0, q: r.question, a: r.answer, amod: r.mod,
-        dirty: false, susp: false, bury: old ? old.bury : undefined,
+      // the file names of the cards' sounds, from their templates (cardsound.js)
+      await CardSound.resolve(rows, async (names) => {
+        const want = names.filter((n) => !(n in sounds));
+        if (want.length) { const res = await readAll(want.map((modelName) => ['modelTemplates', { modelName }]), 30000); want.forEach((n, i) => { sounds[n] = res[i].result ? Object.values(res[i].result) : null; }); }
+        const out = {}; for (const n of names) if (sounds[n]) out[n] = sounds[n];
+        return out;
       });
-      dropLogs.push(...(col.revlog.get(r.cardId) || []).filter((x) => !x.mine).map((x) => x.id));
-      putLogs.push(...log);
+      await save(rows, notes, logs, mems);
+      done += part.length; track('cards', done, todo.length);
     }
-    for (const n of notes.values()) {
-      const flds = Object.entries(n.fields || {}).sort((a, b) => a[1].order - b[1].order);
-      putNotes.push({ id: n.noteId, guid: '', mid: n.modelName, flds: flds.map(([, v]) => v.value), tags: n.tags || [], amod: nm.get(n.noteId) ?? n.mod ?? null });
-      if (n.modelName && !models[n.modelName]) models[n.modelName] = { id: n.modelName, name: n.modelName, css: '', amod: modelMods[n.modelName] ?? null, type: typeOf(n.modelName), flds: flds.map(([k]) => k), tmpls: tmplsOf(n.modelName) };
-    }
-    for (const [name, m] of Object.entries(models)) if (modelFull[name]) m.tmpls = tmplsOf(name, m), m.type = typeOf(name, m);
-    const keepNotes = new Set([...have.values()].filter((c) => wanted.has(c.id)).map((c) => c.nid).concat(putCards.map((c) => c.nid)));
-    const goneNotes = [...col.notes.keys()].filter((n) => !keepNotes.has(n));
-    await S.write((s) => {
-      for (const id of gone) { s('cards').delete(id); for (const r of col.revlog.get(id) || []) s('revlog').delete(r.id); }
-      for (const id of goneNotes) s('notes').delete(id);
-      for (const id of dropLogs) s('revlog').delete(id);
-      for (const r of putLogs) s('revlog').put(r);
-      for (const c of putCards) s('cards').put(c);
-      for (const n of putNotes) s('notes').put(n);
-      s('meta').put(models, 'models'); s('meta').put(decks, 'decks');
-      s('meta').put(meta, 'mirror'); s('meta').put(ops, 'ops');
-    }, ['cards', 'notes', 'revlog', 'meta']);
-    S.forget();                                               // read afresh next time
+    track('cards', 0, todo.length);
+    try {
+      await pool(chunks(todo, 100).map((part) => () => fetchPart(part)), 2);
+      if (!offP) await placeDays([...have.values()].filter((c) => !c.dirty && c.adue != null && wanted.has(c.id)));
+      // notes whose text or tags changed: marked as up to date now that all their cards are here
+      const last = [];
+      for (const part of chunks([...noteChanged], 200)) for (const n of await read('notesInfo', { notes: part }, 60000)) if (n && n.noteId) last.push(noteRow(n, true));
+      for (const [name, m] of Object.entries(models)) if (modelFull[name]) { m.tmpls = tmplsOf(name, m); m.type = typeOf(name, m); m.amod = modelMods[name]; }
+      const keepNotes = new Set([...have.values()].filter((c) => wanted.has(c.id)).map((c) => c.nid));
+      const goneNotes = [...new Set(gone.map((id) => have.get(id).nid))].filter((n) => !keepNotes.has(n));
+      await Net.within(S.write((s) => {
+        for (const id of gone) { s('cards').delete(id); for (const r of col.revlog.get(id) || []) s('revlog').delete(r.id); }
+        for (const id of goneNotes) s('notes').delete(id);
+        for (const n of last) s('notes').put(n);
+        s('meta').put(models, 'models'); s('meta').put(decks, 'decks');
+        s('meta').put(meta, 'mirror'); s('meta').put(ops, 'ops');
+      }, ['cards', 'notes', 'revlog', 'meta']));
+    } finally { S.forget(); }                                 // read afresh next time, also when it was cut off half way
     // cards whose due day couldn't be placed yet (no card in Anki was due on a known day): place them now
     if (meta.offset != null) {
       const c2 = await L.load(), fix = [...c2.cards.values()].filter((c) => c.adue != null && c.due == null);
       if (fix.length) { for (const c of fix) c.due = c.adue + meta.offset; await S.write((s) => { for (const c of fix) s('cards').put(c); }, ['cards']); }
     }
     await keepEdits();
-    return { cards: ids.length, downloaded: putCards.length, removed: gone.length };
+    return { cards: ids.length, downloaded: saved, removed: gone.length };
   }
 
   // pictures the cards show, and Flow Cards' own explanation files, kept with the copy
@@ -356,7 +392,7 @@ const Mirror = (() => {
     let done = 0;
     track('media', 0, want.length);
     await pool(chunks(want, 20).map((part) => async () => {
-      const res = await multi(part.map((filename) => ['retrieveMediaFile', { filename }]), 120000);
+      const res = await readAll(part.map((filename) => ['retrieveMediaFile', { filename }]), 90000);
       const put = [];
       part.forEach((name, i) => {
         const b64 = res[i].result; if (!b64) return;
@@ -374,7 +410,11 @@ const Mirror = (() => {
   // review history in: all in one go, or one by one (a clash with an id already in Anki moves this one on a millisecond)
   async function sendRows(rows) {
     if (!rows.length) return;
-    try { await legacy('insertReviews', { reviews: rows.map(rowOf) }, 120000); return; } catch (e) { console.warn('history in one go failed, sending one by one', e); }
+    try { await legacy('insertReviews', { reviews: rows.map(rowOf) }, 120000); return; } catch (e) { if (e.kind === 'stopped') throw e; console.warn('history in one go failed, sending one by one', e); }
+    // Anki may have taken them already (its answer got lost, or the last sync was cut off after this step): never log one twice
+    const there = new Set(), cids = [...new Set(rows.map((r) => r.cid))];
+    for (const part of chunks(cids, 200)) for (const [cid, list] of Object.entries((await read('getReviewsOfCards', { cards: part }, 60000)) || {})) for (const x of list || []) there.add(cid + ':' + x.id + ':' + x.ease);
+    rows = rows.filter((r) => !there.has(r.cid + ':' + r.id + ':' + r.ease));
     for (const r of rows) {
       let ok = false;
       for (let k = 0; k < 20 && !ok; k++) {
@@ -392,14 +432,14 @@ const Mirror = (() => {
   }
   // Sends the phone's answers, suspensions and tags to Anki. Returns how many cards it wrote.
   async function push() {
-    const col = await L.load();
+    const col = await Net.within(L.load());
     await homeBack();                                         // a sync cut off half way: put cards back in their decks
     await sendNotes();                                        // cards deleted and added on the phone
     const dirty = [...col.cards.values()].filter((c) => c.dirty || c.susp || (col.revlog.get(c.id) || []).some((r) => r.mine));
     if (!dirty.length && !ops.length) return 0;
     if (!dirty.length && !ops.some((o) => o.nids)) { await sendEdits(); return 0; }
     const mods = new Map();
-    for (const part of chunks(dirty.map((c) => c.id), 2000)) for (const r of await legacy('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) mods.set(r.cardId, r.mod);
+    for (const part of chunks(dirty.map((c) => c.id), 2000)) for (const r of await read('cardsModTime', { cards: part }, 60000)) if (r && r.cardId) mods.set(r.cardId, r.mod);
     const today = S.dayNo(), sent = [], rows = [], review = [], fsrsMove = [], suspend = [], unsuspend = [], learnWait = [];
     for (const c of dirty) {
       const unsent = (col.revlog.get(c.id) || []).filter((r) => r.mine);
@@ -641,12 +681,15 @@ const Mirror = (() => {
   }
   // Sends, then downloads. Throws if Anki can't be reached or can't keep a copy in step (then nothing changed).
   function sync(opts = {}) { return busy || (busy = run(opts).finally(() => { busy = null; })); }
+  let asked = false;   // which AnkiConnect it is has been asked since the app opened
   async function run({ url, key, scope = '', track = () => {}, full = false, media = true, extras = true, pullCards = true }) {
     await init();
     conn = { url, key: key || '' };
     // Another deck picked: the copy grows to hold it too, and keeps the ones it has, so you can go back and forth
     // between them with Anki out of reach. Nothing here is lost or downloaded twice.
     if (meta && meta.url === url) scope = widen(meta.scope || '', scope);
+    // AnkiConnect may have been updated since (Anki updates add-ons by itself), and the two versions are written to differently
+    if (meta && meta.url === url && !asked) { const now = await isNew(); if (now ? meta.mode !== 'new' : meta.mode !== 'old') { const k = now || await detect(); if (k) { meta.mode = k.mode; await saveMeta(); } } asked = true; }
     if (!meta || meta.url !== url || full) {
       const kind = await detect();
       if (!kind) throw new Error('unsupported');
@@ -661,8 +704,8 @@ const Mirror = (() => {
     if (!pullCards && meta.syncedAt) return { sent, pulled: false };
     const got = await pull(scope, track, full);
     meta.scope = scope;
-    if (media) await pullMedia(track, extras);
-    meta.syncedAt = Date.now(); await saveMeta();
+    meta.syncedAt = Date.now(); await saveMeta();             // the cards are all here: pictures that fail now come next time
+    if (media) { try { await pullMedia(track, extras); got.media = true; } catch (e) { if (e.kind === 'stopped') throw e; console.warn('pictures cut short', e); got.media = false; } }
     return { ...got, sent, pulled: true };
   }
   async function wipe() {
@@ -704,7 +747,7 @@ const Mirror = (() => {
       .map((o) => S.label(o.secs >= DAY ? { queue: 2, ivl: Math.round(o.secs / DAY) } : { queue: 1, wait: o.secs * 1000 }));
   }
   // Is Anki there? Throws if it doesn't answer within a few seconds.
-  const reach = (url, key) => { if (busy) return busy; conn = { url, key: key || '' }; return legacy('version', {}, 4000).then(() => { down = false; }, (e) => { down = true; throw e; }); };
+  const reach = (url, key, ms = 4000) => { if (busy) return busy; conn = { url, key: key || '' }; return legacy('version', {}, ms).then(() => { down = false; }, (e) => { down = true; throw e; }); };
   // are these decks ([] = all of them) in the copy?
   const covers = (scopes) => !!meta && within(scopes.join('\n'), meta.scope || '');
   const ankiweb = () => legacy('sync', {}, 120000);

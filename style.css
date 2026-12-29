@@ -1,6 +1,6 @@
 :root {
   --bg: #0a0a0d;
-  --bar: #0a0a0d; --bar-dim: #040406;   /* the status bar strip (#sbar), plain and under a sheet's dimming */
+  --bar: #0a0a0d;   /* the colour the header looks, for the iPhone's status bar (tint.js) */
   --card: #15151b;
   --card2: #1c1c24;
   --line: #2a2a35;
@@ -1196,13 +1196,12 @@ svg .if { transition: opacity .18s; }
 .themes [data-theme=lcd] { --s-bg: #2c2f2a; --s-card: #9bb43a; --s-bd: 2px solid #1e3412; --s-r: 0; --s-ink: #1e3412; --s-acc: #1e3412; }
 .themes [data-theme=cork] { --s-bg: #b98a5a; --s-card: #fde98b; --s-bd: 0; --s-r: 1px; --s-ink: #2a2418; --s-acc: #d2452f; --s-sh: 0 2px 4px rgba(40,20,0,.4); }
 
-/* the strip under the iPhone status bar, in the colour the header looks (--bar: its texture averaged out). iOS
-   paints its status bar in this colour, so it sits above every sheet (under the zoomed picture's dark backdrop) and
-   changes with the theme at once. It takes taps (only the status bar sits there) so a hit test at the top edge finds
-   it like a solid header; with a sheet open it takes the sheet's dimming (--bar-dim), like the header. */
-#sbar { position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); z-index: 44;
-  background-color: var(--bar); transition: background-color .2s; }
-html:has(#sheet:not([hidden]), #ex:not([hidden]), #topics:not([hidden]), #stats:not([hidden]), #report:not([hidden]), #edit:not([hidden])) #sbar { background-color: var(--bar-dim); }
+/* what iOS reads the status bar's colour from (tint.js sets it): always in front, solid as far as iOS can tell, and
+   invisible, as an empty element clipped to its text paints nothing. The header and the sheets' dimming, which reach
+   the top of the screen, are what you see. Over 10px tall, or iOS doesn't trust it. */
+#sbar { position: fixed; top: 0; left: 0; right: 0; height: 12px; z-index: 2147483647; pointer-events: none;
+  background-color: var(--bar); -webkit-background-clip: text; background-clip: text; }
+#sbar.nudge { height: 13px; }
 
 /* answer animations (answer.js): marks drawn on the leaving card */
 .amark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; overflow: visible;
@@ -1284,3 +1283,34 @@ button.snd:active, button.snd.on { background: rgba(var(--accent-rgb),.24); }
 /* the editor shows a field's own colours only as the theme can: pasted black would vanish on a dark sheet */
 #edit .fld.rich :is([style*="color"], font[color]) { color: inherit !important; }
 #edit .fld.rich [style*="background"] { background: none !important; }
+
+/* the sync box (syncui.js), at the top of Settings; the cards-left pill opens it by itself */
+#sySync { padding: 14px; gap: 12px; }
+#sySync[data-state=err] { border-color: rgba(var(--again-rgb), .6); }
+#sySync > div[role=status] { display: grid; gap: 3px; }
+#syTitle { font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--text); }
+#sySync[data-state=err] #syTitle { color: var(--again); }
+#syTxt { margin: 0; font-size: 14px; line-height: 1.45; color: var(--dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#sySync .ld.sm { margin: 0; }
+#sheet #sySync .two { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#sySync .two button { padding: 11px 6px; font-size: 15px; min-height: 46px; }
+#syGo:disabled, #syChk:disabled { opacity: .55; }
+#syList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; color: var(--text); }
+#syList li { position: relative; padding-left: 24px; }
+#syList li::before { position: absolute; left: 2px; font-weight: 700; content: '·'; color: var(--dim); }
+#syList li.ok::before { content: '✓'; color: var(--good); }
+#syList li.bad::before { content: '✕'; color: var(--again); }
+#syList li.warn::before { content: '!'; left: 6px; color: var(--hard); }
+#sheet #syList small { display: block; font-size: 13px; color: var(--dim); opacity: 1; }
+#syMore summary { font-size: 13px; color: var(--dim); min-height: 32px; display: flex; align-items: center; cursor: pointer; }
+#syMore summary::before { content: '›'; margin-right: 8px; font-size: 17px; line-height: 1; transition: transform .2s; }
+#syMore[open] summary::before { transform: rotate(90deg); }
+#syLog { margin: 0 0 10px; max-height: 200px; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--text);
+  font: 11px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+#syCopy { width: 100%; font-size: 14px; }
+#syAll { display: none; justify-self: center; min-height: 40px; }
+#sheet[data-mode=sync] #syAll { display: block; }
+#sheet[data-mode=sync] :is(#sGroups, #sDemo, #sGot, #sMsg) { display: none; }
+#doneFail { display: grid; justify-items: center; gap: 10px; max-width: 300px; }
+#doneFail p { margin: 0; font-size: 15px; }
+#ldWhy { font-size: 14px; }
