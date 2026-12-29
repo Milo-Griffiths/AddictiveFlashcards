@@ -451,6 +451,7 @@ Then import the cards with AnkiConnect (`addNotes`), add the explanations to `_f
 |---|---|
 | *Can't reach Anki right now* | Is Anki open? Is the URL right? On a phone, check Tailscale is connected on both devices, and that `tailscale serve` is still running (`tailscale serve status`). |
 | A sync stops part way, or is stuck on one percentage | Open Settings and tap **Check**. Usually the computer has gone to sleep or Anki has a window open. On a Mac, update AnkiConnect (Tools → Add-ons → Check for Updates) and restart Anki: older versions let macOS pause Anki in the background. Then tap **Try again**; it carries on from where it got to. |
+| Flow is slow to open with a weak signal | It waits about 3 seconds for an update, then opens the copy on the phone. |
 | Works on the computer but not the phone | `localhost` on a phone means the phone itself. Use the Tailscale `https://….ts.net` address. |
 | *iOS blocks plain http from an https page* | Use an `https://` address (Tailscale, option C) or run your own copy (option B). |
 | Browser console says *blocked by CORS policy* | The app's origin isn't in `webCorsOriginList`, or Anki wasn't restarted. The origin must match exactly, port included. |

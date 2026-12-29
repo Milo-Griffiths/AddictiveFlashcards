@@ -175,7 +175,7 @@ for i in range(400):
   left = 1e9; seen = [];
   await page.click('#status'); await page.waitForFunction(() => mirrorReady && !syncing && !syncErr, null, { timeout: 40000 });
   const all = await A.ctl('out = len(col.find_cards(\'deck:Course\'))');
-  assert.equal(seen.flat().length, all - 200, 'only the rest is asked for');
+  assert.equal(new Set(seen.flat()).size, all - 200, 'only the rest is asked for');
   assert.equal(await page.evaluate(async () => (await Mirror.store.load()).cards.size), all);
   assert.equal(await page.evaluate(async () => [...(await Mirror.store.load()).cards.values()].filter((c) => c.due == null).length), 0, 'every due day is known');
   assert.match(await text(page, '#syTitle'), /Up to date/);

@@ -5838,6 +5838,8 @@ const DEMO = [
 
 /* ---------- boot ---------- */
 (async function boot() {
+  // the scripts after this one may still be arriving (a slow signal), and drawing a card needs them
+  if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
   let after = null;
   try { after = JSON.parse(sessionStorage.getItem('fc.after') || 'null'); sessionStorage.removeItem('fc.after'); } catch {}
   if (after && after.toast) setTimeout(() => toast(after.toast), 400);
@@ -5861,11 +5863,11 @@ const DEMO = [
   if (!cfg.url) {
     if (!MOBILE) { // first run on desktop: try localhost silently
       cfg.url = 'http://localhost:8765';
-      try { await anki('version', {}, 2500); saveCfg(); return sync(true, true); } catch { cfg.url = ''; }
+      try { await anki('version', {}, 2500); saveCfg(); return sync(true, true); } catch { if (cfg.url !== 'http://localhost:8765') return; cfg.url = ''; }   // (an address set meanwhile stays)
     }
     return openSheet('Connect to Anki on your computer, or try the demo deck.');
   }
-  sync(true, true);
+  sync(true, true, !cur);   // (nothing to study yet, like the first launch of a day: pick it from the whole deck here before looking for Anki)
 })();
 
 // Graded and then the app left the screen moments later: that was the swipe up to go home (or into the app

@@ -11,17 +11,25 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// Network-first for our own files (so pushes to GitHub show up), falling back to cache offline.
+// Network-first for our own files (so pushes to GitHub show up), falling back to the copy here offline.
+// A weak signal doesn't fail, it just never answers: after WAIT the copy here is used. The rest of that launch then
+// comes from here too, so it opens at once and never mixes two versions; an answer that comes too late isn't kept.
+const WAIT = 2500;
+let weakUntil = 0;
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request).then((r) => {
-      const copy = r.clone();
-      caches.open(V).then((c) => c.put(e.request, copy));
+  e.respondWith((async () => {
+    const mine = () => caches.match(e.request, { ignoreSearch: true });
+    if (Date.now() < weakUntil) { const r = await mine(); if (r) return r; }
+    let late = false, tm = 0;
+    const net = fetch(e.request).then((r) => {
+      if (!late) { const copy = r.clone(); caches.open(V).then((c) => c.put(e.request, copy)); }
       return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
-  );
+    });
+    const slow = new Promise((ok) => { tm = setTimeout(async () => { const r = await mine(); if (r) { late = true; weakUntil = Date.now() + 15000; ok(r); } }, WAIT); });   // (nothing here to use: keep waiting)
+    try { return await Promise.race([net, slow]); } catch { return (await mine()) || caches.match('index.html'); } finally { clearTimeout(tm); }
+  })());
 });
 
 /* ---------- study reminders ----------

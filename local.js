@@ -421,9 +421,13 @@ function makeLocal(opt = {}) {
     answerCards: async ({ answers }) => {
       const changed = [], logs = [], res = [];
       for (const a of answers || []) {
-        const c = col.cards.get(+a.cardId), log = applyAnswer(c, Math.min(4, Math.max(1, +a.ease || 3)), +a.t || Date.now(), +a.ms || 0);
+        const c = col.cards.get(+a.cardId);
+        // The app can be killed after an answer is saved here but before it leaves the queue, and is then given again
+        // at the next launch. `ans`, saved with the card itself, holds when its latest answers were given: count each once.
+        if (c && a.t && (c.ans || []).includes(+a.t)) { res.push(true); continue; }
+        const log = applyAnswer(c, Math.min(4, Math.max(1, +a.ease || 3)), +a.t || Date.now(), +a.ms || 0);
         res.push(!!log);
-        if (log) { changed.push(c); logs.push(log); }
+        if (log) { if (a.t) c.ans = [...(c.ans || []), +a.t].slice(-30); changed.push(c); logs.push(log); }
       }
       const sibs = M ? M.siblings() : [];                      // siblings it buried for the day
       if (changed.length) await write((s) => { for (const c of [...changed, ...sibs]) s('cards').put(c); for (const l of logs) s('revlog').put(l); }, ['cards', 'revlog']);

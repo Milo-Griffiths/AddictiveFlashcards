@@ -303,7 +303,7 @@ const Mirror = (() => {
           ivl: r.interval || 0, factor: r.factor || 0, left: r.left || 0, reps: r.reps || 0, lapses: r.lapses || 0, flags: r.flags || 0,
           mem, s: mem ? mem.stability : 0, d: mem ? mem.difficulty : 0, dr: m ? m.dr ?? null : null, decay: null,
           lr: lastAt(allLog) || 0, first: firstAt(allLog) || 0, q: r.question, a: r.answer, amod: r.mod,
-          dirty: false, susp: false, bury: old ? old.bury : undefined,
+          dirty: false, susp: false, bury: old ? old.bury : undefined, ans: old ? old.ans : undefined,
         });
         putIds.add(r.cardId);
         dropLogs.push(...(col.revlog.get(r.cardId) || []).filter((x) => !x.mine).map((x) => x.id));

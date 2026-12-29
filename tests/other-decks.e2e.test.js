@@ -39,7 +39,7 @@ function serve() {
       const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (p === '/__anki') {
         if (!state.up) return req.socket.destroy();
-        let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ result: connect(JSON.parse(b)), error: null })); });
+        let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(b ? JSON.stringify({ result: connect(JSON.parse(b)), error: null }) : 'AnkiConnect'); });
         return;
       }
       const f = path.join(ROOT, p.replace(/\/$/, '/index.html'));
@@ -163,6 +163,7 @@ test('decks not made for Flow', { skip: !chromium && 'Playwright is not installe
 
   await t.test('sounds from Anki on a computer get their names back and play with Anki closed', async () => {
     const { page, errors } = await fresh();
+    await page.waitForFunction(() => !$('#sheet').hidden && !syncing);   // the first run looks for Anki on this computer, then opens Settings
     await page.evaluate(async () => { cfg.source = 'anki'; cfg.url = location.origin + '/__anki'; saveCfg(); await sync(true, true); if (!$('#sheet').hidden) closeSheet(); });
     assert.deepEqual(await page.evaluate(() => [CardSound.names(cur.q), CardSound.names(cur.a)]), [['b.wav', 'x & y.wav'], ['x & y.wav', 'b.wav']]);
     await page.evaluate(() => reveal());
