@@ -1757,7 +1757,7 @@ function render(force, arrive) {
   $('#done').hidden = !!cur || (Load.shown && !Load.quiet);
   $('#load').hidden = !!cur || !Load.shown || Load.quiet;
   heat();
-  if (!cur) { CardSound.stop(); showCombo(); showDone(); updateBar(); setStatus(); return; }
+  if (!cur) { CardSound.stop(); showCombo(); showDone(); setStatus(); return; }
   const other = (c) => !same(c, cur), nextEasy = left > 1 ? easy.find(other) : null;   // one warm-up fewer once this card is done
   const nx = nextEasy || ready.find(other);
   warmed = new Set([easy.includes(cur) || warmed.has(cur) ? cur : null, nextEasy]);
@@ -1777,12 +1777,7 @@ function render(force, arrive) {
   } else fit(curEl);
   $('#hint').hidden = LS.get('hinted', false);
   if (cur !== prev) CardSound.shown(cur, nx);
-  updateBar(); setStatus();
-}
-
-function updateBar() {
-  const pct = total ? (doneCount / total) * 100 : 0;
-  $('#bar b').style.width = Math.min(100, pct) + '%';
+  setStatus();
 }
 
 // The receipt on the done screen: how the day's study (or a practice round) went, as a small card in the theme's

@@ -89,8 +89,6 @@ body.demo #statsBtn { display: none; }
 #combo.on { opacity: 1; }
 #combo.pop { animation: pop .35s cubic-bezier(.2,1.6,.4,1); }
 @keyframes pop { 0% { transform: translateX(-50%) scale(1.6); } 100% { transform: translateX(-50%) scale(1); } }
-#bar { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
-#bar b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s cubic-bezier(.2,.8,.2,1); }
 
 /* Theme seasons (season.js): faint details round the card. Under the cards, below the header (iOS colours the status
    bar from whatever is fixed at the top), and never in the way of a tap. */
