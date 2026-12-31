@@ -228,7 +228,7 @@ test('maths layout and code colours for a tag or topic', { skip: !chromium && 'P
   // Settings: the topic's maths off and on
   const fracs = () => page.evaluate(() => { const c = deck.find((x) => x.note === 2); return makeCard(c).querySelectorAll('.frac').length; });
   assert.equal(await fracs(), 1);
-  await page.evaluate(() => { openSheet(); openGroup('gLook'); });
+  await page.evaluate(() => { openSheet(); openGroup('gFmt'); });
   await page.selectOption('#sFmtFor', 'tag:Topic::Sums');
   await page.click('#sFmt .seg button[data-v=off]');
   assert.equal(await fracs(), 0);

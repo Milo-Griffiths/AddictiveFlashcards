@@ -7,7 +7,7 @@
      card only gets another after MISSES more misses.
    - It never waits for a tap or takes one, and it goes early once you turn the next card.
    Everything comes from the card's own copy on the phone, so it needs no Anki and no network.
-   Settings → Sound and vibration → Celebrate streaks and comebacks turns it off. Looks are in comeback.css.
+   Settings → Look → Celebrate streaks and comebacks turns it off. Looks are in comeback.css.
    Loaded before app.js; LS and the theme are read only when called. */
 const Comeback = (() => {
   const MISSES = 3, AWAY = 4, SHOW = 2100, LEAST = 1300, MOST = 6;   // LEAST: shown this long even if you've moved on; MOST: marks drawn at most

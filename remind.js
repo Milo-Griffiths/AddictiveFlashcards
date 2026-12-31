@@ -148,7 +148,7 @@ function drawRemind(note, cls) {
     : 'Get a nudge each day with how many cards are due and how your streak is doing.');
   if (typeof sumUI === 'function' && !$('#sheet').hidden) sumUI();
 }
-// the line under "Daily goal and reminders" in Settings
+// the line under "Goal and reminders" in Settings
 function remindSum() {
   const g = (GOALS.find(([v]) => v === String(cfg.rGoal)) || GOALS[0])[1];
   const on = signedUp() && !pushSupport() && Notification.permission === 'granted';

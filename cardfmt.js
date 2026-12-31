@@ -1,6 +1,6 @@
 'use strict';
 /* How each card's plain maths and code are drawn (cfg.fmt), chosen for a topic, a lecture, a tag or a deck:
-   Settings → Look → Maths and code, or by tapping a tag while editing a card.
+   Settings → Maths and code, or by tapping a tag while editing a card.
 
    cfg.fmt = {'tag:topic::python': {m: 'on' | 'off', c: 'off' | 'mix' | a language}, 'deck:biology': {…}}, names in small
    letters. Nothing set means Automatic: maths layout when the topic or the card itself looks like maths (mathsy in

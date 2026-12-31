@@ -48,7 +48,7 @@ async function run(t, fsrs, old = false) {
     const before = await page.evaluate(() => deck.map((c) => c.id).sort());
 
     // switch it on: the whole deck comes down, and today's cards are the same ones Anki gave
-    await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { openSheet(); openGroup('gOffline'); });
     await page.click('#sMirror');
     await page.waitForFunction(() => mirrorReady && !syncing, null, { timeout: 120000 });
     assert.equal(await page.isHidden('#sAheadRow'), true, 'the days-ahead choice hides');
@@ -153,7 +153,7 @@ async function run(t, fsrs, old = false) {
     await page.evaluate(() => { closeSheet(); });
 
     // switch it off: what's left goes first, then the copy is cleared
-    await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { openSheet(); openGroup('gOffline'); });
     await page.click('#sMirror');
     await page.waitForFunction(() => !cfg.mirror && !syncing, null, { timeout: 120000 });
     assert.equal(await page.isVisible('#sAheadRow'), true);

@@ -92,7 +92,7 @@ test('sharing a deck by QR code', { skip: !chromium && 'Playwright is not instal
     const notes = [], cs = [];
     cards.forEach(([q, a], i) => { const id = 1001 + i; notes.push({ id, guid: 'g' + id, mid: 1, tags: ['Topic::French'], flds: [q, a] }); cs.push({ id, nid: id, did: 5, ord: 0, type: 0, queue: 0, due: i + 1, ivl: 0, left: 0, reps: 0, lapses: 0, s: 0, d: 0, lr: 0, first: 0 }); });
     await Local.merge({ models: { 1: M }, decks: { 5: { id: 5, name: 'French', conf: null } }, notes, cards: cs, revlog: [], media: { 'a.png': await (await fetch('data:image/png;base64,' + PNG)).blob(), [EX_FILE]: new Blob([JSON.stringify({ 1001: '<p>From Latin</p><img src=x onerror="window.pwned=1">' })]) } });
-    await sync(true, true); openSheet(); openGroup('gCards'); $('#sDeck').value = 'French'; $('#sDeck').dispatchEvent(new Event('change'));
+    await sync(true, true); openSheet(); openGroup('gShare'); $('#sDeck').value = 'French'; $('#sDeck').dispatchEvent(new Event('change'));
   }, [cards, PNG]);
   const texts = (page) => page.evaluate(async () => { const ids = await Local.call('findCards', { query: 'deck:*' }); return (await Local.call('cardsInfo', { cards: ids })).map((c) => c.question).sort(); });
 
@@ -137,7 +137,7 @@ test('sharing a deck by QR code', { skip: !chromium && 'Playwright is not instal
 
   await t.test('a friend types the code, or scans it', async () => {
     const { page, errors } = await phone();
-    await page.waitForSelector('#sCode:visible');
+    await page.click('text=Got a code from a friend?'); await page.waitForSelector('#sCode:visible');
     await page.fill('#sCode', 'hello'); await page.click('#sCodeGo');
     assert.match(await page.textContent('#getMsg'), /8 letters/);
     await page.fill('#sCode', `${code.slice(0, 4)} - ${code.slice(4)}`.toLowerCase()); await page.press('#sCode', 'Enter');
@@ -172,7 +172,7 @@ test('sharing a deck by QR code', { skip: !chromium && 'Playwright is not instal
 
   await t.test('updating keeps the code, stopping ends it, and no connection is explained', async () => {
     const { page, errors } = me;
-    await page.evaluate(() => { closeSheet(); openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { closeSheet(); openSheet(); openGroup('gShare'); });
     await page.click('#sShare'); await page.waitForFunction(() => /Update/.test(document.querySelector('#sQr').textContent));
     await page.click('#sQr'); await page.waitForFunction(() => shared === null && !document.querySelector('#qrBox').hidden);
     assert.equal((await page.textContent('#qrCode')).replace('-', ''), code);
@@ -192,7 +192,7 @@ test('sharing a deck by QR code', { skip: !chromium && 'Playwright is not instal
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate((c) => { location.hash = 'd=' + c; }, SCANNED); await page.waitForSelector('#gotAdd:visible');
     for (const th of THEMES) {
-      const bad = await page.evaluate((th) => { cfg.theme = th; applyTheme(th); openGroup('gCards');
+      const bad = await page.evaluate((th) => { cfg.theme = th; applyTheme(th); openGroup('gShare');
         return [...document.querySelectorAll('#sGot *, #sGet *, #sShareBox *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest('svg, .hsw') && (r.right > 321 || r.left < 0 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth && e.tagName !== 'INPUT'); }).map((e) => e.id || e.tagName); }, th);
       assert.deepEqual(bad, [], th);
       if (process.env.SHOTS) for (const id of ['sGot', 'sGet', 'sShareBox']) await page.locator('#' + id).screenshot({ path: `${process.env.SHOTS}/${th}-${id}.png` });

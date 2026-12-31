@@ -67,11 +67,11 @@ To add more decks, tap ⚙︎ → **Import another deck**. Importing a newer cop
 
 ### Sharing a deck
 
-Settings → **Your cards** → pick a deck under **Which deck** → **Share “…”**. Flow packs that deck's cards, explanations, key-word notes and pictures into one Anki file (.apkg); then tap **Send “….apkg”** to open the share sheet (on a computer it downloads instead). Your schedule, answers, stats and reports stay with you: in the file every card is new. Suspended cards are left out.
+Settings → **Decks and topics** → pick a deck under **Which deck**, then go to Settings → **Share decks** → **Share “…”**. Flow packs that deck's cards, explanations, key-word notes and pictures into one Anki file (.apkg); then tap **Send “….apkg”** to open the share sheet (on a computer it downloads instead). Your schedule, answers, stats and reports stay with you: in the file every card is new. Suspended cards are left out.
 
-Your friend saves the file, opens Flow, and taps ⚙︎ → **On this phone** → **Import a deck file**. It also imports into Anki itself. Each card is sent as it looks in Flow (its question and its answer), so it works whatever note type it came from. If you edit the deck and share it again, importing the new file updates the text of the cards your friend already has and keeps their progress.
+Your friend saves the file, opens Flow, and taps ⚙︎ → **Card source** → **On this phone** → **Import a deck file**. It also imports into Anki itself. Each card is sent as it looks in Flow (its question and its answer), so it works whatever note type it came from. If you edit the deck and share it again, importing the new file updates the text of the cards your friend already has and keeps their progress.
 
-**By QR code, link or code:** once the deck is packed, tap **Make a QR code**. In Flow, your friend goes to Settings → **Your cards** → **Scan a QR code**, or types the 8-letter code shown under it. **Send link** sends a link instead. On an iPhone, a link (or a QR code scanned with the Camera app) opens in Safari, which can't add cards to the Home Screen app, so it shows the code to type there.
+**By QR code, link or code:** once the deck is packed, tap **Make a QR code**. In Flow, your friend goes to Settings → **Share decks** → **Scan a QR code**, or types the 8-letter code shown under it. **Send link** sends a link instead. On an iPhone, a link (or a QR code scanned with the Camera app) opens in Safari, which can't add cards to the Home Screen app, so it shows the code to type there.
 
 A deck shared this way is stored on the reminder server (below) for 30 days, and anyone with the code can add it. **Stop sharing** deletes it straight away. Sharing the same deck again updates it under the same code. Decks over 24 MB can only go as a file. Anything in a received deck that could run as code (scripts, event handlers) is taken out before it's added.
 
@@ -97,7 +97,7 @@ Pick whichever fits how you want to review.
 
 #### A. On the same computer as Anki (simplest)
 
-Open the hosted app in your browser, then open settings (⚙︎), tap **Your cards** and set **Your computer's Anki address** to `http://localhost:8765`. Choose **Connect**.
+Open the hosted app in your browser, then open settings (⚙︎), tap **Card source** and set **Your computer's Anki address** to `http://localhost:8765`. Choose **Connect**.
 
 Most browsers allow an https page to talk to `localhost`. Some ask you to allow access to devices on your local network, which you should allow. If it still says it can't reach Anki, use option B, which always works.
 
@@ -114,7 +114,7 @@ The app is plain HTML, CSS and JavaScript with no build step, so any static file
 
    On Windows, use `py -m http.server 8000`, or `python -m http.server 8000` (get Python from [python.org](https://www.python.org) or the Microsoft Store). With Node.js installed, `npx serve -l 8000` also works.
 3. Add `"http://localhost:8000"` to `webCorsOriginList` (step 1) and restart Anki.
-4. Open <http://localhost:8000> and set the Anki address (Settings → Your cards) to `http://localhost:8765`.
+4. Open <http://localhost:8000> and set the Anki address (Settings → Card source) to `http://localhost:8765`.
 
 #### C. On a phone, tablet or another computer (via Tailscale)
 
@@ -131,7 +131,7 @@ The hosted app uses HTTPS, so phones won't let it call a plain `http://192.168�
    | Linux | `sudo tailscale serve --bg 8765` |
 
    It prints an address like `https://my-computer.tailXXXX.ts.net`. That address only works for devices on your Tailscale account.
-4. On the phone, open the app, go to settings (⚙︎) → **Your cards**, paste that address as **Your computer's Anki address**, and choose **Connect**.
+4. On the phone, open the app, go to settings (⚙︎) → **Card source**, paste that address as **Your computer's Anki address**, and choose **Connect**.
 
 To stop sharing later, run `tailscale serve --https=443 off` (or `tailscale serve reset`).
 
@@ -151,22 +151,31 @@ Installed, it opens full-screen and keeps working offline.
 
 ## Settings
 
-Settings is a short list of groups. Each shows one line saying how it's set; tap it to open it (one at a time). Every change saves straight away, and anything that changes which cards you get (deck, daily numbers, the Anki address) fetches the day's cards again when you close Settings.
+Settings is a list of pages in four sections. Each row shows one line saying how it's set; tap it to open its page, and the arrow at the top goes back to the list. **Find a setting** at the top searches every setting by name or by a similar word ("dark", "haptic", "notification"), and tapping a result opens its page with that setting marked. Every change saves straight away, and anything that changes which cards you get (deck, daily numbers, the Anki address) fetches the day's cards again when you close Settings.
 
-| Group | What's in it |
+| Page | What's in it |
 |---|---|
-| **Your cards** | Where your cards come from: **Anki on a computer** (through AnkiConnect) or **On this phone** (decks imported on the phone, see above; switching keeps each one's cards and progress separate). For Anki: **Your computer's Anki address** (see step 2), a **Password** (only if you set `apiKey` in AnkiConnect) and **Connect**, which checks the address and loads your cards. For the phone: **Import a deck file** (an Anki `.apkg` / `.colpkg`, or a text / CSV list; Remove, tapped twice, deletes a deck and its progress). Then **Which deck** (one, or all), **Share this deck**, and **Back up to AnkiWeb after studying** (asks Anki desktop to sync with AnkiWeb after your answers are sent). |
+| **Cards** | |
+| **Card source** | **Anki on a computer** (through AnkiConnect) or **On this phone** (decks imported on the phone, see above; switching keeps each one's cards and progress separate). For Anki: **Your computer's Anki address** (see step 2), a **Password** (only if you set `apiKey` in AnkiConnect) and **Connect**, which checks the address and loads your cards. For the phone: **Import a deck file** (an Anki `.apkg` / `.colpkg`, or a text / CSV list; Remove, tapped twice, deletes a deck and its progress). |
+| **Decks and topics** | **Which deck** (one, several or all) and what **Topics come from**. |
+| **Study without Anki** | **Keep the whole deck on this phone**, or how many weeks ahead each sync downloads (see [below](#up-to-four-weeks-offline)). Only with Anki on a computer. |
+| **Share decks** | Add a friend's deck by code or QR code, and share yours. |
+| **Studying** | |
 | **Cards each day** | **New cards a day** and **Most reviews a day**: upper limits for the day. With Anki, its own daily limits from your deck options also apply; on the phone these are the limits. If you don't finish a day's reviews, the next day starts with cards you got wrong lately, then the ones waiting longest, so every card gets its turn. **Mix topics in new cards** deals new cards round-robin across topics. |
+| **Goal and reminders** | Daily goal: finish today's cards (default), or a number of reviews. Reaching a number gets a small celebration, and reminders say how far off it you are. **Remind me at / And again at**: when the daily reminder comes (see below). |
 | **Explanations** | **Show the explanation by itself** after Hard or Again (default), after Again only, or never. **Not if I already read it for that card** (on by default). The **"In words" reading speed** slider shows once one of your cards has a written reading. Each piece is timed by the syllables it takes to say, symbols and numbers included. |
-| **Look** | Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. |
-| **Sound and vibration** | Sound (on iPhone it follows the silent switch), **Play sounds on cards by themselves** (see [Maths, sounds and colours](#maths-sounds-and-colours-on-cards)), Vibration and how strong (needs Android, or iOS 18+), and **Celebrate streaks and comebacks** (the milestone effects, and a small one-time flourish when you get right a card you've missed 3 or more times, after 4 or more days away). |
-| **Daily goal and reminders** | Daily goal: finish today's cards (default), or a number of reviews. Reaching a number gets a small celebration, and reminders say how far off it you are. **Remind me at / And again at**: when the daily reminder comes (see below). |
+| **Look and sound** | |
+| **Look** | **Theme:** Classic (the original dark look), Paper (an index card on cream paper), Print (black and red on warm white), Terminal (amber monospace), Graphite (a quiet flat dark), Chalk (a blackboard), Blueprint (white line work on a blue grid), Riso (pink and blue risograph), Letterpress (ink pressed into card stock), Status (a glowing game status window), LCD (an old green handheld screen) or Cork (a sticky note on a cork board). Changes at once. **Effects:** **Celebrate streaks and comebacks** (the milestone effects, and a small one-time flourish when you get right a card you've missed 3 or more times, after 4 or more days away), **Slow changes** and **Wear and tear**. |
+| **Sound and vibration** | Sound (on iPhone it follows the silent switch), **Play sounds on cards by themselves** (see [Maths, sounds and colours](#maths-sounds-and-colours-on-cards)), and Vibration and how strong (needs Android, or iOS 18+). |
+| **Maths and code** | Maths layout and code colours for each topic, tag or deck. |
+| **Keep it safe** | |
+| **Back up your progress** | Make or restore a backup file, and **Back up to AnkiWeb after studying** (asks Anki desktop to sync with AnkiWeb after your answers are sent). |
 
 ## Daily reminders
 
 A notification at the time you choose, written on the phone from what it knows about today: how many cards are due, roughly how long they'll take, your day streak, and the nearest learn-by date. Once today's goal is done, that day's reminders are skipped. The Home Screen icon also shows how many cards are left today.
 
-On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. Then **Settings → Daily goal and reminders → Turn on reminders**, and allow notifications. **Send a test** checks it works. That's all a phone needs, so it works the same for anyone using your copy of Flow.
+On iPhone this needs iOS 16.4 or later, and Flow added to the Home Screen and opened from there. Then **Settings → Goal and reminders → Turn on reminders**, and allow notifications. **Send a test** checks it works. That's all a phone needs, so it works the same for anyone using your copy of Flow.
 
 ### The reminder server (once, for whoever hosts Flow)
 
@@ -184,7 +193,7 @@ If you host Flow somewhere other than `milo-griffiths.github.io`, set `ALLOWED_O
 
 Open the app once while Anki is reachable, and it downloads the whole day's cards, including learning cards due later. After that you can review with the computer closed. Cards you get wrong, and new or learning cards, come back after their real Anki step delay (from your deck options, e.g. 1 min then 10 min). If nothing else is left, they can come up to 20 minutes early, like Anki's "learn ahead". Answers wait on the device and are sent the next time Anki can be reached. Anki schedules them as of that moment, so intervals can be off by about a day.
 
-Each sync also downloads **the days ahead**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with learn-by pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study without reaching the computer. How far ahead is set in Settings → Your cards → *Study without Anki for up to*: 1 week (the default), 2 weeks or 4 weeks. Longer windows make the first sync a little slower and keep more on the phone. The "All caught up" screen says how many cards are ready for tomorrow.
+Each sync also downloads **the days ahead**: the reviews Anki has due on each day, plus each day's share of new cards (your daily limit, with learn-by pacing). Each day's cards appear on that day (Anki's day starts at 4am), so you can study without reaching the computer. How far ahead is set in Settings → Study without Anki → *Study without Anki for up to*: 1 week (the default), 2 weeks or 4 weeks. Longer windows make the first sync a little slower and keep more on the phone. The "All caught up" screen says how many cards are ready for tomorrow.
 
 Syncing is quick: the requests go to Anki together (a sync is a couple of round trips, not dozens), pictures are kept on the phone and only new ones are downloaded, and cards already downloaded that day are only downloaded again if Anki says the card, its note or its note type changed. Pictures that came from the phone are checked against Anki in the background after a sync, so a picture changed in Anki still shows up.
 
@@ -198,7 +207,7 @@ The dot next to the cards-left count (top left) shows the state: **green** synce
 
 ## The whole deck on the phone (no time limit)
 
-Settings → Your cards → **Keep the whole deck on this phone** downloads every card of the chosen deck once (then only what changed at each sync) and schedules each answer on the phone exactly as Anki would: the same FSRS or SM-2 maths, your deck's own options (steps, limits, desired retention, FSRS parameters, leeches, burying siblings) and Anki's interval fuzz. You can study for as long as you like with Anki closed, and new days bring in their own due and new cards. While it's on, the days-ahead choice above isn't needed and is hidden.
+Settings → Study without Anki → **Keep the whole deck on this phone** downloads every card of the chosen deck once (then only what changed at each sync) and schedules each answer on the phone exactly as Anki would: the same FSRS or SM-2 maths, your deck's own options (steps, limits, desired retention, FSRS parameters, leeches, burying siblings) and Anki's interval fuzz. You can study for as long as you like with Anki closed, and new days bring in their own due and new cards. While it's on, the days-ahead choice above isn't needed and is hidden.
 
 At the next sync with Anki open, every answer goes back with its real time and the time you took, and each card gets the schedule the phone gave it, so Anki ends up as if you had studied there. Tags, suspends, leech tags and edits go too. It needs a recent AnkiConnect (the one on AnkiWeb). With one too old to take the answers back, the app says so and goes back to the days ahead. Things to know:
 
@@ -224,7 +233,7 @@ Numbered proof lines on a card (`1 Assume p`, `2 Assume ¬p`, `3 ⊥ by ¬ elimi
 ## Topics and practice mode
 
 - **Tags** are chips in the Edit card and New card sheets. × takes one off; typing finds the ones you already use or makes a **New topic** or **New tag**. A card has one topic, so a new one takes the old one's place. Spaces are saved as `_`, since Anki's tags can't hold them.
-- **Maths and code for each topic or tag:** tap a tag's name in that sheet, or Settings → Look → **Maths and code in**. *Maths layout* (stacked fractions, limits, powers) is Auto, On or Off, and *Code colours* is Automatic (from the topic's name, such as Python), None, a language, or *Mixed, work it out*. LaTeX is always drawn. Your choice applies to every card with that tag; a plain tag beats a lecture, and a lecture beats a topic.
+- **Maths and code for each topic or tag:** tap a tag's name in that sheet, or Settings → **Maths and code**. *Maths layout* (stacked fractions, limits, powers) is Auto, On or Off, and *Code colours* is Automatic (from the topic's name, such as Python), None, a language, or *Mixed, work it out*. LaTeX is always drawn. Your choice applies to every card with that tag; a plain tag beats a lecture, and a lecture beats a topic.
 - **Topics** come from note tags of the form `Topic::Name` (e.g. `Topic::Biology`). Tap the **All topics ▾** button at the top to review one topic at a time (it then shows that topic's name). Notes without a topic tag still appear under *All topics*.
 - **Lectures:** notes can also carry a lecture tag, `Lecture::<Topic>::<NN>_<Title>` (e.g. `Lecture::C::11_Pointers`). In the **Review** tab, choosing a topic keeps the sheet open and lists its lectures that have cards today, so you can narrow to one (the button then reads e.g. *C · L11*). In **Practice**, picking exactly one topic shows its lectures as chips: pick any number, or none for the whole topic.
 - **Lecture map:** the **Map** tab next to Review and Practice shows a tile for every lecture, grouped by topic. A tile fills from the bottom as its cards are learned (out of their first learning steps), and gets darker the bigger the share of its cards you keep missing (Again on two or more days in the last 30). Tap a tile to study the whole lecture. The map is saved on the phone after each sync and counts answers still waiting to be sent, so it works with no connection.

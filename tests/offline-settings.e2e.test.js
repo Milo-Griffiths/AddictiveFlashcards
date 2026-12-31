@@ -92,7 +92,7 @@ test('settings with Anki out of reach', { skip: !chromium && 'Playwright is not 
       await setNew(page, 7, '#sRev'); await page.waitForFunction(() => deck.filter((c) => !c.isNew).length <= 8, null, { timeout: 7000 });
       await setNew(page, 300, '#sRev'); await page.waitForFunction(() => deck.filter((c) => !c.isNew).length === 30, null, { timeout: 7000 });
       // one deck, then all of them again
-      const pick = async (d) => { await page.evaluate(() => { openSheet(); openGroup('gCards'); }); await page.selectOption('#sDeck', d); await page.click('#sClose'); };
+      const pick = async (d) => { await page.evaluate(() => { openSheet(); openGroup('gDeck'); }); await page.selectOption('#sDeck', d); await page.click('#sClose'); };
       await pick('Lang'); await page.waitForFunction(() => deck.filter((c) => c !== cur).every((c) => c.deck === 'Lang'), null, { timeout: 7000 });
       await pick(''); await page.waitForFunction(() => new Set(deck.map((c) => c.deck)).size === 2, null, { timeout: 7000 });
       // mixing, and a learn-by date
@@ -170,12 +170,12 @@ test('settings with Anki out of reach', { skip: !chromium && 'Playwright is not 
       await setNew(page, 0); await check(0, 10, 'no new cards');
       await setNew(page, 6); await check(6, 10, 'new cards again');
       // the deck, and back
-      const pick = async (d) => { await page.evaluate(() => { openSheet(); openGroup('gCards'); }); await page.selectOption('#sDeck', d); await page.click('#sClose'); };
+      const pick = async (d) => { await page.evaluate(() => { openSheet(); openGroup('gDeck'); }); await page.selectOption('#sDeck', d); await page.click('#sClose'); };
       await pick('Lang');
       assert.ok(await page.waitForFunction(() => deck.length && deck.every((c) => c.deck === 'Lang'), null, { timeout: 3000 }));
       await pick(''); await check(6, 10, 'both decks again');
       // decks as topics, and back to tags
-      const from = async (v) => { await page.evaluate(() => { openSheet(); openGroup('gCards'); }); await page.selectOption('#sTopicsFrom', v); await page.click('#sClose'); };
+      const from = async (v) => { await page.evaluate(() => { openSheet(); openGroup('gDeck'); }); await page.selectOption('#sTopicsFrom', v); await page.click('#sClose'); };
       await from('decks'); await page.waitForFunction(() => deck.every((c) => c.topic === c.deck), null, { timeout: 3000 });
       await from('auto'); await page.waitForFunction(() => deck.every((c) => ['C', 'Maths', 'Haskell'].includes(c.topic)), null, { timeout: 3000 });
       // mixing

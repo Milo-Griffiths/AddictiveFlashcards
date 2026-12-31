@@ -1,4 +1,4 @@
-// Browser tests for studying weeks away from Anki (Settings → Your cards → Study without Anki). Run: node --test tests/*.test.js
+// Browser tests for studying weeks away from Anki (Settings → Study without Anki). Run: node --test tests/*.test.js
 // Anki is played by a deck kept in the browser (local.js) behind a stand-in AnkiConnect address, with the
 // extra actions a recent AnkiConnect has (modification times, note types by name). Needs Playwright.
 const test = require('node:test');
@@ -100,7 +100,7 @@ test('studying weeks away from Anki', { skip: !chromium && 'Playwright is not in
     await setup(page);
     const week = days(await run(page));
     assert.ok(week.length > 0 && Math.max(...week) === 6, `1 week reaches day ${Math.max(...week)}`);
-    await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { openSheet(); openGroup('gOffline'); });
     assert.equal(await page.$eval('#sAhead', (e) => e.value), '7');
     await page.selectOption('#sAhead', '28');
     assert.equal(await page.evaluate(() => cfg.aheadDays), 28);
