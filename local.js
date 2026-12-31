@@ -291,7 +291,8 @@ function makeLocal(opt = {}) {
         if (fl === 'text') v = strip(v);
         else if (fl === 'cloze') v = ctx.cloze ? cloze(v, ctx.ord + 1, ctx.answer) : v;
         else if (fl === 'cloze-only') v = ctx.cloze ? cloze(v, ctx.ord + 1, ctx.answer, true) : v;
-        else if (fl === 'type' || fl === 'tts' || fl === 'tts-voices') v = fl === 'tts' && ctx.av ? '[anki:tts]' : '';   // (av: counting its sounds, cardsound.js)
+        else if (fl === 'type') v = `[[type:${spec.trim().replace(/^type:/i, '')}]]`;   // (its box: typedAnswer in cardsound.js)
+        else if (fl === 'tts' || fl === 'tts-voices') v = fl === 'tts' && ctx.av ? '[anki:tts]' : '';   // (av: counting its sounds, cardsound.js)
         else if (fl === 'furigana' || fl === 'kana' || fl === 'kanji') v = furigana(v, fl);
         else if (fl === 'hint') v = isEmpty(v) ? '' : `<details><summary>Hint</summary>${v}</details>`;
       }

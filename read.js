@@ -39,8 +39,7 @@ const Read = (() => {
   ];
   const SYM_RE = new RegExp(`[${SYM.map(([c]) => c).join('')}]`, 'gu');
   function symbolsIn(html) {
-    const d = document.createElement('div');
-    d.innerHTML = html || '';
+    const d = Safe.parse(html);
     for (const x of d.querySelectorAll('code, pre, svg, img, script, style')) x.remove();
     return [...new Set(d.textContent.match(SYM_RE) || [])];
   }

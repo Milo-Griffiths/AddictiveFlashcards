@@ -2,6 +2,85 @@
 /* Cards made for Anki in general, not for Flow: LaTeX maths, and colours pasted in from a white page.
    Loaded before app.js. Neither changes the card in Anki; both work on what's drawn. */
 
+/* ---------- nothing on a card can run ----------
+   A deck can come from anyone, and cards are drawn as HTML in the same page that holds your Anki address and password.
+   So whatever could run is taken out as a card is drawn: scripts, frames, event handlers, javascript: links. So are ids
+   and class names that belong to the app's own screens, and anything that would sit over them. The card itself, in Anki
+   or on the phone, isn't touched. Anki's hint links (a script, in Anki) become a Hint you can open. */
+const Safe = (() => {
+  const BAD = 'script, iframe, frame, frameset, object, embed, applet, portal, base, meta, link, style, noscript, template, form';
+  const OURS = new Set('card next revealed body q a foot tag iv lbl tint wr exr exb rdb edt sus rep bday arrive enter hsw hint panel scrim'.split(' '));
+  let ids = new Set(['gloss']);
+  document.addEventListener('DOMContentLoaded', () => { for (const e of document.querySelectorAll('[id]')) ids.add(e.id); });
+  // eslint-disable-next-line no-control-regex
+  const squash = (v) => v.replace(/[\u0000-\u0020\u007f-\u00a0]/g, '');
+  const runs = (el, a) => /^on|^srcdoc$/i.test(a.name)
+    || (/(^|:)(href|src|action|formaction|data)$/i.test(a.name) && /^(javascript|vbscript|data:(text\/html|[^,]*xml))/i.test(squash(a.value)) && !(el.localName === 'img' || el.localName === 'image'));
+  const moves = (el) => /^(animate|set)/i.test(el.localName) && /href|^on/i.test(el.getAttribute('attributeName') || '');
+  // Anki draws {{hint:Field}} as a link that runs a script to show the hidden block after it
+  function hints(root) {
+    for (const a of root.querySelectorAll('a.hint[onclick]')) {
+      const id = (/getElementById\(['"]([^'"]+)['"]\)/.exec(a.getAttribute('onclick')) || [])[1], box = id && [...root.querySelectorAll('[id]')].find((x) => x.id === id);
+      if (!box || box.contains(a)) continue;
+      const d = document.createElement('details'), s = document.createElement('summary');
+      s.textContent = a.textContent.trim() || 'Hint'; d.append(s, ...box.childNodes); a.replaceWith(d); box.remove();
+    }
+  }
+  const parse = (html) => { const t = document.createElement('template'); t.innerHTML = String(html ?? ''); return t.content; };
+  function frag(html) {
+    const root = parse(html); hints(root);
+    for (const el of root.querySelectorAll('*')) {
+      if (el.matches('form')) { el.replaceWith(...el.childNodes); continue; }   // what's in it can stay
+      if (el.matches(BAD) || moves(el)) { el.remove(); continue; }
+      for (const a of [...el.attributes]) if (runs(el, a)) el.removeAttribute(a.name);
+      if (el.id && ids.has(el.id)) el.removeAttribute('id');
+      if (el.classList.length) for (const c of [...el.classList]) if (OURS.has(c)) el.classList.remove(c);
+      if (el.style && /fixed|sticky/i.test(el.style.position)) el.style.position = '';
+      if (el.localName === 'a' && /^https?:/i.test(el.getAttribute('href') || '')) { el.target = '_blank'; el.rel = 'noopener noreferrer'; }
+    }
+    return root;
+  }
+  // as text again. Read back until it no longer changes: odd HTML can turn into something else when it's parsed twice.
+  function html(h) {
+    if (!h || !/[<&]/.test(h)) return h || '';
+    let was = String(h), t = document.createElement('div');
+    for (let i = 0; i < 4; i++) {
+      const f = frag(was); f.querySelectorAll('foreignObject').forEach((n) => n.remove());
+      const box = document.createElement('template'); box.content.append(f);
+      const now = box.innerHTML; if (now === was) return now; was = now;
+    }
+    t.textContent = parse(was).textContent; return t.innerHTML;
+  }
+  // The editor shows a field without what could run, but keeps it: hold() parks it in data-held attributes and
+  // little boxes, release() puts it back for Anki. Release works in a template, where nothing runs.
+  function hold(h) {
+    if (!/<\s*[a-z]/i.test(h || '')) return h || '';
+    const box = document.createElement('template'); box.innerHTML = h; let hit = false;
+    for (const el of [...box.content.querySelectorAll('*')]) {
+      if (!box.content.contains(el)) continue;
+      if (el.matches(BAD) || moves(el)) {
+        const s = document.createElement('span'); s.dataset.held = el.outerHTML; s.className = 'held'; s.contentEditable = 'false'; s.textContent = el.localName;
+        el.replaceWith(s); hit = true; continue;
+      }
+      const kept = {};
+      for (const a of [...el.attributes]) if (runs(el, a) || (a.name === 'id' && ids.has(a.value))) { kept[a.name] = a.value; el.removeAttribute(a.name); hit = true; }
+      if (Object.keys(kept).length) el.dataset.heldOn = JSON.stringify(kept);
+    }
+    return hit ? box.innerHTML : h;
+  }
+  function release(h) {
+    if (!/data-held/.test(h)) return h;
+    const box = document.createElement('template'); box.innerHTML = h;
+    for (const s of box.content.querySelectorAll('span[data-held]')) s.replaceWith(parse(s.dataset.held));
+    for (const el of box.content.querySelectorAll('[data-held-on]')) {
+      try { for (const [k, v] of Object.entries(JSON.parse(el.dataset.heldOn))) el.setAttribute(k, v); } catch {}
+      el.removeAttribute('data-held-on');
+    }
+    return box.innerHTML;
+  }
+  return { frag, html, hold, release, parse };
+})();
+
 /* ---------- LaTeX ----------
    Anki writes maths as \( … \) and \[ … \] (MathJax), or the older [$]…[/$], [$$]…[/$$] and [latex]…[/latex], which
    Anki on a computer hands over as a picture with the source in its alt text. KaTeX (vendor/katex, kept offline by sw.js)
@@ -64,7 +143,7 @@ const Tex = (() => {
   }
   function asWritten(s) {
     s.classList.remove('wait', 'texd'); s.classList.add('raw');
-    if (/^<img/i.test(s.dataset.raw)) s.innerHTML = s.dataset.raw; else s.textContent = source(s.dataset.raw);
+    if (/^<img/i.test(s.dataset.raw)) s.replaceChildren(Safe.frag(s.dataset.raw)); else s.textContent = source(s.dataset.raw);
   }
   function draw(s) {
     try {
