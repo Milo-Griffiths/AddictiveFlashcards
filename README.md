@@ -224,6 +224,9 @@ Cards don't have to be written for Flow. These work on any deck:
 - **LaTeX:** `\( … \)` and `\[ … \]`, and the older `[$]…[/$]`, `[$$]…[/$$]` and `[latex]…[/latex]`, are drawn with [KaTeX](https://katex.org), chemistry (`\ce{H2O}`) included. It's kept on the phone, so it works offline. A long formula breaks after an = or +, or is made smaller to fit. Anything KaTeX can't read shows as it was written.
 - **Sounds:** each `[sound:…]` is a button on the card, and plays by itself when its side comes up (turn that off in Settings → Sound and vibration). They're downloaded with the cards, so they play offline. Text-to-speech tags and video aren't played.
 - **Colours:** black text or a white background pasted in from a web page gives way to the theme's own ink. A colour chosen on purpose stays, and is only made lighter or darker as far as it takes to read it.
+- **Hints, links and typed answers:** a `{{hint:…}}` field is a button that shows the hint, and a link opens in a new page; neither flips the card. A "type in the answer" card shows the answer when you flip it, with nothing to type.
+- **Wide tables** are made smaller to fit the card.
+- **Safety:** nothing on a card can run. Scripts, frames and event handlers are left out as the card is drawn, wherever the deck came from. The card itself isn't changed.
 - **Fractions:** `n/2` or `1/2` typed as plain text is stacked on cards about maths. Elsewhere two plain numbers stay as typed (120/80, 24/7). A card counts as maths if its topic or deck says so, or its own words or symbols do.
 
 ## Proofs on cards

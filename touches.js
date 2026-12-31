@@ -39,7 +39,7 @@ const FirstTry = (() => {
 const Nudge = (() => {
   const AFTER = 30;   // seconds
   let key = '', secs = 0, done = false;
-  const covered = () => ['#sheet', '#ex', '#topics', '#stats', '#report', '#edit'].some((s) => !$(s).hidden) || Zoom.isOpen;
+  const covered = () => ['#sheet', '#ex', '#topics', '#stats', '#report', '#edit', '#recap'].some((s) => !$(s).hidden) || Zoom.isOpen;
   function tick() {
     if (!cur || !curEl || document.hidden) return;
     const k = `${cur.id}/${shownAt}`;   // each showing of a card starts afresh; a redraw of the same one doesn't
@@ -51,6 +51,6 @@ const Nudge = (() => {
   }
   // a key word was opened, so the hint has been found
   function found() { done = true; if (curEl) curEl.classList.remove('stuck'); }
-  setInterval(tick, 1000);
+  document.addEventListener('DOMContentLoaded', () => setInterval(tick, 1000));   // (the cards' own script is still on its way on a slow signal)
   return { tick, found, AFTER };
 })();

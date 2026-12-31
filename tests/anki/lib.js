@@ -12,7 +12,7 @@ const DAY = 864e5, START = Date.parse('2026-12-01T10:00:00Z');
 const stamp = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
 // one Anki behind the add-on, with its own clock
 async function harness(addon, old) {
-  const port = 20000 + Math.floor(Math.random() * 20000), clock = path.join(os.tmpdir(), `fc-clock-${port}`);
+  const port = await new Promise((ok) => { const s = require('node:net').createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); }), clock = path.join(os.tmpdir(), `fc-clock-${port}`);
   fs.writeFileSync(clock, stamp(START - 40 * DAY));
   const p = spawn(PY, [path.join(__dirname, 'harness.py'), '--addon', addon, '--port', String(port), ...(old ? ['--old'] : [])], {
     env: { ...process.env, LD_PRELOAD: FAKETIME, FAKETIME_TIMESTAMP_FILE: clock, FAKETIME_NO_CACHE: '1', QT_QPA_PLATFORM: 'offscreen', TZ: 'UTC' },

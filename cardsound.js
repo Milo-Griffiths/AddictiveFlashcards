@@ -22,6 +22,7 @@ const CardSound = (() => {
   };
   const marked = (r) => !!r && (/\[anki:play:/.test(r.question || '') || /\[anki:play:/.test(r.answer || ''));
   async function resolve(rows, templates = askTemplates) {
+    typedAnswer(rows);
     const need = rows.filter(marked); if (!need.length) return rows;
     let T; try { T = await templates([...new Set(need.map((r) => r.modelName))]); } catch (e) { console.warn('could not read the card templates', e); return rows; }
     for (const r of need) {
@@ -137,6 +138,7 @@ const CardSound = (() => {
     step();
   }
   for (const ev of ['touchend', 'click', 'keydown']) document.addEventListener(ev, () => {
+    if (document.readyState === 'loading') return;   // touched before app.js arrived
     if (refused && performance.now() - refused.at < 800) { const l = refused.list; return play(l); }
     if (unlocked || now != null || cfg.cardAudio === false || ![cur, behind].some((c) => c && names(c.q + c.a).length)) return;
     au.onended = null; au.src = SILENCE; au.play().then(() => { unlocked = true; }, () => {});
@@ -160,3 +162,23 @@ const CardSound = (() => {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); stop(); } });
   return { resolve, marked, html, names, setup, keep, shown, side, stop: () => { clearTimeout(timer); stop(); }, again, typeOf, AUDIO, _: { au, open } };
 })();
+
+/* ---------- "type in the answer" ----------
+   Flow has no box to type in, so on these cards the question leaves it out and the answer shows what you'd have typed.
+   Anki hands the box over as [[type:Field]]; a deck on this phone is drawn the same way by local.js. */
+function typedAnswer(rows) {
+  const BOX = /\[\[type:([^\]]+)\]\]/g, flat = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const r of rows || []) {
+    if (!r || !/\[\[type:/.test((r.question || '') + (r.answer || ''))) continue;
+    r.question = (r.question || '').replace(BOX, '');
+    const a = r.answer || '', at = a.search(/<hr id=["']?answer/i), rest = flat(a.slice(Math.max(0, at)).replace(BOX, ''));
+    r.answer = a.replace(BOX, (_, spec, pos) => {
+      if (pos < at) return '';   // the question again, above the line
+      const bits = spec.split(':'), f = r.fields && r.fields[bits.pop()]; if (!f) return '';
+      let v = f.value || '';
+      if (bits.includes('cloze')) v = [...v.matchAll(new RegExp(`\\{\\{c${(r.ord || 0) + 1}::([\\s\\S]*?)(?:::[\\s\\S]*?)?\\}\\}`, 'g'))].map((m) => m[1]).join(', ');
+      return flat(v) && rest.includes(flat(v)) ? '' : v;   // (some templates show it as well)
+    });
+  }
+  return rows;
+}

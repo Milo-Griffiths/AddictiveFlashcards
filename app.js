@@ -346,6 +346,7 @@ function clean(html) {
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/\[sound:[^\]]*\]|\[anki:play:[^\]]*\]/g, '')
     .replace(/<audio[\s\S]*?<\/audio>/gi, '')
+    .replace(/\[\[type:[^\]]+\]\]/g, '')
     .trim();
 }
 function splitAnswer(question, answer) {
@@ -942,6 +943,7 @@ async function buildCards(info, ex, extra = () => ({}), track) {
     const k = Object.keys(REPORTS).find((x) => REPORTS[x][1] === f.tag); if (!k) continue;
     const r = new Set(reps[f.note] || []); f.on ? r.add(k) : r.delete(k); reps[f.note] = [...r];
   }
+  typedAnswer(info);   // (cards kept from before this was handled)
   const cards = info.map((c) => ({
     id: c.cardId, note: c.note, deck: c.deckName, isNew: c.type === 0, learn: c.type === 1 || c.type === 3,
     lapses: c.lapses || 0, ivl: c.interval > 0 ? c.interval : 0, relearn: c.type === 3,   // how hard it has been (Status names each card by it)
@@ -1007,6 +1009,32 @@ let sendChain = Promise.resolve();
 const inTurn = (fn) => { const p = sendChain.then(fn); sendChain = p.catch(() => {}); return p; };
 const sending = new Set();   // uids on their way to Anki right now: too late to undo
 const flush = (all) => inTurn(() => flushNow(all));
+// Answers whose last sending was cut off (the app was closed or the signal went before Anki's reply came back): Anki may
+// have them already, and sending them again would review the card twice. So its history is asked first: a review with the
+// same grade, logged since that sending began, is this answer. (Anki's clock may be a little off from the phone's; if an
+// earlier answer to the same card went just before, only a few seconds are allowed, so that one isn't mistaken for it.)
+async function alreadySent(answers) {
+  const tried = answers.filter((a) => a.tried); if (!tried.length || onLocal()) return [];
+  let logs;
+  try { logs = await anki('getReviewsOfCards', { cards: [...new Set(tried.map((a) => a.cardId))] }, 20000); } catch (e) { if (e.kind === 'anki') return []; throw e; }
+  const used = new Set(), got = [], sent = LS.get('sentAt', {});
+  for (const a of tried) {
+    const prev = sent[a.cardId] || 0, from = a.tried - (a.tried - prev < 600e3 ? 3e3 : 120e3);
+    const r = ((logs || {})[a.cardId] || []).filter((r) => r.id >= from && +r.ease === a.ease && !used.has(r.id)).sort((x, y) => x.id - y.id)[0];
+    if (r) { used.add(r.id); got.push(a); }
+  }
+  return got;
+}
+// new cards Anki has now had count towards its allowance for the day
+function countSent(answers) {
+  const n = answers.filter((a) => a.fresh).length, p = LS.get('dayPlan', null);
+  if (n && p) LS.set('dayPlan', p.day === ankiDay() ? { ...p, intro: p.intro + n, newLeft: p.newLeft == null ? null : Math.max(0, p.newLeft - n) } : { day: ankiDay(), intro: n, unseen: null, newLeft: null });
+}
+function noteSent(answers) {
+  const now = Date.now(), m = Object.fromEntries(Object.entries(LS.get('sentAt', {})).filter(([, t]) => now - t < 3600e3));
+  for (const a of answers) m[a.cardId] = now;
+  LS.set('sentAt', m);
+}
 async function flushNow(all) {
   if (!queue.length || cfg.demo) return;
   const cutoff = all ? Infinity : Date.now() - UNDO_MS;
@@ -1014,16 +1042,18 @@ async function flushNow(all) {
   if (!batch.length) return;
   const done = (list) => { const sent = new Set(list.map((a) => a.uid)); queue = queue.filter((a) => !sent.has(a.uid)); IDB.set('queue', queue); };
   // answers go first and leave the queue as soon as Anki has them, so a failed suspend never sends them twice
-  const answers = batch.filter((a) => !a.suspend), sus = batch.filter((a) => a.suspend);
+  let answers = batch.filter((a) => !a.suspend); const sus = batch.filter((a) => a.suspend);
   for (const a of batch) sending.add(a.uid);
   updateUndo();
   try {
+  const there = await alreadySent(answers);
+  if (there.length) { const from = Math.min(...there.map((a) => a.tried)); done(there); noteSent(there); countSent(there); noteLate(there, from, Date.now()); answers = answers.filter((a) => !there.includes(a)); }
   if (answers.length) {
     const s0 = Date.now();
+    if (!onLocal()) { for (const a of answers) a.tried = s0; await IDB.set('queue', queue); }   // before it goes, in case the reply never comes
     await anki('answerCards', { answers: answers.map(({ cardId, ease, t, ms }) => (onLocal() ? { cardId, ease, t, ms } : { cardId, ease })) }, 20000);
     done(answers);
-    if (!onLocal()) { const n = answers.filter((a) => a.fresh).length, p = LS.get('dayPlan', null); if (n && p) LS.set('dayPlan', p.day === ankiDay() ? { ...p, intro: p.intro + n, newLeft: p.newLeft == null ? null : Math.max(0, p.newLeft - n) } : { day: ankiDay(), intro: n, unseen: null, newLeft: null }); }
-    if (!onLocal()) noteLate(answers, s0, Date.now());
+    if (!onLocal()) { countSent(answers); noteSent(answers); noteLate(answers, s0, Date.now()); }
   }
   if (sus.length) { await anki('suspend', { cards: sus.map((a) => a.cardId) }, 20000); done(sus); }
   } finally { for (const a of batch) sending.delete(a.uid); }
@@ -1472,7 +1502,7 @@ function questOf(c) {
 }
 // one side of a card (or its explanation) as HTML: its maths, its colours and its sounds (cardtext.js, cardsound.js)
 function drawSide(el, html) {
-  el.innerHTML = Tex.html(CardSound.html(html));   // (cards saved before sounds were played still hold their marks)
+  el.replaceChildren(Safe.frag(Tex.html(CardSound.html(html))));   // (cards saved before sounds were played still hold their marks)
   Ink.fix(el); CardSound.setup(el); Tex.fill(el);
 }
 function makeCard(c, isNext) {
@@ -1552,6 +1582,19 @@ function fitImgs(body) {
   for (const [i] of imgs) i.classList.remove('fitted');
   return false;
 }
+// A table too wide for the card loses its fixed widths, then gets smaller, and only then breaks inside words: a card
+// can't scroll sideways (that swipe grades it), so what ran off its edge couldn't be read.
+function fitTables(body) {
+  for (const t of body.querySelectorAll('table')) {
+    if (t.parentElement.closest('table')) continue;
+    t.classList.remove('tfit', 'tsnap'); t.style.removeProperty('--tf');
+    const room = t.parentElement.clientWidth || body.clientWidth, wide = () => t.offsetWidth > room + 1;
+    if (!room || !wide()) continue;
+    t.classList.add('tfit');
+    for (let f = .95; wide() && f > .6; f -= .07) t.style.setProperty('--tf', f.toFixed(2));
+    if (wide()) t.classList.add('tsnap');
+  }
+}
 function fit(el) { // shrink text until it fits, then allow internal scrolling
   const body = el.querySelector('.body');
   body.classList.remove('long'); body.style.fontSize = '';
@@ -1571,6 +1614,7 @@ function fit(el) { // shrink text until it fits, then allow internal scrolling
   }
   shrink();
   Ruled.draw(el);
+  fitTables(body);
   if (settled(el, () => fitImgs(body))) Ruled.draw(el);
   body.classList.toggle('long', settled(el, () => hiddenBelow(body)) > 2);
   // a diagram that hasn't loaded yet has no height, so measure again once it has
@@ -1737,6 +1781,18 @@ const Ruled = (() => {
 })();
 
 // `arrive`: a card was just graded, so spring the next one forward
+// The first card's swipe hint sits low on the card, out of the way of its text: with no room for it there, it isn't shown
+function hintUI() {
+  const h = $('#hint'); h.hidden = LS.get('hinted', false) || !curEl; if (h.hidden) return;
+  h.firstElementChild.hidden = curEl.classList.contains('revealed');   // "tap to flip"
+  const top = h.getBoundingClientRect().top, body = curEl.querySelector('.body'), range = document.createRange();
+  h.hidden = settled(curEl, () => {
+    let low = 0;
+    for (const s of body.querySelectorAll(curEl.classList.contains('revealed') ? '.q, .a' : '.q')) { range.selectNodeContents(s); for (const r of range.getClientRects()) if (r.height) low = Math.max(low, r.bottom); }
+    for (const b of curEl.querySelectorAll('.exr button')) { const r = b.getBoundingClientRect(); low = Math.max(low, r.bottom); }
+    return low > top;
+  });
+}
 function render(force, arrive) {
   const stage = $('#stage');
   const v = view(), now = Date.now();
@@ -1757,7 +1813,7 @@ function render(force, arrive) {
   $('#done').hidden = !!cur || (Load.shown && !Load.quiet);
   $('#load').hidden = !!cur || !Load.shown || Load.quiet;
   heat();
-  if (!cur) { CardSound.stop(); showCombo(); showDone(); setStatus(); return; }
+  if (!cur) { $('#hint').hidden = true; CardSound.stop(); showCombo(); showDone(); setStatus(); return; }
   const other = (c) => !same(c, cur), nextEasy = left > 1 ? easy.find(other) : null;   // one warm-up fewer once this card is done
   const nx = nextEasy || ready.find(other);
   warmed = new Set([easy.includes(cur) || warmed.has(cur) ? cur : null, nextEasy]);
@@ -1775,7 +1831,7 @@ function render(force, arrive) {
     curEl.classList.add('revealed'); revealedUI(curEl, cur);   // revealedUI ends with fit()
     curEl.querySelector('.body').scrollTop = scrolled;
   } else fit(curEl);
-  $('#hint').hidden = LS.get('hinted', false);
+  hintUI();
   if (cur !== prev) CardSound.shown(cur, nx);
   setStatus();
 }
@@ -1861,6 +1917,7 @@ function revealedUI(el, c) {
   el.querySelector('.edt').hidden = false;
   if (el.querySelector('.body .gl, .body [data-note]') && !LS.get('glHint', false)) { LS.set('glHint', true); setTimeout(() => toast('Tap a highlighted word for a note'), 500); }
   fit(el);   // last, so it measures the space left once the Explain button is showing
+  if (el === curEl) hintUI();
 }
 
 // A tap that just misses a note in the question (between its wrapped lines, or a few px off) still opens it,
@@ -2077,17 +2134,7 @@ const closeExplain = (silent) => {
 };
 
 // Explanations may contain inline SVG diagrams. Strip anything that could run code before showing them.
-function safeHtml(html) {
-  const t = document.createElement('template');
-  t.innerHTML = html;
-  t.content.querySelectorAll('script, iframe, object, embed, foreignObject, style, link, meta').forEach((n) => n.remove());
-  for (const el of t.content.querySelectorAll('*')) {
-    for (const a of [...el.attributes]) {
-      if (/^on/i.test(a.name) || (/href$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
-    }
-  }
-  return t.innerHTML;
-}
+const safeHtml = (html) => Safe.html(html);   // cardtext.js
 $('#exPanel').addEventListener('scroll', (e) => e.currentTarget.classList.toggle('scrolled', e.currentTarget.scrollTop > 4), { passive: true });
 $('#ex .scrim').onclick = closeExplain;
 $('#exClose').onclick = closeExplain;
@@ -2186,7 +2233,7 @@ async function edMedia(html) {
   });
   return map;
 }
-const edShow = (html, media) => html.replace(ED_IMG, (all, pre, a, b, c) => {
+const edShow = (html, media) => Safe.hold(html).replace(ED_IMG, (all, pre, a, b, c) => {
   const src = a ?? b ?? c;
   return media[src] ? `${pre}"${media[src]}" data-src="${escA(src)}"` : all;
 });
@@ -2195,9 +2242,9 @@ function edValue(f) {
   if (edSrc) return f._ta.value;
   const ed = f._ed;
   if (ed.innerHTML === f._shown) return f._raw;      // untouched: give back exactly what Anki had
-  const t = ed.cloneNode(true);
+  const t = Safe.parse(ed.innerHTML);   // (a template's content: no picture loads and nothing runs)
   for (const img of t.querySelectorAll('img[data-src]')) { img.setAttribute('src', img.dataset.src); img.removeAttribute('data-src'); }
-  let h = t.innerHTML;
+  let h = Safe.release(((b) => { b.content.append(t); return b.innerHTML; })(document.createElement('template')));
   // the browser's own line breaks: <div> per line, a stray <br> at the end, styled spans from deleting across formatting
   if (!/<div\b/i.test(f._raw)) h = h.replace(/<div><br><\/div>/gi, '<br>').replace(/<div>/gi, '<br>').replace(/<\/div>/gi, '').replace(/^<br>/i, '');
   if (!/&nbsp;/i.test(f._raw)) h = h.replace(/&nbsp;/g, ' ');   // Chrome types a space at the end of a line as &nbsp;
@@ -3202,7 +3249,7 @@ function openTopics() {
   $('#practiceNow').hidden = !practice;
   if (practice) {
     const s = practice.stats;
-    $('#pNowStats').textContent = `${practice.mode === 'hard' ? 'Hardest cards' : 'Random'} · ${practice.topics.length ? practice.topics.map(topicName).join(', ') : 'all topics'} · ${view().length} left`
+    $('#pNowStats').textContent = `${{ hard: 'Hardest cards', fade: 'Fading', mistakes: 'Today’s mistakes' }[practice.mode] || 'Random'} · ${practice.topics.length ? practice.topics.map(topicName).join(', ') : 'all topics'} · ${view().length} left`
       + (s.reviewed ? ` · ${Math.round((s.correct / s.reviewed) * 100)}% recalled` : '') + '. Nothing here is sent to Anki.';
     $('#topics').hidden = false;
     return;
@@ -3314,7 +3361,7 @@ async function studyLecture(k, btn) {
   const t = lecTopic(k);
   if (cfg.demo || !hasSource()) { lecPick = null; setLecture(k); return; }
   btn.disabled = true; const label = btn.textContent; btn.textContent = 'Loading cards…';
-  let added = [];
+  let added = []; const before = new Set(history);
   const have = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId)]);
   try {
     if (!online && !onLocal()) throw new Error('offline');
@@ -3339,6 +3386,12 @@ async function studyLecture(k, btn) {
       lecPick = null; setLecture(k); return;
     }
   }
+  // while they were loading you may have gone on studying: a card answered, brought in or begun as practice since then
+  // isn't added a second time
+  btn.disabled = false; btn.textContent = label;
+  if (practice) return toast('End practice to study that lecture');
+  const since = new Set([...deck.map((c) => c.id), ...queue.map((a) => a.cardId), ...history.filter((h) => !before.has(h)).map((h) => h.card.id)]);
+  added = added.filter((c) => !since.has(c.id));
   // after the lecture's cards that were already due today
   // the lecture's cards that were already due today stay too, even if a sync's smaller new-card share would
   // leave them out: studying a lecture gives you all of it, past the daily new-card limit if need be
@@ -4083,6 +4136,24 @@ $('#undo').onclick = undo;
 let drag = null;
 const stage = $('#stage');
 
+// A link, or a hint to open, under a touch. The card captures the pointer (and on an iPhone its haptic switch covers the
+// question), so the touch itself never says which.
+function actAt(e) {
+  const revealed = curEl.classList.contains('revealed'), side = revealed ? '.q, .a' : '.q';
+  const el = document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('a[href], summary')).find((x) => x && curEl.contains(x) && x.closest(side));
+  return el && (el.localName === 'summary' || /^(https?:|mailto:|tel:)/i.test(el.getAttribute('href'))) ? el : null;
+}
+let linkDue = null;
+function press(el) {
+  if (el.localName === 'summary') { const d = el.closest('details'), c = curEl; d.open = !d.open; haptic(1); SFX.tick(); return fit(c); }
+  linkDue = { href: el.href, at: performance.now() };   // opened by the click that follows: a phone only opens a new page from that
+}
+// (the browser's own answer to that click would open it a second time)
+stage.addEventListener('click', (e) => {
+  if (e.target.closest('a[href], summary') && e.isTrusted) e.preventDefault();
+  if (linkDue && performance.now() - linkDue.at < 700) { const { href } = linkDue; linkDue = null; e.preventDefault(); window.open(href, '_blank', 'noopener'); }
+}, true);
+
 stage.addEventListener('pointerdown', (e) => {
   SFX.unlock();
   if (!curEl || !$('#sheet').hidden || !$('#ex').hidden || !$('#topics').hidden || !$('#stats').hidden || !$('#report').hidden || !$('#edit').hidden || Zoom.isOpen) return;
@@ -4092,7 +4163,7 @@ stage.addEventListener('pointerdown', (e) => {
   drag = { btn, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), mode: null, armed: false,
     body, img: curEl.classList.contains('revealed') ? e.target.closest('.body img') : null,
     gl: e.target.closest('.q .gl, .q [data-note]') || nearNote(curEl.querySelector('.q'), e) || (curEl.classList.contains('revealed') ? e.target.closest('.a .gl, .a [data-note]') : null),
-    noteClosed: Interact.closedNote(e), samples: [[e.clientX, e.clientY, performance.now()]] };
+    act: actAt(e), noteClosed: Interact.closedNote(e), samples: [[e.clientX, e.clientY, performance.now()]] };
   curEl.classList.remove('arrive');
   curEl.style.transition = 'none';
   // a finger on the card's haptic switch stays with it anyway; capturing it to the stage could stop the switch ticking
@@ -4165,6 +4236,7 @@ const endDrag = (e) => {
     if (Taps.header(d.x0, d.y0, curEl)) return reset();   // meant for a header button (taps.js)
     if (performance.now() - d.t0 < 400) {
       if (d.gl) { reset(); Nudge.found(); return Interact.note(d.gl); }                     // an underlined part: show its note
+      if (d.act) { reset(); return press(d.act); }                          // a link or a hint on the card
       if (d.img) { reset(); return Zoom.open(d.img); }
       if (d.noteClosed) return reset();                                     // this tap only closed a note: don't flip
       reveal();

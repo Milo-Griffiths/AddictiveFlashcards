@@ -65,8 +65,10 @@ test('back up on one install, restore on a fresh one', { skip: !chromium && 'Pla
     for (const id of [1, 2, 3]) await Local.call('answerCards', { answers: [{ cardId: id, ease: 3 }] });
     LS.set('records', { best: 42 });
   });
+  // what a sync goes on saving in the background once it's done (stats for the term just over, the map…) has to be in first
   await a.page.evaluate(() => persist());
-  const before = await dump(a.page);
+  let before = await dump(a.page);
+  for (let last = null; JSON.stringify(last) !== JSON.stringify(before);) { last = before; await a.page.waitForTimeout(400); await a.page.waitForFunction(() => !syncing); before = await dump(a.page); }
   assert.equal(before.revlog.length, 3);
   assert.equal(before.media.length, 1);
 
@@ -98,9 +100,13 @@ test('back up on one install, restore on a fresh one', { skip: !chromium && 'Pla
   await b.page.waitForFunction(() => /^Restore this backup/.test($('#bkRestore').textContent));
   assert.equal(await b.page.evaluate(() => $('#gBackup').open), true);
   assert.match(await b.page.textContent('#bkMsg'), /12 cards and 3 answers/);
-  await Promise.all([b.page.waitForEvent('load'), b.page.click('#bkRestore')]);
-  await b.page.waitForFunction(() => typeof Backup !== 'undefined' && typeof sync === 'function');
+  // compared before the app opens again: from then on it syncs and saves things of its own
+  await b.page.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...x) => { if (ms === 600 && /reload/.test(f)) { window.reopen = f; return 0; } return real(f, ms, ...x); }; });
+  await b.page.click('#bkRestore');
+  await b.page.waitForFunction(() => !!window.reopen);
   const after = await dump(b.page);
+  await Promise.all([b.page.waitForEvent('load'), b.page.evaluate(() => { setTimeout(window.reopen, 0); })]);
+  await b.page.waitForFunction(() => typeof Backup !== 'undefined' && typeof sync === 'function');
   for (const k of ['ls', 'cards', 'notes', 'revlog', 'meta', 'media']) assert.deepEqual(after[k], before[k], k);
   for (const k of before.kv) assert.ok(after.kv.includes(k), 'kv ' + k);
   assert.equal(await b.page.evaluate(() => document.documentElement.dataset.theme), 'cork');

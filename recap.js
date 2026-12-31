@@ -143,11 +143,20 @@ const Recap = (() => {
   function go(i) {
     if (i < 0) return;
     if (i >= track.children.length) { close(); return; }
-    track.scrollTo({ left: i * track.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
+    want = i; scrollToCard(i); settle();
   }
+  const scrollToCard = (i) => track.scrollTo({ left: i * track.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
+  // a swipe still settling as Next or an arrow is pressed drags the card back again: once it's all still, go where was asked
+  let want = -1, still = 0;
+  function settle() {
+    clearTimeout(still);
+    still = setTimeout(() => { const i = want; want = -1; if (isOpen() && i >= 0 && i < track.children.length && i !== at) scrollToCard(i); }, 150);
+  }
+  track.addEventListener('touchstart', () => { want = -1; }, { passive: true });
   track.addEventListener('scroll', () => {
     const i = Math.max(0, Math.min(track.children.length - 1, Math.round(track.scrollLeft / track.clientWidth)));
     if (isOpen() && i !== at) { show(i); SFX.pick(true); }
+    if (want >= 0) settle();
   }, { passive: true });
   addEventListener('resize', () => { if (isOpen()) track.scrollLeft = at * track.clientWidth; });
 
@@ -168,7 +177,7 @@ const Recap = (() => {
   }
   function close() {
     if (!isOpen()) return;
-    box.hidden = true; track.textContent = ''; if (S === stub) S = null;
+    box.hidden = true; want = -1; track.textContent = ''; if (S === stub) S = null;
     haptic(1); SFX.close();
   }
   // newer numbers arrived: the same card stays in view
