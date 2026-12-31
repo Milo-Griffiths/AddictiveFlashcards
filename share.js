@@ -1,8 +1,8 @@
 'use strict';
-/* Sharing a deck with a friend (Settings → Share this deck).
+/* Sharing a deck with a friend (Settings → Share decks).
    Packs the deck's cards, their explanations, key-word notes and pictures into one Anki package (.apkg) that
    goes out through the phone's share sheet (AirDrop, WhatsApp, Mail…). Your schedule, answers and stats stay
-   here: every card in the file is new. The friend imports it in Settings → On this phone, or into Anki itself.
+   here: every card in the file is new. The friend imports it in Settings → Card source, or into Anki itself.
    Each card goes out as it looks in the app (its question and its answer, already filled in from the note's
    template), so any note type works the same. A card keeps the same id in every file you share from it, so
    importing a newer copy of the deck updates the cards they already have and keeps their progress
@@ -155,7 +155,7 @@ const Share = (() => {
   // Through the share sheet where the phone has one, otherwise a download. Must run straight from a tap.
   async function send(file, deckName) {
     const name = deckName ? deckName.split('::').pop() : file.name.replace(/\.apkg$/, '');
-    const text = `Flashcards: ${name}. Open ${appUrl()} on your phone, then Settings → On this phone → Import a deck file, and pick this file.`;
+    const text = `Flashcards: ${name}. Open ${appUrl()} on your phone, then Settings → Card source → On this phone → Import a deck file, and pick this file.`;
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: name, text }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; throw e; }
     }

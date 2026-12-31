@@ -71,7 +71,7 @@ async function run(t, old) {
   assert.deepEqual(await A.ctl(FILE), { [n1]: 'Because é ∑ 😀', [n2]: 'two' });
 
   // ---- 2. the whole deck on the phone, Anki out of reach ----
-  await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+  await page.evaluate(() => { openSheet(); openGroup('gOffline'); });
   await page.click('#sMirror');
   await page.waitForFunction(() => mirrorReady && !syncing, null, { timeout: 120000 });
   await page.evaluate(() => closeSheet());

@@ -28,7 +28,7 @@ const FmtUI = (() => {
     if (nextEl && nextEl._card) { const el = makeCard(nextEl._card, true); el.dataset.tone = nextEl.dataset.tone; nextEl.replaceWith(el); nextEl = el; }
   }
 
-  // Settings → Look: pick a topic (or a tag, or a deck), then its two choices
+  // Settings → Maths and code: pick a topic (or a tag, or a deck), then its two choices
   const pick = $('#sFmtFor'), box = $('#sFmt');
   function settings() {
     const tags = LS.get('tagList', []) || [], keep = pick.value;
@@ -57,7 +57,9 @@ const FmtUI = (() => {
     $('#sFmtSet').textContent = set.length ? `Changed for ${set.slice(0, 4).join(', ')}${set.length > 4 ? ` and ${set.length - 4} more` : ''}.` : '';
   }
   pick.onchange = () => { draw(box, pick.value, summary); SFX.tick(); };
-  return { draw, settings, redraw };
+  // the line under "Maths and code" in Settings
+  const sum = () => { const n = [...pick.options].filter((o) => Object.keys(Fmt.get(o.value)).length).length; return !pick.options.length ? 'Automatic' : n ? `Changed for ${n} of ${pick.options.length}` : 'Automatic for everything'; };
+  return { draw, settings, redraw, sum };
 })();
 
 /* ---------- tags ---------- */

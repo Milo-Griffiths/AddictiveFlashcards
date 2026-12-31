@@ -26,7 +26,7 @@ const SyncUI = (() => {
     }
     if (kind === 'timeout') return ['Anki stopped answering.', `Wake your computer and open Anki.`];
     if (kind === 'http') return ["Something answered at that address, but it wasn't Anki.", 'Open Anki on your computer and check the address is right.'];
-    if (/api key/i.test(msg)) return ['Anki wants a password.', "Enter AnkiConnect's API key under Your cards."];
+    if (/api key/i.test(msg)) return ['Anki wants a password.', "Enter AnkiConnect's API key in Settings, Card source."];
     if (msg === 'unsupported') return ['This AnkiConnect is too old to keep the whole deck here.', 'In Anki: Tools, Add-ons, Check for Updates. Then restart Anki.'];
     if (kind === 'storage' || /quota|indexed|database|transaction/i.test(msg)) return ["This phone couldn't save the cards.", 'Close the app completely and open it again. If that fails, free up some space on the phone.'];
     if (kind === 'anki') return [`Anki reported a problem: ${msg}`, 'Try again. If it keeps happening, copy the details below.'];
@@ -147,7 +147,7 @@ const SyncUI = (() => {
       step('Talking to Anki');
       const times = [];
       try { for (let i = 0; i < 3; i++) { const t = Date.now(); await direct('version', {}, 12000); times.push(Date.now() - t); } } catch (e) {
-        if (/api key/i.test(e.message)) return bad(cfg.key ? 'Anki says the password is wrong' : 'Anki wants a password', "Enter AnkiConnect's API key under Your cards.");
+        if (/api key/i.test(e.message)) return bad(cfg.key ? 'Anki says the password is wrong' : 'Anki wants a password', "Enter AnkiConnect's API key in Settings, Card source.");
         if (e.kind === 'timeout') return bad('Anki stopped answering', 'Bring Anki to the front on your computer and close any message it has open.');
         if (e.kind === 'anki') return bad('Anki said: ' + e.message, 'Copy the details below.');
         // Anki shut, or open but not letting this site in: only this one question is answered to any site (it asks on the computer)
@@ -169,7 +169,7 @@ const SyncUI = (() => {
       step('Reading your cards');
       try {
         const n = (await direct('findCards', { query: scopeQ() || 'deck:*' }, 20000)).length;
-        if (!n) return bad('No cards in the deck you picked', 'Choose another one under Your cards, Which deck.');
+        if (!n) return bad('No cards in the deck you picked', 'Choose another one in Settings, Decks and topics.');
         ok(`${plural(n, 'card')} in your deck`);
       } catch (e) { const [a, b] = explain(e); return bad(a, b); }
       step('Saving on this phone');
@@ -210,7 +210,7 @@ const SyncUI = (() => {
     openSheet(); mode('sync'); draw();
     if (run && !syncing) start();
   }
-  function mode(m) { const s = $('#sheet'); if (m) s.dataset.mode = m; else delete s.dataset.mode; $('#sheet h2').textContent = m ? 'Sync' : 'Settings'; }
+  function mode(m) { const s = $('#sheet'); if (m) showPage(''); if (m) s.dataset.mode = m; else delete s.dataset.mode; $('#sHead h2').textContent = m ? 'Sync' : 'Settings'; if (m) $('#sBack').hidden = true; }
   $('#syAll').onclick = () => { mode(''); if (syncErr) openGroup('gCards'); haptic(1); };
   $('#ldWhy').onclick = $('#doneWhy').onclick = () => open(false);
   setInterval(() => { look(); if (syncing) { Load.paint(); $('#ldWhy').hidden = Net.waiting() < WAIT; draw(); } }, 1000);

@@ -61,7 +61,7 @@ const QrShare = (() => {
     $('#qrPic').innerHTML = `<svg viewBox="-4 -4 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR code for this deck"><path fill="#fff" d="M-4-4h${n + 8}v${n + 8}h-${n + 8}z"/><path fill="#000" d="${path}"/></svg>`;
     $('#qrCode').textContent = pretty(s.code);
     $('#qrStop').textContent = 'Stop sharing'; $('#qrStop').classList.remove('sure');
-    msg(`Your friend scans this in Flow (Settings → Your cards → Scan a QR code) or types the code there. It works until ${new Date(s.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.`);
+    msg(`Your friend scans this in Flow (Settings → Share decks → Scan a QR code) or types the code there. It works until ${new Date(s.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.`);
     open = d; shareUI();
     $('#qrBox').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -117,8 +117,8 @@ const QrShare = (() => {
     $('#gotAbout').hidden = !$('#gotAbout').textContent;
     $('#gotCode').textContent = pretty(code); $('#gotCode').hidden = !tab || !info;
     const how = $('#gotHow'); how.hidden = !info || (!tab && onPhone());
-    how.textContent = tab ? 'To add it to your Flow app, open Flow from your Home Screen, go to Settings → Your cards, and type this code. No app yet? Tap Share, then Add to Home Screen first.'
-      : 'It goes in your decks on this device. Your Anki decks stay as they are, and you can switch between the two in Your cards.';
+    how.textContent = tab ? 'To add it to your Flow app, open Flow from your Home Screen, go to Settings → Share decks, and type this code. No app yet? Tap Share, then Add to Home Screen first.'
+      : 'It goes in your decks on this device. Your Anki decks stay as they are, and you can switch between the two in Settings, Card source.';
     $('#gotAdd').hidden = !info && !err; $('#gotAdd').textContent = err ? 'Try again' : tab ? 'Copy the code' : 'Add this deck';
     $('#gotHere').hidden = !info || !tab;
     $('#gotFile').hidden = !info || tab || onPhone(); $('#gotFile').textContent = got.file ? 'Tap to save the file' : 'Save the file for Anki';
