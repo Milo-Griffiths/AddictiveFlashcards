@@ -123,7 +123,7 @@ test('decks as topics', { skip: !chromium && 'Playwright is not installed' }, as
 
   await t.test('Settings: Several decks, tick two, and the cards follow when Settings closes', async () => {
     const { page, errors } = await fresh();
-    await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { openSheet(); openGroup('gDeck'); });
     await page.selectOption('#sDeck', { label: 'Several decks…' });
     await page.waitForSelector('#sDeckMulti:not([hidden])');
     await page.click('#sDeckMulti label:has-text("Biology") >> nth=0');
@@ -132,11 +132,11 @@ test('decks as topics', { skip: !chromium && 'Playwright is not installed' }, as
     assert.deepEqual(await page.$$eval('#sDeckMulti input', (l) => l.map((i) => [i.nextElementSibling.textContent, i.checked, i.disabled])), [
       ['Biology', true, false], ['Biology › Cells', true, true], ['Biology › Genetics', true, true], ['Chemistry', true, false], ['Default', false, false], ['History', false, false]]);
     assert.equal(await page.$eval('#sDeck', (s) => s.selectedOptions[0].textContent), '2 decks');
-    assert.match(await page.textContent('#sumCards'), /2 decks/);
+    assert.match(await page.textContent('#sumDeck'), /2 decks/);
     await page.evaluate(() => closeSheet());
     await page.waitForFunction(() => !syncing && deck.length === 14 && JSON.stringify(deckTopics) === '["Biology","Chemistry"]');
     // back to one deck: its subdecks are its topics
-    await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { openSheet(); openGroup('gDeck'); });
     await page.selectOption('#sDeck', 'Biology');
     assert.equal(await page.isHidden('#sDeckMulti'), true);
     await page.evaluate(() => closeSheet());

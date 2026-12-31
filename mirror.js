@@ -1,5 +1,5 @@
 'use strict';
-/* The whole Anki deck, kept on this phone (Settings → Your cards → Keep the whole deck on this phone).
+/* The whole Anki deck, kept on this phone (Settings → Study without Anki → Keep the whole deck on this phone).
 
    Every card of the deck is downloaded once, then only what changed. While it's on, the app studies from this
    copy, even with no connection, and schedules each answer itself with sched.js: Anki's own FSRS / SM-2 rules,

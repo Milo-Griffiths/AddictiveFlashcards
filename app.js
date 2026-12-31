@@ -3,7 +3,7 @@
    Offline-first: the morning's cards are cached in IndexedDB, answers are queued
    locally and pushed with `answerCards` whenever AnkiConnect is reachable.
    The newest answers are held back for UNDO_MS so they can still be undone.
-   Cards can also live on the phone itself (Settings → On this phone): local.js then answers the same
+   Cards can also live on the phone itself (Settings → Card source): local.js then answers the same
    AnkiConnect requests from decks imported on the phone, so the rest of the app works the same way. */
 
 const $ = (s) => document.querySelector(s);
@@ -58,7 +58,7 @@ const cfg = Object.assign(
 if (!(cfg.v >= 2)) { cfg.sound = true; cfg.haptics = true; cfg.v = 2; }
 // wear and tear used to be on by default and saved as on for everyone: turn it off once, then it's your choice
 if (cfg.v < 3) { cfg.wear = false; cfg.v = 3; }
-// streak milestone effects, the card's heat border and the streak-lost effects (Settings → Streak effects)
+// streak milestone effects, the card's heat border and the streak-lost effects (Settings → Look → Celebrate streaks)
 const streakFx = () => cfg.streakFx !== false;
 // demo is never saved, so reopening the app always starts on your own deck
 cfg.demo = false;
@@ -79,7 +79,7 @@ saveCfg();
 let deck = [];        // remaining cards (cards answered "again" are re-inserted)
 let queue = [];       // answers waiting to be pushed: {uid, cardId, ease, t, days: how long until it's next due}, or suspends: {uid, cardId, suspend: true, t}
 let tagQueue = [];    // flags waiting to be pushed as note tags: {note, on, tag} (no tag = bad explanation)
-// Cards for the coming days, downloaded ahead so you can study for a week (or up to 4, Settings → Your cards)
+// Cards for the coming days, downloaded ahead so you can study for a week (or up to 4, Settings → Study without Anki)
 // without reaching Anki.
 // Each has `day` (the Anki day it's released on). `repeat` cards are the app's own re-showing of a card you
 // already answered offline: their answers stay on the phone, since Anki only takes the first one (see answer()).
@@ -169,7 +169,7 @@ let pin = null;       // the card the next render must show (an undone answer, o
 let total = 0, doneCount = 0, combo = 0;
 let syncErr = null, syncedAt = LS.get('syncedAt', 0), syncFails = 0;   // the last sync's failure ({kind, message}: net.js), and when one last worked
 let online = false, syncing = false, lastFetch = 0, retryAt = 0, fetchDay = null;
-let phoneCards = 0;   // cards in the decks on this phone (Settings → On this phone)
+let phoneCards = 0;   // cards in the decks on this phone (Settings → Card source)
 let stats = LS.get('stats', {});
 let records = LS.get('records', {});
 // Anki logs 0 s for answers sent through AnkiConnect, so time spent here is kept on the phone instead:
@@ -190,7 +190,7 @@ const topicName = (t) => TOPICS[t] || (byDecks() ? String(t).split('::').pop() :
 const topicOrder = (a, b) => (byDecks() ? a.localeCompare(b) : (Object.keys(TOPICS).indexOf(a) + 1 || 99) - (Object.keys(TOPICS).indexOf(b) + 1 || 99));
 
 /* ---------- which decks, and where topics come from ---------- */
-// The decks you study (Settings → Your cards → Which deck): [] = all of them, else the one deck or the several
+// The decks you study (Settings → Decks and topics → Which deck): [] = all of them, else the one deck or the several
 // picked. A deck inside another picked deck is left out: its cards are already in.
 function scopeDecks() {
   const l = cfg.decks && cfg.decks.length ? cfg.decks : cfg.deck ? [cfg.deck] : [];
@@ -205,7 +205,7 @@ const inScope = (d) => { const l = scopeDecks(); return !l.length || l.some((p) 
 // Lecture::<topic>::<NN>_<title>. Other people keep each subject as a deck of its own. Then each deck is a topic
 // and its subdecks are its lectures, everywhere topics are used (picker, stats, learn-by dates, weakest first,
 // whole lecture, practice, mixing). That happens on its own when the collection has no Topic:: tags, or by
-// choice (Settings → Your cards → Topics). A topic is then keyed by its full deck name and a lecture by its
+// choice (Settings → Decks and topics → Topics). A topic is then keyed by its full deck name and a lecture by its
 // subdeck's ("Biology::Cells"), the same shape as a lecture tag, so the rest of the app treats them alike.
 // Which decks are topics: the ones just under what you study (with all decks, the top-level decks; with several
 // picked, those), going down a level while there's only one, and leaving out decks with no cards. Worked out
@@ -2330,7 +2330,7 @@ async function openEdit(c, part) {
     if (e.message !== 'gone' && !onLocal()) {   // Anki out of reach: its explanation and tags can still change, and wait here
       rest(c.tags || null, {});
       $('#edSave').disabled = false; $('#edHtml').disabled = false;
-      edMsg(`Can’t reach Anki, so only the explanation${c.tags ? ' and tags' : ''} can change for now. To edit the card itself offline, turn on “Keep the whole deck on this phone” in Settings while Anki is open.`);
+      edMsg(`Can’t reach Anki, so only the explanation${c.tags ? ' and tags' : ''} can change for now. To edit the card itself offline, turn on “Keep the whole deck on this phone” in Settings → Study without Anki while Anki is open.`);
       return;
     }
     edMsg(e.message === 'gone' ? 'This card isn’t in Anki any more.' : 'Couldn’t open this card.', true);
@@ -2558,7 +2558,7 @@ async function openAdd(from) {
   } catch (e) {
     if (!edNew) return;
     edMsg(e.message === 'demo' ? 'The demo deck can’t take new cards. Connect your own deck in Settings to add some.'
-      : onLocal() ? 'Couldn’t open: ' + (e.message || e) : 'Can’t reach Anki right now. To add cards offline, turn on “Keep the whole deck on this phone” in Settings while Anki is open.', true);
+      : onLocal() ? 'Couldn’t open: ' + (e.message || e) : 'Can’t reach Anki right now. To add cards offline, turn on “Keep the whole deck on this phone” in Settings → Study without Anki while Anki is open.', true);
   }
 }
 $('#edType').onchange = async () => {
@@ -4278,6 +4278,10 @@ addEventListener('keydown', (e) => {
   if (!$('#stats').hidden) { if (e.key === 'Escape') closeStats(); return; }
   if (e.key === '/' && $('#sheet').hidden && $('#topics').hidden) { e.preventDefault(); openTopics(); SFX.open(); Search.focus(); return; }
   if (!$('#topics').hidden && e.key === 'Escape' && document.activeElement !== $('#sQ')) { closeTopics(); return; }
+  if (!$('#sheet').hidden && e.key === 'Escape' && $('#scan').hidden) {   // back a step at a time: the search, the page, then Settings itself
+    if (sPage) showPage('', true); else if (!SetFind.clear()) { closeSheet(); SFX.close(); }
+    return;
+  }
   if (!$('#sheet').hidden || !$('#topics').hidden) return;
   if (e.key === 'e' && cur && curEl && curEl.classList.contains('revealed')) return openExplain(cur);
   if (e.key === 'w' && cur && curEl) return Read.open(cur, curEl.classList.contains('revealed'));
@@ -5523,9 +5527,10 @@ function openSheet(msg, cls) {
   shared = null; shareMsg();
   fillDecks(LS.get('decks', []));
   cardsDirty = false;
-  // nothing set up yet, or something to fix: open "Your cards"; otherwise every group starts closed
-  for (const g of document.querySelectorAll('#sGroups .grp')) g.open = g.id === 'gCards' && (!hasSource() || cls === 'err' || (onPhone() && !phoneCards && !cfg.demo));
   $('#sheet').hidden = false; SyncUI.mode(''); SyncUI.draw();
+  if (typeof SetFind !== 'undefined') SetFind.clear();
+  // nothing set up yet, or something to fix: straight to where the cards come from; otherwise the list of pages
+  showPage(!hasSource() || cls === 'err' || (onPhone() && !phoneCards && !cfg.demo) ? 'gCards' : '');
   $('#sheet .panel').scrollTop = 0;
   readSpeedUI();   // again, now Settings is showing, so the sample plays
   syncSourceUI();
@@ -5556,8 +5561,13 @@ function sumUI() {
   const sd = scopeDecks(), on = (b) => (b ? 'on' : 'off'), deckName = sd.length > 1 ? `${sd.length} decks` : sd.length ? sd[0].split('::').pop() : 'all decks';
   const phoneN = document.querySelectorAll('#sDecks .pdeck').length;
   $('#sumCards').textContent = cfg.demo ? 'Demo deck (your own cards are safe)'
-    : onPhone() ? (phoneN ? `On this phone · ${sd.length ? deckName : phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
-    : cfg.url ? `Anki on your computer · ${deckName}` : 'Not set up yet';
+    : onPhone() ? (phoneN ? `On this phone · ${phoneN === 1 ? '1 deck' : `${phoneN} decks`}` : 'On this phone · no decks yet')
+    : cfg.url ? 'Anki on your computer' : 'Not set up yet';
+  $('#sumDeck').textContent = cfg.demo ? 'Demo deck' : (deckName[0].toUpperCase() + deckName.slice(1)) + (hasSource() ? (byDecks() ? ' · each deck is a topic' : (LS.get('tagList', []) || []).some((x) => TOPIC_TAG.test(x)) ? ' · topics from tags' : '') : '');
+  $('#sumOffline').textContent = cfg.mirror ? 'The whole deck is on this phone' : `Up to ${aheadN() + 1 === 7 ? '1 week' : `${(aheadN() + 1) / 7} weeks`} at a time`;
+  $('#sumShare').textContent = 'Send yours, or add a friend’s';
+  $('#sumFmt').textContent = FmtUI.sum();
+  $('#shPick').hidden = $('#sDeck').options.length < 3;   // only one deck: nothing else to share
   $('#sumDaily').textContent = `${cfg.newLimit} new · up to ${cfg.revLimit} reviews`;
   limitMsg();
   $('#sumEx').textContent = { hard: 'Shown after Hard or Again', again: 'Shown after Again', off: 'Only when you tap Explain' }[cfg.autoEx] || '';
@@ -5568,17 +5578,39 @@ function sumUI() {
   if (typeof remindSum === 'function') $('#sumRemind').textContent = remindSum();
   if (typeof backupSum === 'function') $('#sumBackup').textContent = backupSum();
 }
-for (const ev of ['change', 'input']) $('#sheet .panel').addEventListener(ev, () => setTimeout(sumUI));
+for (const ev of ['change', 'input']) $('#sheet .panel').addEventListener(ev, () => { sumUI(); setTimeout(sumUI); });   // (again, for what a setting does a moment later)
 $('#sheet .panel').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(sumUI); });
-// opens one group now (the toggle event that follows finds it already done)
-function openGroup(id) { $('#' + id).open = true; if (id === 'gEx') readSpeedUI(); }
-// one group open at a time (also where <details name> isn't supported), and it scrolls into view
-for (const g of document.querySelectorAll('#sGroups .grp')) g.addEventListener('toggle', () => {
-  if (g.id === 'gEx') readSpeedUI();
-  if (!g.open) return;
-  for (const o of document.querySelectorAll('#sGroups .grp')) if (o !== g && o.open) o.open = false;
-  if (!$('#sheet').hidden) { SFX.pick(); setTimeout(() => g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); }
+/* The pages of Settings. Each row of the list is a <details>; opening one shows it alone, with its name at the top
+   and an arrow back to the list, which is left scrolled where it was. '' is the list itself. */
+let sPage = '', sListTop = 0;
+const sPanel = $('#sheet .panel');
+function showPage(id, tapped) {
+  const from = sPage, on = id && $('#' + id);
+  if (from === '' && id) sListTop = sPanel.scrollTop;
+  sPage = id;
+  for (const g of document.querySelectorAll('#sGroups .grp')) g.open = g === on;
+  if (id) $('#sheet').dataset.page = id; else delete $('#sheet').dataset.page;
+  $('#sBack').hidden = !id;
+  $('#sHead h2').textContent = on ? on.querySelector('.gt b').textContent : 'Settings';
+  sPanel.scrollTop = id ? 0 : from ? sListTop : 0;
+  readSpeedUI();
+  if (!tapped) return;   // opened by the app itself: no sound, and the keyboard's place is left alone
+  SFX.pick(!!id); haptic(1);
+  const to = id ? $('#sBack') : from && $('#' + from + ' > summary');
+  if (to) to.focus({ preventScroll: true });
+}
+function openGroup(id) { showPage(id); }
+$('#sGroups').addEventListener('click', (e) => {
+  const s = e.target.closest('.grp > summary'); if (!s) return;
+  e.preventDefault(); showPage(s.parentNode.id, true);
 });
+// anything else that opens or shuts one (the browser's own Find in page, say) lands on the right page too
+for (const g of document.querySelectorAll('#sGroups .grp')) g.addEventListener('toggle', () => {
+  if (g.open && sPage !== g.id) showPage(g.id);
+  else if (!g.open && sPage === g.id && !document.querySelector('#sGroups .grp[open]')) showPage('');
+});
+$('#sBack').onclick = () => showPage('', true);
+for (const b of document.querySelectorAll('#sGroups [data-go]')) b.onclick = () => showPage(b.dataset.go, true);
 $('#gear').onclick = () => openSheet();
 $('#status').onclick = () => { if (onPhone() || cfg.demo) { Load.asked = true; sync(true, true); } else if (cfg.url) { SyncUI.open(true); SFX.open(); } else openSheet(); };
 $('#sheet .scrim').onclick = () => { closeSheet(); SFX.close(); };
@@ -5706,7 +5738,7 @@ const SRC_BLANK = { deck: '', decks: null, topicsFrom: 'auto', topic: '', lectur
 function syncSourceUI() {
   const phone = onPhone();
   for (const b of $('#sSrc').children) { const on = b.dataset.src === cfg.source; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
-  $('#sPhone').hidden = !phone; $('#sAnki').hidden = phone; $('#sWebRow').hidden = phone;
+  $('#sPhone').hidden = !phone; $('#sAnki').hidden = $('#gOffline').hidden = $('#sWebRow').hidden = phone;
   $('#sSave').textContent = 'Connect';
   if (phone) drawPhoneDecks();
   shareUI();
@@ -5828,8 +5860,8 @@ $('#sShare').onclick = async () => {
   if (shared && shared.deck === d) {
     try {
       const r = await Share.send(shared.file, d);
-      if (r === 'shared') { shareMsg('Sent. Your friend opens the file with Flow Cards: Settings → On this phone → Import a deck file.', 'ok'); haptic(2); SFX.pick(true); }
-      else if (r === 'downloaded') shareMsg(`Saved ${shared.file.name}. Send it to your friend, who imports it in Settings → On this phone.`, 'ok');
+      if (r === 'shared') { shareMsg('Sent. Your friend opens the file with Flow Cards: Settings → Card source → On this phone → Import a deck file.', 'ok'); haptic(2); SFX.pick(true); }
+      else if (r === 'downloaded') shareMsg(`Saved ${shared.file.name}. Send it to your friend, who imports it in Settings → Card source → On this phone.`, 'ok');
     } catch (e) { console.warn('share failed', e); shareMsg("Couldn't open the share sheet. " + ((e && e.message) || ''), 'err'); }
     return;
   }

@@ -118,7 +118,7 @@ async function run(t, old) {
     assert.match(await page.textContent('#toast'), /Deleted from Anki/);
 
     // ---- 2. the whole deck on the phone, Anki out of reach ----
-    await page.evaluate(() => { openSheet(); openGroup('gCards'); });
+    await page.evaluate(() => { openSheet(); openGroup('gOffline'); });
     await page.click('#sMirror');
     await page.waitForFunction(() => mirrorReady && !syncing, null, { timeout: 120000 });
     await page.evaluate(() => closeSheet());

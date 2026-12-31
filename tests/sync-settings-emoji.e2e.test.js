@@ -150,7 +150,7 @@ test('faster syncs, grouped settings, plain symbols', { skip: !chromium && 'Play
     assert.deepEqual(errors, []);
   });
 
-  await t.test('settings: one group open at a time, a summary line each, changes saved without a Save button', async () => {
+  await t.test('settings: one page at a time, a summary line each, changes saved without a Save button', async () => {
     const { page, errors } = await fresh();
     await setup(page);
     await run(page); await settle(page);
@@ -159,8 +159,10 @@ test('faster syncs, grouped settings, plain symbols', { skip: !chromium && 'Play
     assert.equal(await page.textContent('#sumDaily'), '5 new · up to 300 reviews');
     await page.click('#gDaily summary');
     assert.equal(await page.isVisible('#sNew'), true);
-    await page.click('#gFeel summary');
+    assert.equal(await page.isVisible('#gFeel summary'), false);
+    await page.click('#sBack'); await page.click('#gFeel summary');
     await page.waitForFunction(() => !$('#gDaily').open);
+    await page.click('#sBack');
     await page.click('#gDaily summary');
     await page.fill('#sNew', '7');
     assert.equal(await page.evaluate(() => LS.get('cfg', {}).newLimit), 7);

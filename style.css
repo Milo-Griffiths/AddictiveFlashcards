@@ -248,23 +248,71 @@ ol.pf .pfn { display: inline-block; width: var(--pad); margin-left: calc(-1 * va
 #sMsg.err { color: var(--again); }
 #sMsg.ok { color: var(--good); }
 .btns { display: grid; gap: 10px; }
-/* Settings groups: one row each (icon, name, how it's set); tap to open. One open at a time. */
+/* Settings: a list of pages in sections, one row each (icon, name, how it's set). Tapping a row shows that page
+   alone, with an arrow back (showPage in app.js sets #sheet[data-page]). .grp is also the box round the sync and
+   friend's-deck notices. */
 #sMsg:empty { display: none; }
-#sGroups { display: grid; gap: 10px; }
+#sheet:not([data-mode=sync]) .panel { align-content: start; min-height: min(88vh, 840px); }
+@supports (height: 100dvh) { #sheet:not([data-mode=sync]) .panel { min-height: min(88dvh, 840px); } }
+/* the name, the arrow back and the close button stay put while a page scrolls */
+#sheet .head { position: sticky; top: -10px; z-index: 5; margin: -10px -20px -4px; padding: 6px 20px; background: inherit; gap: 6px; }
+#sheet .head h2 { flex: 1; min-width: 0; line-height: 1.2; }
+#sBack { margin-left: -12px; }
+@media (max-width: 359px) { #sheet .head h2 { font-size: 18px; } }
+#sGroups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.sset { min-width: 0; }
+.sset h3 { margin: 0 0 7px 2px; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--dim); }
+.sbox { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.sset:has(.grp[hidden]:only-child) { display: none; }
 .grp { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.grp > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; min-height: 60px; box-sizing: border-box;
+.sbox .grp { border: 0; border-radius: 0; }
+.grp > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 9px 12px 9px 14px; min-height: 56px; box-sizing: border-box;
   cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.grp > summary:active { background: rgba(var(--accent-rgb), .1); }
+.grp > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .grp > summary::-webkit-details-marker { display: none; }
 .grp > summary::marker { content: ''; }
 .grp .gi { flex: none; color: var(--accent); }
 .grp .gt { display: grid; gap: 1px; min-width: 0; flex: 1; }
 .grp .gt b { font-size: 16px; font-weight: 600; color: var(--text); line-height: 1.25; }
 #sheet .grp .gsum { font-size: 13px; color: var(--dim); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
-.grp .chev { flex: none; color: var(--dim); transition: transform .2s; }
-.grp[open] .chev { transform: rotate(90deg); }
-.grp[open] { border-color: rgba(var(--accent-rgb), .55); }
-.grp[open] > summary { border-bottom: 1px solid var(--line); }
-.gbody { display: grid; gap: 14px; padding: 14px; min-width: 0; }
+.grp .chev { flex: none; color: var(--dim); }
+/* rows are parted by a line that starts under the names */
+.sbox .grp + .grp > summary { background: linear-gradient(var(--line), var(--line)) 48px 0 / 100% 1px no-repeat; }
+.sbox .grp + .grp > summary:active { background-color: rgba(var(--accent-rgb), .1); }
+/* one page */
+#sheet[data-page] :is(.sset:not(:has(.grp[open])), .sset h3, .grp:not([open]):not(.srcbox), .sbox summary, #sFind, #sHits) { display: none; }
+#sheet[data-page] .sbox { border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+#sheet[data-page] .sbox .grp { overflow: visible; }
+#sheet[data-page]:not([data-page=gCards]) :is(#sySync, #sLd) { display: none; }
+#sheet[data-page]:not([data-page=gCards]):not([data-page=gShare]) :is(#sMsg, #sGot) { display: none; }
+#sheet[data-page]:not([data-page=gCards]) #sDemo { display: none; }
+.gbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 4px 0 8px; min-width: 0; animation: gin .18s ease-out; }
+@keyframes gin { from { opacity: 0; transform: translateX(14px); } }
+@media (prefers-reduced-motion: reduce) { .gbody { animation: none; } }
+.gbody h4 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; color: var(--text); }
+#sheet .gbody h4 label { font: inherit; color: inherit; }
+.gbody * + h4, .gbody .srcbox + .srcbox { margin-top: 12px; }
+#sheet .gbody .tog { min-height: 32px; }
+/* what a switch does sits under its name */
+#sheet .gbody .tog + :is(small, .fine) { margin: -12px 0 2px 37px; font-size: 13px; line-height: 1.45; color: var(--dim); opacity: 1; }
+#sheet .goto { justify-self: start; padding-left: 0; }
+#sheet .gbody p { margin: 0; }
+#sheet .gbody p.fine { font-size: 13px; line-height: 1.45; }
+/* Find a setting */
+#sFind { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; height: 44px; border-radius: 14px; background: var(--field); border: 1px solid var(--line); color: var(--dim); }
+#sFind:focus-within { border-color: var(--accent); }
+#sFind svg { flex: none; }
+#sheet #sFindQ { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: 0; }
+#sFindQ::placeholder { color: var(--dim); }
+#sheet.finding:not([data-page]) :is(#sGroups, #sDemo, #sySync, #sGot, #sMsg, #sLd) { display: none; }
+#sHits { display: grid; }
+#sHits .muted { margin: 8px 2px; font-size: 14px; overflow-wrap: anywhere; }
+.sfHit { display: grid; gap: 1px; padding: 10px 2px; min-height: 56px; align-content: center; text-align: left; border-bottom: 1px solid var(--line); border-radius: 0; }
+.sfHit b { font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--text); }
+#sheet .sfHit small { font-size: 13px; line-height: 1.3; color: var(--dim); opacity: 1; }
+#sheet .found { border-radius: 8px; animation: found 2s ease-out; }
+@keyframes found { 0%, 60% { background-color: rgba(var(--accent-rgb), .22); box-shadow: 0 0 0 6px rgba(var(--accent-rgb), .22); } }
 #sDemo { margin-top: 2px; }
 #rMsg, #bkMsg { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.4; }
 #rMsg.err, #bkMsg.err { color: var(--again); }
@@ -335,7 +383,7 @@ label.hsw > input { position: absolute; inset: 0; margin: 0; visibility: hidden;
 #undo { opacity: 0; transform: scale(.7); pointer-events: none; width: 0; overflow: hidden;
   transition: opacity .2s, transform .25s cubic-bezier(.2,1.6,.4,1), width .2s; }
 #undo.on { opacity: 1; transform: none; pointer-events: auto; width: 42px; }
-#sheet .head { display: flex; align-items: center; justify-content: space-between; }
+#sheet .head { display: flex; align-items: center; }
 #sClose { margin-right: -6px; }
 
 /* streak heat on the card border */
@@ -1322,7 +1370,7 @@ button.snd:active, button.snd.on { background: rgba(var(--accent-rgb),.24); }
 #syCopy { width: 100%; font-size: 14px; }
 #syAll { display: none; justify-self: center; min-height: 40px; }
 #sheet[data-mode=sync] #syAll { display: block; }
-#sheet[data-mode=sync] :is(#sGroups, #sDemo, #sGot, #sMsg) { display: none; }
+#sheet[data-mode=sync] :is(#sFind, #sHits, #sGroups, #sDemo, #sGot, #sMsg) { display: none; }
 #doneFail { display: grid; justify-items: center; gap: 10px; max-width: 300px; }
 #doneFail p { margin: 0; font-size: 15px; }
 #ldWhy { font-size: 14px; }
